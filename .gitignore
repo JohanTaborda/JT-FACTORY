@@ -1,0 +1,28 @@
+# Dependencias, compilados y caché
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Variables de entorno y tokens: nunca se suben (salvo el ejemplo)
+.env
+.env.*
+*.env
+!.env.example
+
+# Base de datos de la fábrica y sus copias (respaldos, journal, WAL)
+data/*.db
+data/*.db-*
+data/*.db.*
+data/*.db~
+
+# Packs de Kenney descargados (los GLB que usa la app están en apps/web/public/models/)
+packs/
+
+# Configuración personal de Claude Code en cada equipo (.claude/settings.json sí se sube)
+.claude/settings.local.json
+
+# Registros y archivos del sistema
+*.log
+Thumbs.db
+.DS_Store

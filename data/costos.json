@@ -1,0 +1,8 @@
+{
+  "moneda": "USD",
+  "costos": [
+    { "concepto": "Plan de Claude (Max)", "mensual": 100, "nota": "IA de la fábrica y Claude Code" },
+    { "concepto": "Servidor (VPS)", "mensual": 12, "nota": "La fábrica 24/7" },
+    { "concepto": "Sentry", "mensual": 26, "nota": "Errores en producción" }
+  ]
+}

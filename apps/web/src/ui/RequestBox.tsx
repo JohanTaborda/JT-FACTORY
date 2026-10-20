@@ -1,0 +1,221 @@
+// "Pedirle algo a la oficina": modo (crear algo nuevo o ajustar una aplicación existente),
+// repositorio de GitHub o ZIP del proyecto, archivos de apoyo (con botón o arrastrando) y
+// carril. Juan recibe la petición, arma el brief y lo lleva al área que corresponde.
+//
+// En la Etapa A la lista de repositorios es de ejemplo y de los archivos solo se leen nombre,
+// tipo y tamaño para mostrar las fichas: nada se sube ni se modifica.
+import { useRef, useState, type DragEvent } from 'react';
+import { FileArchive, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
+import type { ArchivoAdjunto, CarrilId, Peticion } from '@jt/shared';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { useMundo } from '@/store/mundo';
+import { useUi } from '@/store/ui';
+import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId } from '@/carriles';
+import { carrilParaTexto, enviarPedido } from '@/net/api';
+import { Panel } from './Panel';
+
+const EJEMPLO: Record<CarrilId, string> = {
+  nueva_funcion: 'Necesito una página para Delta Airlines, ya que tiene problemas para gestionar ausencias.',
+  ajuste: 'El botón de pagar no se ve en móviles',
+  correccion: '',
+  investigar: 'Qué está haciendo la competencia con IA',
+  campana: 'Campaña de regreso a clases',
+};
+
+type Ficha = ArchivoAdjunto & { id: string };
+
+export const tamanoLegible = (b: number) =>
+  b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(1)} KB` : b < 1024 ** 3 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${(b / 1024 ** 3).toFixed(2)} GB`;
+
+const tipoLegible = (nombre: string, tipo: string) => {
+  const ext = nombre.includes('.') ? nombre.split('.').pop()!.toUpperCase() : '';
+  return ext || tipo.split('/').pop()?.toUpperCase() || 'Archivo';
+};
+
+/** Solo metadatos: nombre, tipo y tamaño. `File` no carga el contenido hasta que se lee. */
+const aFicha = (f: File): Ficha => ({
+  id: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
+  nombre: f.name, tipo: f.type || tipoLegible(f.name, ''), tamano: f.size,
+});
+
+function FichaAdjunto({ ficha, icono, onQuitar }: { ficha: Ficha; icono: 'zip' | 'archivo'; onQuitar: () => void }) {
+  return (
+    <div className="flex items-center gap-1.5 rounded-md bg-white/6 py-1 pr-1 pl-1.5 ring-1 ring-white/10">
+      {icono === 'zip' ? <FileArchive className="size-3.5 shrink-0 text-amber-300" /> : <Paperclip className="size-3.5 shrink-0 text-neutral-400" />}
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[11.5px] font-medium text-neutral-100">{ficha.nombre}</div>
+        <div className="truncate text-[10px] text-neutral-500">
+          {icono === 'zip' ? 'Proyecto en ZIP · ' : ''}{tipoLegible(ficha.nombre, ficha.tipo)} · {tamanoLegible(ficha.tamano)}
+        </div>
+      </div>
+      <button className="grid size-5 shrink-0 place-items-center rounded text-neutral-400 hover:bg-white/10 hover:text-white" onClick={onQuitar} aria-label={`Quitar ${ficha.nombre}`}>
+        <X className="size-3" />
+      </button>
+    </div>
+  );
+}
+
+export function RequestBox() {
+  const repos = useMundo((s) => s.repos);
+  const [texto, setTexto] = useState('');
+  const [modo, setModo] = useState<Peticion['modo']>('nuevo');
+  const [carril, setCarril] = useState<CarrilId | null>(null);
+  const [repo, setRepo] = useState('');
+  const [zip, setZip] = useState<Ficha | null>(null);
+  const [archivos, setArchivos] = useState<Ficha[]>([]);
+  const [revisar, setRevisar] = useState(false);
+  const [arrastrando, setArrastrando] = useState(false);
+  const inputArchivos = useRef<HTMLInputElement>(null);
+  const inputZip = useRef<HTMLInputElement>(null);
+
+  const carrilFinal = carril ?? carrilParaTexto(texto, modo);
+  const area = useMundo((s) => s.areas.find((a) => a.id === AREA_CARRIL[carrilFinal]));
+
+  // Se copian las fichas antes de limpiar el input: un FileList se vacía al reiniciar su valor.
+  const agregarArchivos = (lista: FileList | File[]) => {
+    const nuevas = Array.from(lista).map(aFicha);
+    setArchivos((xs) => [...xs, ...nuevas]);
+  };
+
+  const alSoltar = (e: DragEvent) => {
+    e.preventDefault();
+    setArrastrando(false);
+    const sueltos = Array.from(e.dataTransfer.files);
+    const zipSuelto = sueltos.find((f) => f.name.toLowerCase().endsWith('.zip'));
+    if (zipSuelto) { setZip(aFicha(zipSuelto)); setModo('ajuste'); }
+    agregarArchivos(sueltos.filter((f) => f !== zipSuelto));
+  };
+
+  const enviar = () => {
+    if (!texto.trim()) return;
+    const id = enviarPedido({
+      texto, carrilId: carrilFinal, modo, revisar,
+      repo: modo === 'ajuste' && repo ? repo : undefined,
+      zip: modo === 'ajuste' && zip ? { nombre: zip.nombre, tipo: zip.tipo, tamano: zip.tamano } : undefined,
+      archivos: archivos.map(({ id: _id, ...a }) => a),
+    });
+    if (id) useUi.getState().abrirBrief(id);
+    setTexto('');
+    setCarril(null);
+    setArchivos([]);
+    setZip(null);
+    setRepo('');
+  };
+
+  return (
+    <Panel titulo="Pedirle algo a la oficina" className="relative shrink-0">
+      <div
+        className="px-3 pb-3"
+        onDragOver={(e) => { e.preventDefault(); setArrastrando(true); }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastrando(false); }}
+        onDrop={alSoltar}
+      >
+        <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-white/5 p-0.5 ring-1 ring-white/8">
+          {([['nuevo', 'Crear algo nuevo'], ['ajuste', 'Ajustar una app existente']] as const).map(([m, t]) => (
+            <button key={m} onClick={() => setModo(m)}
+              className={cn('rounded-md px-2 py-1 text-[11px] font-semibold transition-colors', modo === m ? 'bg-white text-neutral-900' : 'text-neutral-400 hover:text-white')}>
+              {t}
+            </button>
+          ))}
+        </div>
+
+        {modo === 'ajuste' && (
+          <div className="mb-1.5 space-y-1.5">
+            <label className="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/10">
+              <GitBranch className="size-3.5 shrink-0 text-neutral-400" />
+              <select value={repo} onChange={(e) => setRepo(e.target.value)} disabled={!!zip}
+                className="min-w-0 flex-1 bg-transparent text-[11.5px] text-neutral-100 outline-none disabled:opacity-50 [&>option]:bg-neutral-900">
+                <option value="">Elige un repositorio de GitHub…</option>
+                {repos.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </label>
+            {zip ? (
+              <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
+            ) : (
+              <button onClick={() => inputZip.current?.click()} className="text-[10.5px] text-neutral-400 underline-offset-2 hover:text-white hover:underline">
+                ¿No está en GitHub? Sube un ZIP del proyecto
+              </button>
+            )}
+            <input ref={inputZip} type="file" accept=".zip,application/zip" hidden
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) { setZip(aFicha(f)); setRepo(''); } e.target.value = ''; }} />
+          </div>
+        )}
+
+        <Textarea
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } e.stopPropagation(); }}
+          placeholder={modo === 'ajuste' ? 'Ej.: El botón de pagar no se ve en móviles' : 'Ej.: Necesito una página para Delta Airlines…'}
+          className="min-h-[48px] resize-none border-white/10 bg-white/5 text-[12.5px] text-neutral-100 placeholder:text-neutral-500"
+        />
+
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <Button size="xs" variant="ghost" className="h-6 text-[11px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white" onClick={() => inputArchivos.current?.click()}>
+            <Paperclip /> Adjuntar
+          </Button>
+          <span className="text-[10px] text-neutral-500">capturas, documentos o ejemplos; o arrástralos aquí</span>
+          <input ref={inputArchivos} type="file" multiple hidden onChange={(e) => { if (e.target.files) agregarArchivos(e.target.files); e.target.value = ''; }} />
+        </div>
+        {archivos.length > 0 && (
+          <div className="mt-1.5 grid max-h-[96px] grid-cols-1 gap-1 overflow-y-auto pr-0.5">
+            {archivos.map((a) => (
+              <FichaAdjunto key={a.id} ficha={a} icono="archivo" onQuitar={() => setArchivos((xs) => xs.filter((x) => x.id !== a.id))} />
+            ))}
+          </div>
+        )}
+
+        <div className="mt-2 flex flex-wrap gap-1">
+          {CARRILES_PEDIDO.map((c) => (
+            <Button key={c} size="sm" variant="ghost"
+              className={cn('h-6 px-2 text-[11px] ring-1', carril === c ? 'bg-white/15 text-white ring-white/30' : 'text-neutral-300 ring-white/10 hover:bg-white/10 hover:text-white')}
+              onClick={() => {
+                setCarril(carril === c ? null : c);
+                if (c === 'ajuste') setModo('ajuste'); else if (c === 'nueva_funcion') setModo('nuevo');
+                if (!texto.trim()) setTexto(EJEMPLO[c]);
+              }}>
+              {carrilPorId[c].nombre}
+            </Button>
+          ))}
+        </div>
+
+        {/* La sugerencia de Juan solo aparece cuando hay algo escrito en el pedido. */}
+        {/* Sin botón elegido es solo una sugerencia por palabras (data/sugerencias.json). */}
+        {texto.trim() && (
+          <div className="mt-1.5 text-[11px] text-neutral-400">
+            <div className="flex items-center gap-1">
+              {carril && 'Carril'}
+              <span className="font-semibold text-neutral-100">{carrilPorId[carrilFinal].nombre}</span>
+              → va a
+              {area && (
+                <span className="inline-flex items-center gap-1 font-semibold text-neutral-100">
+                  <span className="size-2 rounded-full" style={{ background: area.color }} />
+                  {area.nombre}
+                </span>
+              )}
+            </div>
+            {!carril && <div className="text-[10px] text-neutral-500">Sugerencia rápida · Juan decide al enviar</div>}
+          </div>
+        )}
+
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-neutral-300">
+            <Checkbox checked={revisar} onCheckedChange={(v) => setRevisar(v === true)} />
+            Revisar brief antes de enviar
+          </label>
+          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim()} onClick={enviar}>
+            <Send /> Enviar a la oficina
+          </Button>
+        </div>
+      </div>
+
+      {arrastrando && (
+        <div className="pointer-events-none absolute inset-1 grid place-items-center rounded-xl border-2 border-dashed border-white/40 bg-neutral-900/85 text-[12px] font-semibold text-neutral-100">
+          <span className="flex items-center gap-1.5"><Upload className="size-4" /> Suelta archivos o el ZIP del proyecto</span>
+        </div>
+      )}
+    </Panel>
+  );
+}

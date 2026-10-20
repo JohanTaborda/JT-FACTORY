@@ -1,0 +1,660 @@
+[
+  {
+    "id": "nueva_funcion",
+    "nombre": "Nueva función",
+    "topeSemanal": 3,
+    "maxOpcionales": 2,
+    "pasos": [
+      {
+        "id": "nf-brief",
+        "areaId": "gerencia",
+        "agenteId": "juan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-demanda",
+        "areaId": "revops",
+        "agenteId": "jimena",
+        "modelo": "sonnet",
+        "herramientas": [
+          "WebSearch",
+          "WebFetch"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Se quita solo si es un pedido de un cliente y el contexto ya está claro"
+      },
+      {
+        "id": "nf-spec",
+        "areaId": "producto",
+        "agenteId": "tiffanni",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-diseno",
+        "areaId": "producto",
+        "agenteId": "carolina",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-voz",
+        "areaId": "revops",
+        "agenteId": "juan-jose",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)"
+      },
+      {
+        "id": "nf-metrica",
+        "areaId": "revops",
+        "agenteId": "sebastian",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando hay que medir si el resultado resolvió el problema (consultivo)"
+      },
+      {
+        "id": "nf-legal",
+        "areaId": "administracion",
+        "agenteId": "maria-elena",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)"
+      },
+      {
+        "id": "nf-aprob-spec",
+        "areaId": "gerencia",
+        "agenteId": "johan",
+        "modelo": "sonnet",
+        "herramientas": [],
+        "requiereAprobacion": true,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-pruebas",
+        "areaId": "qa",
+        "agenteId": "brayan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-plan",
+        "areaId": "desarrollo",
+        "agenteId": "asley",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-datos",
+        "areaId": "desarrollo",
+        "agenteId": "andres",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando el cambio crea o modifica tablas, colecciones, índices o reglas de Firebase (técnico)"
+      },
+      {
+        "id": "nf-backend",
+        "areaId": "desarrollo",
+        "agenteId": "johnatan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-frontend",
+        "areaId": "desarrollo",
+        "agenteId": "camila",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-revision",
+        "areaId": "desarrollo",
+        "agenteId": "asley",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-suite",
+        "areaId": "qa",
+        "agenteId": "brayan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-seguridad",
+        "areaId": "devsecops",
+        "agenteId": "samuel",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-pr",
+        "areaId": "devsecops",
+        "agenteId": "luisa",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "nf-fusion",
+        "areaId": "gerencia",
+        "agenteId": "johan",
+        "modelo": "sonnet",
+        "herramientas": [],
+        "requiereAprobacion": true,
+        "obligatorio": true
+      }
+    ]
+  },
+  {
+    "id": "ajuste",
+    "nombre": "Ajuste",
+    "topeSemanal": 5,
+    "maxOpcionales": 2,
+    "pasos": [
+      {
+        "id": "aj-brief",
+        "areaId": "gerencia",
+        "agenteId": "juan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "aj-voz",
+        "areaId": "revops",
+        "agenteId": "juan-jose",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)"
+      },
+      {
+        "id": "aj-spec",
+        "areaId": "producto",
+        "agenteId": "tiffanni",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "aj-diseno",
+        "areaId": "producto",
+        "agenteId": "carolina",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando el cambio modifica una pantalla o un flujo (técnico)"
+      },
+      {
+        "id": "aj-legal",
+        "areaId": "administracion",
+        "agenteId": "maria-elena",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)"
+      },
+      {
+        "id": "aj-datos",
+        "areaId": "desarrollo",
+        "agenteId": "andres",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando el cambio toca la base de datos o reglas de Firebase (técnico)"
+      },
+      {
+        "id": "aj-impl",
+        "areaId": "desarrollo",
+        "agenteId": "johnatan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "aj-revision",
+        "areaId": "desarrollo",
+        "agenteId": "asley",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "aj-suite",
+        "areaId": "qa",
+        "agenteId": "brayan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "aj-seguridad",
+        "areaId": "devsecops",
+        "agenteId": "samuel",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando toca inicio de sesión, permisos, pagos, datos sensibles o reglas de Firebase (técnico)"
+      },
+      {
+        "id": "aj-pr",
+        "areaId": "devsecops",
+        "agenteId": "luisa",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "aj-fusion",
+        "areaId": "gerencia",
+        "agenteId": "johan",
+        "modelo": "sonnet",
+        "herramientas": [],
+        "requiereAprobacion": true,
+        "obligatorio": true
+      }
+    ]
+  },
+  {
+    "id": "correccion",
+    "nombre": "Corrección",
+    "topeSemanal": 5,
+    "maxOpcionales": 2,
+    "pasos": [
+      {
+        "id": "co-hallazgo",
+        "areaId": "auditoria",
+        "agenteId": "martin",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "co-aprob",
+        "areaId": "gerencia",
+        "agenteId": "johan",
+        "modelo": "sonnet",
+        "herramientas": [],
+        "requiereAprobacion": true,
+        "obligatorio": true
+      },
+      {
+        "id": "co-voz",
+        "areaId": "revops",
+        "agenteId": "juan-jose",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando hay quejas o tickets de clientes sobre el error (consultivo)"
+      },
+      {
+        "id": "co-prueba",
+        "areaId": "qa",
+        "agenteId": "brayan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "co-datos",
+        "areaId": "desarrollo",
+        "agenteId": "andres",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando la corrección toca la base de datos (técnico)"
+      },
+      {
+        "id": "co-fix",
+        "areaId": "desarrollo",
+        "agenteId": "johnatan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write",
+          "Edit",
+          "Bash",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "co-suite",
+        "areaId": "qa",
+        "agenteId": "brayan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "co-seguridad",
+        "areaId": "devsecops",
+        "agenteId": "samuel",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando el error toca permisos, pagos o datos sensibles (técnico)"
+      },
+      {
+        "id": "co-pr",
+        "areaId": "devsecops",
+        "agenteId": "luisa",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Bash"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "co-fusion",
+        "areaId": "gerencia",
+        "agenteId": "johan",
+        "modelo": "sonnet",
+        "herramientas": [],
+        "requiereAprobacion": true,
+        "obligatorio": true
+      }
+    ]
+  },
+  {
+    "id": "investigar",
+    "nombre": "Investigar",
+    "topeSemanal": 5,
+    "maxOpcionales": 2,
+    "pasos": [
+      {
+        "id": "in-brief",
+        "areaId": "gerencia",
+        "agenteId": "juan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "in-informe",
+        "areaId": "revops",
+        "agenteId": "jimena",
+        "modelo": "sonnet",
+        "herramientas": [
+          "WebSearch",
+          "WebFetch"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      }
+    ]
+  },
+  {
+    "id": "campana",
+    "nombre": "Campaña",
+    "topeSemanal": 2,
+    "maxOpcionales": 2,
+    "pasos": [
+      {
+        "id": "ca-brief",
+        "areaId": "gerencia",
+        "agenteId": "juan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "ca-propuesta",
+        "areaId": "revops",
+        "agenteId": "mariana",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Write"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "ca-metrica",
+        "areaId": "revops",
+        "agenteId": "sebastian",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando hay que medir el resultado de la campaña (consultivo)"
+      },
+      {
+        "id": "ca-legal",
+        "areaId": "administracion",
+        "agenteId": "maria-elena",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": false,
+        "cuando": "Sumar cuando la campaña usa datos personales o promete condiciones (consultivo)"
+      },
+      {
+        "id": "ca-costo",
+        "areaId": "administracion",
+        "agenteId": "emanuel",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true
+      },
+      {
+        "id": "ca-aprob",
+        "areaId": "gerencia",
+        "agenteId": "johan",
+        "modelo": "sonnet",
+        "herramientas": [],
+        "requiereAprobacion": true,
+        "obligatorio": true
+      }
+    ]
+  }
+]

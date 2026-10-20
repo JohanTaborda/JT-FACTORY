@@ -1,0 +1,205 @@
+// Modelo de datos de JT Factory (sección "Modelo de datos" del documento): 14 entidades,
+// sin tareas ni métricas simuladas. Lo usan el servidor, la base de datos y la escena 3D.
+
+export type AreaId =
+  | 'gerencia' | 'producto' | 'desarrollo' | 'qa' | 'auditoria'
+  | 'devsecops' | 'revops' | 'administracion';
+
+export interface Area {
+  id: AreaId;
+  nombre: string;
+  color: string;                  // franja del letrero, torsos y etiquetas
+  coordinadorId: string | null;   // Gerencia no tiene coordinador IA
+  zona: { x: number; z: number; ancho: number; fondo: number };
+  puestos: Puesto[];              // sillas o lugares de trabajo
+  puntoEntrada: string;           // id del waypoint de la puerta
+}
+
+export interface Puesto {
+  id: string;
+  posicion: [number, number, number];
+  rotacionY: number;
+  ocupadoPor: string | null;      // id de personaje
+}
+
+export interface Apariencia {
+  piel: string;                   // color de cabeza y manos
+  torso: string;                  // color del área
+  piernas: string;
+  cabello: 'corto' | 'largo' | 'peinado' | 'moño' | 'gorra' | 'calvo';
+  colorCabello: string;
+  accesorio?: 'lentes' | 'audifonos' | 'taza' | 'corbata' | 'libreta';
+}
+
+export type EstadoPersonaje = 'trabajando' | 'en_transito' | 'entregando' | 'esperando' | 'bloqueado' | 'inactivo' | 'en_junta';
+
+export interface Personaje {
+  id: string;
+  nombre: string;
+  rol: string;
+  tipo: 'gerente' | 'asistente' | 'coordinador' | 'especialista' | 'empleado';
+  areaId: AreaId;
+  estado: EstadoPersonaje;
+  destinoAreaId?: AreaId;         // solo cuando lleva trabajo a otra área
+  puestoId?: string;
+  corridaId?: string;             // la corrida en la que trabaja ahora, si hay
+  apariencia: Apariencia;         // figura de bloques (ver Estilo visual)
+}
+
+export interface Coordinador extends Personaje {
+  perfil: string;                 // bloques <trabajo> y <conversacion>
+  modeloIA: string;               // nombre del modelo de Claude a usar en el chat
+}
+
+export type TipoDecision =
+  | 'preguntas_brief' | 'aprobar_spec' | 'revisar_pr' | 'hallazgo'
+  | 'aprobar_campana' | 'reintentos_agotados' | 'propuesta' | 'alerta';
+
+export type AccionDecision =
+  | 'aprobar_paso' | 'pedir_cambios' | 'cancelar_corrida'
+  | 'abrir_correccion' | 'descartar_hallazgo' | 'responder_brief'
+  | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar';
+
+export interface Decision {
+  id: string;
+  tipo: TipoDecision;
+  titulo: string;
+  contexto: string;               // resumen en una línea que arma Juan
+  areaOrigenId: AreaId;
+  corridaId?: string;
+  hallazgoId?: string;
+  prUrl?: string;                 // enlace directo cuando es un PR
+  opciones: { id: string; texto: string; accion: AccionDecision }[];
+  prioridad: 'baja' | 'media' | 'alta' | 'urgente';
+  estado: 'pendiente' | 'resuelta' | 'archivada';   // nunca se resuelve sola
+  creada: string;
+  resueltaEn?: string;
+  eleccion?: string;
+}
+
+export interface Mensaje { rol: 'gerente' | 'coordinador'; autorId?: string; texto: string; fecha: string }
+export interface Conversacion { id: string; coordinadorId: string; mensajes: Mensaje[]; resumida: boolean }
+
+export interface Memoria {
+  id: string;
+  coordinadorId: string;
+  tipo: 'resumen' | 'hecho' | 'decision' | 'opinion';
+  contenido: string;
+  importancia: number;            // 1 a 5
+  fecha: string;
+}
+
+export interface Metricas {
+  fecha: string;                  // hora real del servidor
+  corridasEnCurso: number;
+  corridasEnCola: number;
+  prsPorRevisar: number;
+  prMasAntiguoDias: number;       // en rojo si pasa de 2
+  entregadoSemana: number;        // PRs fusionados desde el lunes
+  erroresProduccion: number;      // issues de Sentry abiertos sobre el umbral
+  usuariosAfectados24h: number;
+  hallazgosAbiertos: number;
+  hallazgosCriticos: number;
+  usoPlanSemana: number;          // porcentaje del tope semanal, 0 a 100
+  esperanAJohan: number;          // decisiones pendientes
+  tiempoCicloHoras?: number;      // cuando haya historial: petición a PR listo, promedio de 30 días
+  pruebasVerdePrimera?: number;   // cuando haya historial: % de corridas que pasan a la primera
+}
+
+export interface Junta {
+  id: string;
+  participantes: string[];        // coordinadores y especialistas convocados; Johan siempre está
+  estado: 'convocando' | 'en_curso' | 'terminada';
+  tema?: string;
+  mensajes: Mensaje[];            // chat grupal; en la Etapa A, respuestas de ejemplo
+  inicio: string;
+  fin?: string;
+}
+
+export interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: string }
+
+export interface Peticion {
+  id: string;
+  texto: string;
+  modo: 'nuevo' | 'ajuste';       // crear algo nuevo o ajustar una aplicación existente
+  archivos: ArchivoAdjunto[];
+  repo?: string;                  // repositorio de GitHub a ajustar (dueño/nombre)
+  carrilId: CarrilId;
+  brief?: Brief;                  // el prompt que arma Juan para el área encargada
+  areaDestinoId: AreaId;
+  estado: 'recibida' | 'en_curso' | 'terminada';
+  fecha: string;
+}
+
+export interface Brief {
+  carrilId: CarrilId;
+  areaId: AreaId;                 // área que recibe el brief
+  motivo: string;                 // por qué ese carril y esa área, en una frase
+  prompt: string;                 // el brief completo, con sus etiquetas XML
+  ruta: { pasoId: string; origen: 'base' | 'agregado' | 'quitado'; motivo?: string }[];
+  supuestos: string[];
+  preguntas: string[];            // máximo 3; si hay, la corrida espera respuestas
+  respuestas?: string[];
+  estado: 'borrador' | 'esperando_respuestas' | 'en_revision' | 'enviado';
+  version: number;                // sube cada vez que Johan responde o lo edita
+}
+
+export type CarrilId = 'nueva_funcion' | 'ajuste' | 'correccion' | 'investigar' | 'campana';
+
+export interface PasoCarril {
+  id: string;
+  areaId: AreaId;
+  agenteId: string;               // coordinador o especialista que ejecuta el paso
+  modelo: 'haiku' | 'sonnet' | 'opus';
+  herramientas: string[];         // herramientas permitidas en este paso
+  requiereAprobacion: boolean;    // la corrida se detiene hasta que Johan apruebe
+  obligatorio: boolean;           // false = paso opcional que Juan puede sumar o quitar
+  cuando?: string;                // regla para sumarlo, si es opcional
+}
+
+export interface Carril {
+  id: CarrilId;
+  nombre: string;
+  pasos: PasoCarril[];
+  topeSemanal: number;            // máximo de corridas por semana
+  maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
+}
+
+export interface Corrida {
+  id: string;
+  carrilId: CarrilId;
+  peticionId?: string;
+  hallazgoId?: string;
+  repo?: string;
+  rama?: string;
+  prUrl?: string;
+  ci?: 'pendiente' | 'verde' | 'rojo';   // resultado del CI del PR
+  pasoActual: number;
+  intentosPaso: number;           // a la tercera falla del mismo paso, llega una decisión
+  estado: 'en_cola' | 'en_curso' | 'esperando_aprobacion' | 'terminada' | 'fallida' | 'cancelada';
+  tokens: number;                 // consumo acumulado de la corrida
+  inicio: string;
+  fin?: string;
+}
+
+export interface Hallazgo {
+  id: string;
+  origen: 'auditoria' | 'sentry';
+  severidad: 'baja' | 'media' | 'alta' | 'critica';
+  titulo: string;
+  detalle: string;
+  repo: string;
+  archivo?: string;
+  linea?: number;
+  usuariosAfectados?: number;     // solo Sentry
+  sentryIssueId?: string;
+  estado: 'nuevo' | 'por_confirmar' | 'aprobado' | 'descartado' | 'corregido';
+  fecha: string;
+}
+
+export interface Evento {
+  id: string;
+  tipo: string;                   // ej. 'corrida.paso', 'pr.fusionado', 'sentry.issue', 'decision.resuelta'
+  payload: unknown;
+  fecha: string;
+}

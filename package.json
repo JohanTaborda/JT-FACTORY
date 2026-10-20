@@ -1,0 +1,14 @@
+{
+  "name": "jt-factory",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm --filter web build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "packageManager": "pnpm@10.26.0",
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

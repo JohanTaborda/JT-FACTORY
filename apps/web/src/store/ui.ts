@@ -1,0 +1,92 @@
+// Estado de la interfaz: selección, foco de la cámara, chat y modo Contemplar.
+import { create } from 'zustand';
+import type { AreaId } from '@jt/shared';
+
+export type Foco =
+  | { tipo: 'general' }
+  | { tipo: 'area'; areaId: AreaId }
+  | { tipo: 'personaje'; id: string }
+  | { tipo: 'sala' };
+
+export type Pestana = 'perfil' | 'equipo' | 'corridas' | 'historial' | 'envivo';
+
+/** Contadores de la barra superior; un clic abre su detalle. */
+export type Contador = 'fecha' | 'curso' | 'prs' | 'entregado' | 'errores' | 'hallazgos' | 'uso' | 'esperan';
+
+interface UiState {
+  personajeId: string | null;
+  areaId: AreaId | null;
+  pestana: Pestana;
+  chatAbierto: boolean;
+  contemplar: boolean;
+  foco: Foco;
+  /** Cambia en cada pedido de foco para que la cámara reaccione aunque el foco sea el mismo. */
+  focoVersion: number;
+  /** Coordinadores con una respuesta en curso: muestran la burbuja "escribiendo". */
+  escribiendo: Record<string, boolean>;
+  hoverId: string | null;
+  /** Menú para convocar coordinadores a la sala de juntas. */
+  menuJunta: boolean;
+  /** Pizarra o pantalla de un área abierta para leerla (índice en muebles.tableros). */
+  tablero: number | null;
+  /** Petición cuyo brief de Juan está abierto. */
+  briefAbierto: string | null;
+  /** Contador de la barra superior con su detalle abierto. */
+  detalle: Contador | null;
+
+  seleccionarArea: (areaId: AreaId, coordinadorId: string | null) => void;
+  seleccionarPersonaje: (id: string) => void;
+  enfocar: (foco: Foco) => void;
+  cerrar: () => void;
+  setPestana: (p: Pestana) => void;
+  setChat: (abierto: boolean) => void;
+  setContemplar: (v: boolean) => void;
+  setEscribiendo: (id: string, v: boolean) => void;
+  setHover: (id: string | null) => void;
+  setMenuJunta: (abierto: boolean) => void;
+  abrirTablero: (i: number | null) => void;
+  abrirBrief: (peticionId: string | null) => void;
+  abrirDetalle: (c: Contador | null) => void;
+}
+
+export const useUi = create<UiState>()((set) => ({
+  personajeId: null,
+  areaId: null,
+  pestana: 'perfil',
+  chatAbierto: false,
+  contemplar: false,
+  foco: { tipo: 'general' },
+  focoVersion: 0,
+  escribiendo: {},
+  hoverId: null,
+  menuJunta: false,
+  tablero: null,
+  briefAbierto: null,
+  detalle: null,
+
+  seleccionarArea: (areaId, coordinadorId) => set((s) => ({
+    areaId, personajeId: coordinadorId, pestana: 'perfil', chatAbierto: false,
+    foco: { tipo: 'area', areaId }, focoVersion: s.focoVersion + 1,
+  })),
+  seleccionarPersonaje: (id) => set((s) => ({
+    personajeId: id, areaId: null, pestana: 'perfil', chatAbierto: false,
+    foco: { tipo: 'personaje', id }, focoVersion: s.focoVersion + 1,
+  })),
+  enfocar: (foco) => set((s) => ({ foco, focoVersion: s.focoVersion + 1 })),
+  cerrar: () => set((s) => ({
+    personajeId: null, areaId: null, chatAbierto: false, tablero: null,
+    foco: { tipo: 'general' }, focoVersion: s.focoVersion + 1,
+  })),
+  setPestana: (pestana) => set({ pestana }),
+  setChat: (chatAbierto) => set({ chatAbierto }),
+  setContemplar: (contemplar) => set((s) => ({
+    contemplar, chatAbierto: false,
+    ...(contemplar ? {} : { foco: { tipo: 'general' as const }, focoVersion: s.focoVersion + 1 }),
+  })),
+  setEscribiendo: (id, v) => set((s) => ({ escribiendo: { ...s.escribiendo, [id]: v } })),
+  setHover: (hoverId) => set({ hoverId }),
+  setMenuJunta: (menuJunta) => set({ menuJunta }),
+  abrirTablero: (tablero) => set({ tablero }),
+  abrirBrief: (briefAbierto) => set({ briefAbierto }),
+  abrirDetalle: (detalle) => set({ detalle }),
+}));

@@ -1,0 +1,282 @@
+// Columna izquierda: la bandeja de decisiones, en el orden de Juan (las urgentes primero).
+// Cada tarjeta es de un tipo de la tabla "Qué llega" y sus botones ejecutan la acción real:
+// la corrida sigue, vuelve a un paso, se cancela o nace una corrección. Las tarjetas se ven
+// compactas; un clic despliega su detalle, y solo una puede estar desplegada a la vez.
+import { useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  AlertTriangle, Bug, ChevronDown, ExternalLink, FileCheck2, FileSearch, GitPullRequest, Megaphone, MessageCircleQuestion,
+  RotateCcw, ScrollText, Send, Lightbulb,
+} from 'lucide-react';
+import type { Decision, TipoDecision } from '@jt/shared';
+import { haceCuanto } from '@jt/shared';
+import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
+import { ordenarDecisiones, useMundo } from '@/store/mundo';
+import { useUi } from '@/store/ui';
+import { pedirOpinion, resolverDecision } from '@/net/api';
+import { Icono } from './Icono';
+import { ICONO_AREA } from './iconos';
+import { CI, TIPO_DECISION } from './formato';
+
+const PRIORIDAD: Record<Decision['prioridad'], string> = {
+  urgente: 'text-red-300 bg-red-500/15 ring-red-400/40',
+  alta: 'text-orange-300 bg-orange-500/12 ring-orange-400/30',
+  media: 'text-sky-300 bg-sky-500/10 ring-sky-400/25',
+  baja: 'text-neutral-300 bg-white/5 ring-white/15',
+};
+
+const ICONO_TIPO: Record<TipoDecision, typeof Bug> = {
+  preguntas_brief: ScrollText, aprobar_spec: FileCheck2, revisar_pr: GitPullRequest, hallazgo: Bug,
+  aprobar_campana: Megaphone, reintentos_agotados: RotateCcw, propuesta: Lightbulb, alerta: AlertTriangle,
+};
+
+const SEVERIDAD = { critica: 'bg-red-500 text-white', alta: 'bg-orange-500 text-white', media: 'bg-sky-500 text-white', baja: 'bg-white/15 text-neutral-200' };
+
+const PRINCIPAL = 'bg-emerald-500 text-white hover:bg-emerald-400';
+const SECUNDARIO = 'bg-white/8 text-neutral-100 ring-1 ring-white/10 hover:bg-white/15';
+const PELIGRO = 'bg-red-500/15 text-red-200 ring-1 ring-red-400/30 hover:bg-red-500/25';
+
+/** Etiqueta del área con su color (tarjetas, actividad y pestañas). */
+export function EtiquetaArea({ areaId, corta }: { areaId: Decision['areaOrigenId']; corta?: boolean }) {
+  const area = useMundo((s) => s.areas.find((a) => a.id === areaId));
+  if (!area) return null;
+  const nombre = corta ? area.nombre.split(' ')[0] : area.nombre;
+  return (
+    <span className="inline-flex items-center gap-1 rounded px-1.5 py-px text-[9.5px] font-bold tracking-wide text-white uppercase" style={{ background: area.color }}>
+      <Icono path={ICONO_AREA[area.id]} className="size-2.5" />
+      {nombre}
+    </span>
+  );
+}
+
+const Linea = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <div className={cn('mt-1 text-[10.5px] leading-snug text-neutral-500', className)}>{children}</div>
+);
+
+/** Corrida a la que pertenece la decisión: número, carril y paso. */
+function DeLaCorrida({ corridaId }: { corridaId: string }) {
+  const c = useMundo((s) => s.corridas.find((x) => x.id === corridaId));
+  const peticiones = useMundo((s) => s.peticiones);
+  const maximo = useMundo((s) => s.alertas.reintentosMax);
+  if (!c) return null;
+  const paso = pasoDe(c, peticiones);
+  return (
+    <Linea>
+      Corrida {numeroCorrida(c.id)} · {carrilPorId[c.carrilId].nombre}{paso ? ` · ${nombrePaso(paso.id)}` : ''}
+      {c.intentosPaso > 0 && <span className="text-red-300"> · {c.intentosPaso} de {maximo} intentos fallidos</span>}
+    </Linea>
+  );
+}
+
+/** El PR de una tarjeta Revisar PR o de una alerta: repo, CI y cuánto lleva abierto. */
+function DelPr({ url }: { url: string }) {
+  const pr = useMundo((s) => s.prs.find((p) => p.url === url));
+  return (
+    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/8">
+      <span className="min-w-0 truncate font-mono text-[10.5px] text-neutral-300">
+        {pr ? `${pr.repo} #${pr.numero}` : url.replace('https://github.com/', '')}
+      </span>
+      {pr && <span className={cn('shrink-0 rounded px-1 py-px text-[9px] font-bold', CI[pr.ci].clase)}>{CI[pr.ci].texto}</span>}
+      {pr && <span className="shrink-0 text-[10px] text-neutral-500">abierto {haceCuanto(pr.abierto)}</span>}
+    </div>
+  );
+}
+
+/** Hallazgo de Auditoría o de Sentry: traza, archivo y, si viene de Sentry, los usuarios de su issue. */
+function DelHallazgo({ hallazgoId }: { hallazgoId: string }) {
+  const h = useMundo((s) => s.hallazgos.find((x) => x.id === hallazgoId));
+  // Los usuarios afectados salen del issue de Sentry, la misma fuente del contador.
+  const issue = useMundo((s) => s.issues.find((i) => i.hallazgoId === hallazgoId));
+  if (!h) return null;
+  return (
+    <>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 rounded bg-white/10 px-1.5 py-px text-[9.5px] font-semibold text-neutral-200">
+          {h.origen === 'sentry' ? <Bug className="size-3" /> : <FileSearch className="size-3" />}
+          {h.origen === 'sentry' ? 'Sentry' : 'Revisión de código'}
+        </span>
+        <span className={cn('rounded-full px-1.5 py-px text-[9px] font-bold capitalize', SEVERIDAD[h.severidad])}>{h.severidad}</span>
+      </div>
+      <p className="mt-1 text-[11px] leading-snug text-neutral-400">{h.detalle}</p>
+      <Linea className="font-mono">{h.repo}{h.archivo ? ` · ${h.archivo}${h.linea ? `:${h.linea}` : ''}` : ''}</Linea>
+      {issue && (
+        <div className="mt-0.5 text-[10.5px] font-semibold text-red-300">
+          {issue.usuarios24h} usuarios afectados en 24 h · {issue.eventos24h} eventos · {issue.id}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Detalle de una corrida que agotó sus reintentos. */
+function DetalleReintentos({ corridaId }: { corridaId: string }) {
+  const c = useMundo((s) => s.corridas.find((x) => x.id === corridaId));
+  const peticiones = useMundo((s) => s.peticiones);
+  const personajes = useMundo((s) => s.personajes);
+  if (!c) return null;
+  const paso = pasoDe(c, peticiones);
+  return (
+    <div className="mt-1.5 space-y-0.5 rounded-md bg-black/25 p-2 font-mono text-[10.5px] leading-relaxed text-neutral-300">
+      <div>repo: {c.repo ?? '—'}</div>
+      <div>rama: {c.rama ?? '—'}</div>
+      <div>paso: {paso ? `${nombrePaso(paso.id)} (${personajes[paso.agenteId]?.nombre ?? paso.agenteId})` : '—'}</div>
+      <div>intentos: {c.intentosPaso} · tokens: {c.tokens.toLocaleString('es-CO')}</div>
+    </div>
+  );
+}
+
+/** Enlace con aspecto de botón (Ver en GitHub, Atender). */
+const BotonEnlace = ({ url, children, className }: { url: string; children: ReactNode; className?: string }) => (
+  <Button size="sm" asChild className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', className)}>
+    <a href={url} target="_blank" rel="noreferrer"><ExternalLink /> {children}</a>
+  </Button>
+);
+
+function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alternar: () => void }) {
+  const coordinadorId = useMundo((s) => s.areas.find((a) => a.id === d.areaOrigenId)?.coordinadorId ?? 'juan');
+  const coordinador = useMundo((s) => s.personajes[coordinadorId]);
+  const opinando = useUi((s) => !!s.escribiendo[coordinadorId]);
+  const critico = useMundo((s) => d.hallazgoId ? s.hallazgos.find((h) => h.id === d.hallazgoId)?.severidad === 'critica' : false);
+  const pr = useMundo((s) => (d.prUrl ? s.prs.find((p) => p.url === d.prUrl) : undefined));
+  const [instruccion, setInstruccion] = useState<string | null>(null);
+  const Tipo = ICONO_TIPO[d.tipo];
+
+  // Un clic en la tarjeta (fuera de botones, enlaces y campos) despliega o pliega su detalle.
+  const alHacerClic = (e: MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button, a, textarea')) return;
+    alternar();
+  };
+
+  const opcion = (o: Decision['opciones'][number], clase: string, deshabilitada = false, titulo?: string) => (
+    <Button key={o.id} size="sm" disabled={deshabilitada} title={titulo}
+      onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolverDecision(d.id, o.id))}
+      className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
+      <span className="truncate">{o.texto}</span>
+    </Button>
+  );
+  const claseDe = (o: Decision['opciones'][number], i: number) =>
+    o.accion === 'cancelar_corrida' ? PELIGRO
+      : i === 0 && o.accion !== 'descartar_hallazgo' && o.accion !== 'archivar' && d.tipo !== 'alerta' ? PRINCIPAL : SECUNDARIO;
+
+  let botones: ReactNode;
+  if (d.tipo === 'revisar_pr' && d.prUrl) {
+    // Revisar PR: lo principal es verlo en GitHub; fusionar solo con el CI en verde.
+    const ciVerde = pr?.ci === 'verde';
+    const fusionar = d.opciones.filter((o) => o.accion === 'aprobar_paso');
+    const resto = d.opciones.filter((o) => o.accion !== 'aprobar_paso');
+    botones = (
+      <div className="mt-2.5 space-y-1.5">
+        <div className="flex gap-1.5">
+          <BotonEnlace url={d.prUrl} className={cn('flex-[1.4]', PRINCIPAL)}>Ver en GitHub</BotonEnlace>
+          {fusionar.map((o) => opcion(o, SECUNDARIO, !ciVerde, ciVerde ? undefined : 'El CI no está en verde'))}
+        </div>
+        <div className="flex gap-1.5">
+          {resto.map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}
+        </div>
+      </div>
+    );
+  } else {
+    botones = (
+      <div className="mt-2.5 flex gap-1.5">
+        {d.tipo === 'alerta' && d.prUrl && <BotonEnlace url={d.prUrl} className={PRINCIPAL}>Atender</BotonEnlace>}
+        {d.opciones.map((o, i) => opcion(o, claseDe(o, i)))}
+      </div>
+    );
+  }
+
+  return (
+    <article onClick={alHacerClic} aria-expanded={abierta}
+      className={cn('pointer-events-auto cursor-pointer rounded-xl bg-neutral-900/85 p-3 text-neutral-100 shadow-lg ring-1 backdrop-blur-md transition-colors hover:bg-neutral-900/92',
+        critico || d.prioridad === 'urgente' ? 'ring-red-500/70' : abierta ? 'ring-white/25' : 'ring-white/10')}>
+      {/* Compacta: área, tipo, título, una línea de contexto y botones. */}
+      <div className="flex items-center gap-1.5">
+        <EtiquetaArea areaId={d.areaOrigenId} corta />
+        <span className="inline-flex min-w-0 items-center gap-1 rounded bg-white/10 px-1.5 py-px text-[9.5px] font-semibold text-neutral-200">
+          <Tipo className="size-3 shrink-0" /> <span className="truncate">{TIPO_DECISION[d.tipo]}</span>
+        </span>
+        <span className={cn('ml-auto shrink-0 rounded-full px-1.5 py-px text-[9px] font-semibold capitalize ring-1', PRIORIDAD[d.prioridad])}>{d.prioridad}</span>
+        <ChevronDown className={cn('size-3.5 shrink-0 text-neutral-500 transition-transform', abierta && 'rotate-180')} />
+      </div>
+      <h3 className={cn('mt-1.5 text-[13px] leading-snug font-semibold', !abierta && 'line-clamp-2', critico && 'text-red-200')}>{d.titulo}</h3>
+      <p className={cn('mt-0.5 text-[11.5px] leading-snug text-neutral-400', !abierta && 'truncate')}>{d.contexto}</p>
+
+      {/* Desplegada: el detalle de la decisión. */}
+      {abierta && (
+        <div className="mt-1.5 border-t border-white/8 pt-1.5">
+          <div className="text-[9.5px] font-bold tracking-wide text-red-400 uppercase">Espera a Johan · {haceCuanto(d.creada)}</div>
+          {d.hallazgoId && <DelHallazgo hallazgoId={d.hallazgoId} />}
+          {d.prUrl && <DelPr url={d.prUrl} />}
+          {d.corridaId && <DeLaCorrida corridaId={d.corridaId} />}
+          {d.tipo === 'reintentos_agotados' && d.corridaId && <DetalleReintentos corridaId={d.corridaId} />}
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {d.prUrl && d.tipo !== 'revisar_pr' && (
+              <a href={d.prUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200">
+                <ExternalLink className="size-3.5" /> Abrir en GitHub
+              </a>
+            )}
+            {coordinador && (
+              <button
+                className="inline-flex items-center gap-1 text-[10.5px] text-neutral-400 hover:text-white disabled:opacity-60"
+                disabled={opinando}
+                onClick={() => {
+                  useUi.getState().seleccionarPersonaje(coordinadorId);
+                  useUi.getState().setChat(true);
+                  void pedirOpinion(coordinadorId);
+                }}
+              >
+                <MessageCircleQuestion className="size-3.5" />
+                {opinando ? `${coordinador.nombre} está escribiendo…` : `Pedir opinión a ${coordinador.nombre}`}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {instruccion !== null ? (
+        <div className="mt-2.5 space-y-1.5">
+          <Textarea autoFocus value={instruccion} onChange={(e) => setInstruccion(e.target.value)} rows={2}
+            placeholder="Ej.: guarda el historial en una tabla aparte y no toques la existente."
+            className="min-h-0 resize-none border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
+          <div className="flex gap-1.5">
+            <Button size="sm" disabled={!instruccion.trim()} onClick={() => resolverDecision(d.id, 'instruccion', instruccion.trim())}
+              className={cn('h-8 flex-1 text-[11.5px] font-semibold', PRINCIPAL)}><Send /> Enviar instrucción</Button>
+            <Button size="sm" onClick={() => setInstruccion(null)} className={cn('h-8 text-[11.5px]', SECUNDARIO)}>Volver</Button>
+          </div>
+        </div>
+      ) : botones}
+    </article>
+  );
+}
+
+export function DecisionCards() {
+  const decisiones = useMundo((s) => s.decisiones);
+  const pendientes = ordenarDecisiones(decisiones);
+  // Solo una tarjeta desplegada a la vez.
+  const [abierta, setAbierta] = useState<string | null>(null);
+
+  return (
+    <div className="pointer-events-none absolute top-[88px] bottom-12 left-3 z-10 flex w-[300px] flex-col">
+      <div className="pointer-events-auto mb-1.5 flex items-center justify-between rounded-lg bg-neutral-900/70 px-3 py-1.5 text-[11px] text-neutral-300 ring-1 ring-white/10 backdrop-blur-md">
+        <span className="font-semibold">Bandeja de decisiones</span>
+        <span className="text-neutral-400">ordenada por Juan</span>
+      </div>
+      {/* Radix envuelve el contenido en un div con display: table, que crece con el texto más largo;
+          como bloque normal respeta el ancho de la columna y los textos se recortan con "…". */}
+      <ScrollArea className="pointer-events-auto min-h-0 flex-1 pr-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
+        <div className="flex flex-col gap-2 pb-1">
+          {pendientes.map((d) => (
+            <Tarjeta key={d.id} d={d} abierta={abierta === d.id} alternar={() => setAbierta(abierta === d.id ? null : d.id)} />
+          ))}
+          {!pendientes.length && (
+            <div className="rounded-xl bg-neutral-900/70 p-4 text-center text-[12px] text-neutral-400 ring-1 ring-white/10 backdrop-blur-md">
+              No hay nada pendiente. Juan te avisará cuando llegue algo.
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}

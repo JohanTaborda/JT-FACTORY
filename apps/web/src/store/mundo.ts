@@ -1,0 +1,354 @@
+// Estado del mundo en el cliente. Lo alimenta una fuente de datos (net/fuente.ts):
+// en la Etapa A, los datos de ejemplo y el guion; en la Etapa B, el servidor.
+// La escena y los paneles solo leen de aquí.
+
+import { create } from 'zustand';
+import type {
+  Alertas, Area, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, Hallazgo, IssueSentry, Junta,
+  LineaActividad, MensajeMundo, Metricas, OpinionFormal, Personaje, Peticion, PullRequest, SemanaEntregas,
+} from '@jt/shared';
+import { ahora } from '@jt/shared';
+import { puestos } from '@/plano';
+import { numeroCorrida } from '@/carriles';
+
+export type PersonajeMundo = Personaje | Coordinador;
+
+/** Foto completa de la oficina: lo que en la Etapa B devuelve GET /api/estado. */
+export interface FotoMundo {
+  metricas: Metricas;
+  alertas: Alertas;
+  costos: Costos;
+  /** Semanas anteriores para "Ritmo de entregas" (la semana actual sale de los PRs). */
+  ritmo: SemanaEntregas[];
+  prs: PullRequest[];
+  issues: IssueSentry[];
+  areas: Area[];
+  personajes: PersonajeMundo[];
+  /** Lo que hace cada persona ahora en su corrida (la burbuja), por id. */
+  ahora: Record<string, string>;
+  decisiones: Decision[];
+  actividad: LineaActividad[];
+  conversaciones: Conversacion[];
+  junta?: Junta | null;
+  peticiones: Peticion[];
+  hallazgos: Hallazgo[];
+  corridas: Corrida[];
+  /** Repositorios de GitHub para el selector de "Pedirle algo" (dueño/nombre). */
+  repos: string[];
+}
+
+/** Una línea del registro; `orden` ordena las líneas del mismo minuto. */
+export interface RegistroPersonaje { fecha: string; texto: string; orden: number }
+
+type EstadoMensaje = Extract<MensajeMundo, { tipo: 'personaje.estado' }>;
+type AhoraMensaje = Extract<MensajeMundo, { tipo: 'personaje.ahora' }>;
+
+interface MundoState {
+  cargado: boolean;
+  /** Estado de la conexión con el servidor (insignia de la barra superior). */
+  conexion: 'en_linea' | 'sin_conexion';
+  metricas: Metricas;
+  alertas: Alertas;
+  costos: Costos;
+  ritmo: SemanaEntregas[];
+  prs: PullRequest[];
+  issues: IssueSentry[];
+  areas: Area[];
+  personajes: Record<string, PersonajeMundo>;
+  /** Lo que hace cada persona ahora en su corrida ("escribe las pruebas del paso…"), aparte de su estado. */
+  ahora: Record<string, string>;
+  decisiones: Decision[];
+  actividad: LineaActividad[];
+  conversaciones: Record<string, Conversacion>;
+  /** Junta en curso o la última que terminó (solo hay una a la vez). */
+  junta: Junta | null;
+  peticiones: Peticion[];
+  hallazgos: Hallazgo[];
+  corridas: Corrida[];
+  repos: string[];
+  /** Puesto propio de cada personaje: siempre vuelve a él (nadie ocupa el puesto de otro). */
+  puestoBase: Record<string, string>;
+  /** Estado y "ahora" que llegaron mientras la persona caminaba: se aplican cuando vuelve a su puesto. */
+  diferido: Record<string, { estado?: EstadoMensaje; ahora?: AhoraMensaje }>;
+  /** Estado de cada participante antes de la junta, para devolverlo al terminar. */
+  previoJunta: Record<string, { estado: EstadoPersonaje; corridaId?: string; ahora?: string }>;
+  /** Registro con hora de cada personaje (En vivo y panel del personaje). */
+  registro: Record<string, RegistroPersonaje[]>;
+  /** Opiniones formales recibidas, por coordinador. */
+  opiniones: Record<string, { fecha: string; opinion: OpinionFormal }[]>;
+
+  cargarFoto: (foto: FotoMundo) => void;
+  aplicar: (m: MensajeMundo) => void;
+  setConexion: (c: MundoState['conexion']) => void;
+  /**
+   * La escena avisa que un personaje en tránsito llegó a su destino: si llevaba trabajo a otra
+   * área, ya lo dejó en la bandeja; si volvía, se sienta y sigue con lo que tenga pendiente.
+   */
+  llegar: (id: string) => void;
+  /** Dejó el trabajo en la bandeja: vuelve caminando a su propio puesto. */
+  terminarEntrega: (id: string) => void;
+  agregarMensaje: (coordinadorId: string, mensaje: Conversacion['mensajes'][number]) => void;
+  actualizarUltimoMensaje: (coordinadorId: string, texto: string) => void;
+  agregarActividad: (linea: Omit<LineaActividad, 'id' | 'fecha'>) => void;
+  agregarOpinion: (coordinadorId: string, opinion: OpinionFormal) => void;
+}
+
+const METRICAS_VACIAS: Metricas = {
+  fecha: '', corridasEnCurso: 0, corridasEnCola: 0, prsPorRevisar: 0, prMasAntiguoDias: 0, entregadoSemana: 0,
+  erroresProduccion: 0, usuariosAfectados24h: 0, hallazgosAbiertos: 0, hallazgosCriticos: 0, usoPlanSemana: 0, esperanAJohan: 0,
+};
+const ALERTAS_VACIAS: Alertas = {
+  colaMaxHoras: 24, prMaxDias: 2, decisionMaxHoras: 24, usoPlanAviso: 80, usoPlanPausa: 100, reintentosMax: 3, sentryUmbralUsuarios: 10, tokenAvisoDias: 30,
+};
+
+let contador = 0;
+let secuencia = 0;
+const nuevoId = (p: string) => `${p}-${Date.now().toString(36)}-${(contador++).toString(36)}`;
+
+const MAX_ACTIVIDAD = 80;
+const MAX_REGISTRO = 30;
+
+const enCamino = (e: EstadoPersonaje) => e === 'en_transito' || e === 'entregando';
+const upsert = <T,>(lista: T[], item: T, igual: (x: T) => boolean) => [item, ...lista.filter((x) => !igual(x))];
+
+export const useMundo = create<MundoState>()((set, get) => {
+  const anotar = (registro: MundoState['registro'], id: string, texto: string) => ({
+    ...registro,
+    [id]: [{ fecha: ahora(), texto, orden: ++secuencia }, ...(registro[id] ?? [])].slice(0, MAX_REGISTRO),
+  });
+  const nombreArea = (id: string) => get().areas.find((a) => a.id === id)?.nombre ?? id;
+  const deLaCorrida = (corridaId?: string) => (corridaId ? ` ${numeroCorrida(corridaId)}` : '');
+
+  /** Aplica un cambio de estado de una persona (ya sin diferir). Solo el estado: lo que hace va en "ahora". */
+  const aplicarEstado = (m: EstadoMensaje) => {
+    const s = get();
+    const p = s.personajes[m.id];
+    if (!p) return;
+    // En junta el puesto queda vacío; al volver se usa el puesto indicado o el propio.
+    const puestoId = m.estado === 'en_junta' ? undefined
+      : m.puestoId ?? p.puestoId ?? (p.estado === 'en_junta' ? s.puestoBase[m.id] : undefined);
+    const areaId = (puestoId && puestos.find((x) => x.id === puestoId)?.areaId) || p.areaId;
+    const texto = m.estado === 'en_junta' ? 'Va a la sala de juntas' : p.estado === 'en_junta' ? 'Vuelve de la junta a su puesto' : null;
+    const previoJunta = { ...s.previoJunta };
+    if (m.estado === 'en_junta' && p.estado !== 'en_junta') {
+      previoJunta[m.id] = { estado: enCamino(p.estado) ? 'inactivo' : p.estado, corridaId: p.corridaId, ahora: s.ahora[m.id] };
+    }
+    set({
+      personajes: { ...s.personajes, [m.id]: { ...p, estado: m.estado, puestoId, areaId, destinoAreaId: m.estado === 'en_junta' ? undefined : p.destinoAreaId } },
+      previoJunta,
+      ...(texto ? { registro: anotar(s.registro, m.id, texto) } : {}),
+    });
+  };
+
+  /** Aplica lo que hace la persona en su corrida (la burbuja y su línea en En vivo). */
+  const aplicarAhora = (m: AhoraMensaje) => {
+    const s = get();
+    const p = s.personajes[m.id];
+    if (!p) return;
+    const corridaId = m.corridaId === undefined ? (m.ahora ? p.corridaId : undefined) : m.corridaId ?? undefined;
+    const ahoraPor = { ...s.ahora };
+    if (m.ahora) ahoraPor[m.id] = m.ahora;
+    else delete ahoraPor[m.id];
+    // En vivo dice qué hace la persona en su corrida, nunca un estado genérico.
+    const texto = m.ahora ?? (s.ahora[m.id] && p.corridaId ? `Terminó su parte de la corrida${deLaCorrida(p.corridaId)}` : null);
+    set({
+      personajes: { ...s.personajes, [m.id]: { ...p, corridaId } },
+      ahora: ahoraPor,
+      ...(texto ? { registro: anotar(s.registro, m.id, texto) } : {}),
+    });
+  };
+
+  return {
+    cargado: false,
+    conexion: 'sin_conexion',
+    metricas: METRICAS_VACIAS,
+    alertas: ALERTAS_VACIAS,
+    costos: { moneda: 'USD', costos: [] },
+    ritmo: [],
+    prs: [],
+    issues: [],
+    areas: [],
+    personajes: {},
+    ahora: {},
+    decisiones: [],
+    actividad: [],
+    conversaciones: {},
+    junta: null,
+    peticiones: [],
+    hallazgos: [],
+    corridas: [],
+    repos: [],
+    puestoBase: {},
+    diferido: {},
+    previoJunta: {},
+    registro: {},
+    opiniones: {},
+
+    cargarFoto: (foto) => set({
+      cargado: true,
+      conexion: 'en_linea',
+      metricas: foto.metricas,
+      alertas: foto.alertas,
+      costos: foto.costos,
+      ritmo: foto.ritmo,
+      prs: foto.prs,
+      issues: foto.issues,
+      areas: foto.areas,
+      personajes: Object.fromEntries(foto.personajes.map((p) => [p.id, p])),
+      ahora: { ...foto.ahora },
+      decisiones: foto.decisiones,
+      actividad: [...foto.actividad].sort((a, b) => b.fecha.localeCompare(a.fecha)),
+      conversaciones: Object.fromEntries(foto.conversaciones.map((c) => [c.coordinadorId, c])),
+      junta: foto.junta ?? null,
+      peticiones: foto.peticiones,
+      hallazgos: foto.hallazgos,
+      corridas: foto.corridas,
+      repos: foto.repos,
+      puestoBase: Object.fromEntries(foto.personajes.filter((p) => p.puestoId).map((p) => [p.id, p.puestoId!])),
+      registro: Object.fromEntries(Object.entries(foto.ahora).map(([id, texto]) => [id, [{ fecha: ahora(), texto, orden: ++secuencia }]])),
+    }),
+
+    setConexion: (conexion) => set({ conexion }),
+
+    aplicar: (m) => {
+      const s = get();
+      switch (m.tipo) {
+        case 'metricas.actualizadas':
+          set({ metricas: m.metricas });
+          break;
+        case 'personaje.mover': {
+          const p = s.personajes[m.id];
+          if (!p) return;
+          // Lleva trabajo a otra área: su puesto sigue siendo suyo mientras va y vuelve.
+          set({
+            personajes: { ...s.personajes, [m.id]: { ...p, estado: 'en_transito', destinoAreaId: m.destinoAreaId } },
+            registro: anotar(s.registro, m.id, `Lleva la corrida${deLaCorrida(p.corridaId)} a ${nombreArea(m.destinoAreaId)}`),
+          });
+          break;
+        }
+        case 'personaje.estado': {
+          const p = s.personajes[m.id];
+          if (!p) return;
+          // Si va caminando con una entrega, el estado nuevo espera a que vuelva a su puesto.
+          if (enCamino(p.estado) && m.estado !== 'en_junta') {
+            set({ diferido: { ...s.diferido, [m.id]: { ...s.diferido[m.id], estado: m } } });
+            return;
+          }
+          aplicarEstado(m);
+          break;
+        }
+        case 'personaje.ahora': {
+          const p = s.personajes[m.id];
+          if (!p) return;
+          // Mientras lleva una entrega, su burbuja sigue siendo la entrega; lo nuevo espera a que vuelva.
+          if (enCamino(p.estado)) {
+            set({ diferido: { ...s.diferido, [m.id]: { ...s.diferido[m.id], ahora: m } } });
+            return;
+          }
+          aplicarAhora(m);
+          break;
+        }
+        case 'corrida.actualizada':
+          set({ corridas: upsert(s.corridas, m.corrida, (x) => x.id === m.corrida.id) });
+          break;
+        case 'pr.actualizado':
+          set({ prs: upsert(s.prs, m.pr, (x) => x.repo === m.pr.repo && x.numero === m.pr.numero) });
+          break;
+        case 'issue.actualizado':
+          set({ issues: upsert(s.issues, m.issue, (x) => x.id === m.issue.id) });
+          break;
+        case 'decision.nueva':
+          if (s.decisiones.some((d) => d.id === m.decision.id)) return;
+          set({ decisiones: [...s.decisiones, m.decision] });
+          s.agregarActividad({ areaId: m.decision.areaOrigenId, texto: `Llegó a la bandeja: ${m.decision.titulo}`, etiqueta: 'DECISIÓN' });
+          break;
+        case 'decision.resuelta': {
+          const d = s.decisiones.find((x) => x.id === m.id);
+          if (!d) return;
+          const estado = m.accion === 'archivar' ? 'archivada' : 'resuelta';
+          // La elección queda en el Historial del área; Actividad muestra solo sus resultados (hitos).
+          set({ decisiones: s.decisiones.map((x) => (x.id === m.id ? { ...x, estado, eleccion: m.eleccion, resueltaEn: ahora() } : x)) });
+          break;
+        }
+        case 'junta.actualizada':
+          set({ junta: m.junta });
+          break;
+        case 'hallazgo.nuevo':
+        case 'hallazgo.actualizado':
+          set({ hallazgos: upsert(s.hallazgos, m.hallazgo, (x) => x.id === m.hallazgo.id) });
+          if (m.tipo === 'hallazgo.nuevo') {
+            s.agregarActividad({ areaId: 'auditoria', texto: 'Hallazgo nuevo: ' + m.hallazgo.titulo, etiqueta: m.hallazgo.severidad === 'critica' ? 'CRÍTICO' : 'IMPORTANTE' });
+          }
+          break;
+        case 'peticion.actualizada':
+          set({ peticiones: upsert(s.peticiones, m.peticion, (x) => x.id === m.peticion.id) });
+          break;
+        case 'notificacion':
+          s.agregarActividad({ areaId: m.areaId, texto: m.texto, etiqueta: m.etiqueta });
+          break;
+      }
+    },
+
+    llegar: (id) => {
+      const s = get();
+      const p = s.personajes[id];
+      if (!p || p.estado !== 'en_transito' || !p.destinoAreaId) return;
+      if (p.destinoAreaId !== p.areaId) {
+        // Llegó al punto de entrega del área destino: deja la carpeta en la bandeja.
+        set({
+          personajes: { ...s.personajes, [id]: { ...p, estado: 'entregando' } },
+          registro: anotar(s.registro, id, `Deja la corrida${deLaCorrida(p.corridaId)} en la bandeja de ${nombreArea(p.destinoAreaId)}`),
+        });
+        return;
+      }
+      // Volvió a su puesto: sigue con lo que llegó mientras caminaba o queda libre.
+      const pendiente = s.diferido[id];
+      const diferido = { ...s.diferido };
+      delete diferido[id];
+      set({
+        diferido,
+        personajes: { ...s.personajes, [id]: { ...p, destinoAreaId: undefined, estado: 'inactivo', puestoId: s.puestoBase[id] ?? p.puestoId } },
+      });
+      aplicarEstado(pendiente?.estado ?? { tipo: 'personaje.estado', id, estado: 'inactivo' });
+      aplicarAhora(pendiente?.ahora ?? { tipo: 'personaje.ahora', id, ahora: null, corridaId: null });
+    },
+
+    terminarEntrega: (id) => {
+      const s = get();
+      const p = s.personajes[id];
+      if (!p || p.estado !== 'entregando') return;
+      set({
+        personajes: { ...s.personajes, [id]: { ...p, estado: 'en_transito', destinoAreaId: p.areaId } },
+        registro: anotar(s.registro, id, `Entregó la corrida${deLaCorrida(p.corridaId)} y vuelve a su puesto`),
+      });
+    },
+
+    agregarMensaje: (coordinadorId, mensaje) => set((s) => {
+      const c = s.conversaciones[coordinadorId] ?? { id: nuevoId('c'), coordinadorId, mensajes: [], resumida: false };
+      return { conversaciones: { ...s.conversaciones, [coordinadorId]: { ...c, mensajes: [...c.mensajes, mensaje] } } };
+    }),
+
+    actualizarUltimoMensaje: (coordinadorId, texto) => set((s) => {
+      const c = s.conversaciones[coordinadorId];
+      if (!c?.mensajes.length) return {};
+      const mensajes = [...c.mensajes];
+      mensajes[mensajes.length - 1] = { ...mensajes[mensajes.length - 1], texto };
+      return { conversaciones: { ...s.conversaciones, [coordinadorId]: { ...c, mensajes } } };
+    }),
+
+    agregarOpinion: (coordinadorId, opinion) => set((s) => ({
+      opiniones: { ...s.opiniones, [coordinadorId]: [...(s.opiniones[coordinadorId] ?? []), { fecha: ahora(), opinion }] },
+    })),
+
+    agregarActividad: (linea) => set((s) => ({
+      actividad: [{ ...linea, id: nuevoId('a'), fecha: ahora() }, ...s.actividad].slice(0, MAX_ACTIVIDAD),
+    })),
+  };
+});
+
+/** Decisiones pendientes en el orden de Juan: prioridad y, dentro de ella, la que más lleva esperando. */
+const PESO: Record<Decision['prioridad'], number> = { urgente: 0, alta: 1, media: 2, baja: 3 };
+export const ordenarDecisiones = (ds: Decision[]) =>
+  ds.filter((d) => d.estado === 'pendiente').sort((a, b) => PESO[a.prioridad] - PESO[b.prioridad] || a.creada.localeCompare(b.creada));
+
+export const esCoordinador = (p: PersonajeMundo | undefined): p is Coordinador => !!p && 'modeloIA' in p;

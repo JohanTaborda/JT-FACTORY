@@ -1,0 +1,7 @@
+{
+  "reglas": [
+    { "carrilId": "campana", "palabras": ["campaña", "publicidad", "anuncio", "redes", "lanzamiento"] },
+    { "carrilId": "investigar", "palabras": ["investigar", "competencia", "mercado", "comparar", "tendencias"] }
+  ],
+  "porDefecto": "nueva_funcion"
+}

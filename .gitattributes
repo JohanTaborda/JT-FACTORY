@@ -1,0 +1,8 @@
+# Texto con fin de línea LF en el repositorio, para que funcione igual en el servidor Linux.
+* text=auto eol=lf
+
+# Binarios: sin conversión de fin de línea ni diferencias de texto.
+*.glb binary
+*.png binary
+*.jpg binary
+*.zip binary

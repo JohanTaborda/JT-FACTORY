@@ -1,0 +1,150 @@
+// Tipos de lo que el cliente recibe y muestra: mensajes del mundo (sección "API y eventos en
+// tiempo real"), líneas de actividad, el detalle de los contadores de la barra superior y la
+// configuración de alertas y costos. En la Etapa A los produce la fuente de ejemplo; en la
+// Etapa B, el servidor.
+
+import type { AreaId, CarrilId, Corrida, Decision, EstadoPersonaje, Hallazgo, Junta, Metricas, Peticion, AccionDecision } from './modelo';
+
+export type EtiquetaActividad = 'IMPORTANTE' | 'CRÍTICO' | 'MENOR' | 'DECISIÓN';
+
+export interface LineaActividad {
+  id: string;
+  fecha: string;                  // hora real de Bogotá (AAAA-MM-DDTHH:mm)
+  areaId: AreaId;
+  texto: string;
+  etiqueta?: EtiquetaActividad;
+}
+
+/** Pull request de GitHub, tal como lo muestran los contadores y la tarjeta "Revisar PR". */
+export interface PullRequest {
+  numero: number;
+  titulo: string;
+  repo: string;                   // dueño/nombre
+  url: string;
+  rama: string;
+  corridaId?: string;
+  estado: 'abierto' | 'cambios' | 'fusionado' | 'cerrado';
+  ci: 'pendiente' | 'verde' | 'rojo';
+  abierto: string;                // fecha en que se abrió
+  fusionado?: string;
+}
+
+/** Issue de Sentry abierto (contador "Errores en producción"). */
+export interface IssueSentry {
+  id: string;                     // ej. PORTAL-3F2
+  titulo: string;
+  repo: string;
+  usuarios24h: number;
+  eventos24h: number;
+  sobreUmbral: boolean;
+  estado: 'abierto' | 'ignorado' | 'resuelto';
+  hallazgoId?: string;
+  visto: string;                  // último evento
+}
+
+/** Entregas de una semana para la pantalla "Ritmo de entregas" (sale de GitHub). */
+export interface SemanaEntregas {
+  inicio: string;                 // lunes de la semana (AAAA-MM-DD)
+  fusionados: number;             // PRs fusionados esa semana
+  cicloHoras: number;             // promedio de petición a PR listo
+}
+
+/** Umbrales de las reglas de alerta (data/alertas.json). */
+export interface Alertas {
+  colaMaxHoras: number;
+  prMaxDias: number;
+  /** "Esperan a Johan" pasa de ámbar a rojo si una decisión lleva más de estas horas (o es urgente). */
+  decisionMaxHoras: number;
+  usoPlanAviso: number;
+  usoPlanPausa: number;
+  reintentosMax: number;
+  sentryUmbralUsuarios: number;
+  tokenAvisoDias: number;
+}
+
+/** Costos fijos mensuales que anota Johan (data/costos.json). */
+export interface Costos {
+  moneda: string;
+  costos: { concepto: string; mensual: number; nota?: string }[];
+}
+
+/** Mensajes del servidor al cliente (WebSocket). */
+export type MensajeMundo =
+  | { tipo: 'personaje.mover'; id: string; origenAreaId: AreaId; destinoAreaId: AreaId }
+  | { tipo: 'personaje.estado'; id: string; estado: EstadoPersonaje; puestoId?: string }
+  /**
+   * Lo que hace la persona ahora en su corrida, la burbuja ("escribe las pruebas…"). Va aparte
+   * del estado: `ahora` en null significa que no tiene un paso de corrida. `corridaId` en null
+   * la suelta de su corrida; sin `corridaId`, conserva la que tenía.
+   */
+  | { tipo: 'personaje.ahora'; id: string; ahora: string | null; corridaId?: string | null }
+  | { tipo: 'corrida.actualizada'; corrida: Corrida }
+  | { tipo: 'pr.actualizado'; pr: PullRequest }
+  | { tipo: 'issue.actualizado'; issue: IssueSentry }
+  | { tipo: 'decision.nueva'; decision: Decision }
+  | { tipo: 'decision.resuelta'; id: string; eleccion: string; accion: AccionDecision }
+  | { tipo: 'hallazgo.nuevo'; hallazgo: Hallazgo }
+  | { tipo: 'hallazgo.actualizado'; hallazgo: Hallazgo }
+  | { tipo: 'metricas.actualizadas'; metricas: Metricas }
+  | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad }
+  | { tipo: 'junta.actualizada'; junta: Junta }
+  | { tipo: 'peticion.actualizada'; peticion: Peticion };
+
+// ---------------------------------------------------------------------------------------
+// Hora real de Bogotá (UTC−5, sin horario de verano). Las fechas se guardan como
+// AAAA-MM-DDTHH:mm en hora de Bogotá, así se comparan como texto.
+// ---------------------------------------------------------------------------------------
+
+const BOGOTA_MS = -5 * 3_600_000;
+
+/** Fecha de Bogotá (AAAA-MM-DDTHH:mm) de un instante. */
+export const fechaBogota = (ms: number = Date.now()) => new Date(ms + BOGOTA_MS).toISOString().slice(0, 16);
+
+/** Ahora, en Bogotá. */
+export const ahora = () => fechaBogota();
+
+/** Instante (ms) de una fecha de Bogotá. */
+export const msDe = (fecha: string) => Date.parse(fecha + 'Z') - BOGOTA_MS;
+
+/** Fecha de hace `horas` horas (para los datos de ejemplo). */
+export const haceHoras = (horas: number) => fechaBogota(Date.now() - horas * 3_600_000);
+
+/** Hora HH:mm de una fecha. */
+export const hora = (fecha: string) => fecha.slice(11, 16);
+
+/** Horas que pasaron desde una fecha. */
+export const horasDesde = (fecha: string) => (Date.now() - msDe(fecha)) / 3_600_000;
+
+/** Lunes de la semana de una fecha, a las 00:00 (AAAA-MM-DDT00:00). */
+export function lunesDe(fecha: string): string {
+  const d = new Date(fecha.slice(0, 10) + 'T00:00Z');
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10) + 'T00:00';
+}
+
+/** "hace 5 min", "hace 3 h" o "hace 2 días". */
+export function haceCuanto(fecha: string): string {
+  const min = Math.max(0, Math.round((Date.now() - msDe(fecha)) / 60_000));
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.floor(h / 24);
+  return `hace ${d} ${d === 1 ? 'día' : 'días'}`;
+}
+
+/** Opinión formal de un coordinador (sección "Opinión formal"); se valida con Zod en la Etapa B. */
+export interface OpinionFormal {
+  veredicto: 'buena' | 'dudosa' | 'mala';
+  razones: string[];
+  riesgos: string[];
+  recomendacion: string;
+}
+
+/**
+ * Sugerencia rápida de carril en "Crear algo nuevo" (data/sugerencias.json): reglas simples por
+ * palabras, sin IA. Se revisan en orden y gana la primera que coincide; si ninguna, `porDefecto`.
+ */
+export interface SugerenciasCarril {
+  reglas: { carrilId: CarrilId; palabras: string[] }[];
+  porDefecto: CarrilId;
+}
