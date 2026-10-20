@@ -810,7 +810,7 @@ Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (c
 - Para ajustar, eliges uno de tus repositorios de GitHub en una lista. Si la aplicación no está en GitHub, subes un ZIP del proyecto y el servidor crea con él un repositorio privado nuevo antes de empezar.
 - También puedes adjuntar archivos de apoyo (capturas, documentos, ejemplos). Cada adjunto aparece como una ficha con nombre, tipo y tamaño, y se puede quitar antes de enviar.
 - En la Etapa A la lista de repositorios es de ejemplo y de los adjuntos solo se leen nombre, tipo y tamaño; no se sube ni se modifica ningún archivo.
-- En la Etapa B los agentes trabajan en un clon del repositorio, en una rama nueva, y entregan un pull request. Tu rama principal solo cambia si apruebas y fusionas el PR.
+- En la Etapa B los agentes trabajan en un clon del repositorio, en una rama nueva, y entregan un pull request. Tus ramas main y develop solo cambian si apruebas y fusionas el PR.
 
 **Sala de juntas:** al hacer clic en ella se abre el menú para convocar coordinadores (ver la sección Sala de juntas).
 
@@ -922,6 +922,64 @@ oficina-factory/
 │   └── costos.json               # Costos fijos mensuales que anota Johan (servidor, Sentry y otros)
 └── apps/server/.env              # Tokens de Claude, GitHub y Sentry (no se sube a Git)
 ```
+
+## Flujo de Git
+
+El repositorio de la fábrica (JT-FACTORY) usa Gitflow y Conventional Commits. Las mismas reglas valen para las ramas y los commits que hagan los agentes en tus repositorios.
+
+### Ramas
+
+| Rama | Sale de | Se fusiona en | Para qué |
+| --- | --- | --- | --- |
+| `main` | — | — | Lo que corre en el servidor. Solo recibe `release/*` y `hotfix/*` |
+| `develop` | `main` | — | Integración: aquí llega cada funcionalidad terminada |
+| `feature/<nombre>` | `develop` | `develop` | Una funcionalidad o una parte de una fase, por ejemplo `feature/fase-7-servidor` |
+| `bugfix/<nombre>` | `develop` | `develop` | Un error encontrado antes de publicar |
+| `release/<versión>` | `develop` | `main` y `develop` | Preparar una versión: solo ajustes finales, número de versión y notas |
+| `hotfix/<versión>` | `main` | `main` y `develop` | Un error urgente en lo que ya corre en el servidor |
+
+- Nombres en minúsculas, con guiones y sin tildes ni ñ: `feature/fase-7-motor-oficina`.
+- Una fase puede tener varias ramas `feature`. Cuando todas están en `develop` y la fase cumple su criterio de terminado, se abre su `release`.
+- Versiones con SemVer: la Etapa A queda como `v0.6.0`. Cada fase de la Etapa B publica una versión menor (`v0.7.0`, `v0.8.0`…) y `v1.0.0` llega al terminar la fase 12. Un hotfix sube el último número (`v0.7.1`). Cada release y cada hotfix se etiqueta en `main` con su versión.
+
+### Pull requests
+
+- Todo cambio entra por pull request; nadie hace push directo a `main` ni a `develop`.
+- El título del PR sigue Conventional Commits, porque es el mensaje que queda en el historial.
+- `feature/*` y `bugfix/*` hacia `develop` se fusionan con squash: queda un solo commit con el título del PR.
+- `release/*` y `hotfix/*` hacia `main` se fusionan con merge commit, sin squash, y después `main` se fusiona de vuelta en `develop`, para que las dos ramas compartan historia.
+- Reglas en GitHub para `main` y `develop`: exigir pull request, bloquear el force push y bloquear el borrado. En JT-FACTORY no se exige aprobación, porque los PR los abre tu propia cuenta y GitHub no deja aprobar un PR propio.
+- Commits y PR sin atribución a Claude.
+
+### Conventional Commits
+
+Formato: `tipo(alcance): descripción`.
+
+| Tipo | Cuándo |
+| --- | --- |
+| `feat` | Funcionalidad nueva |
+| `fix` | Corrección de un error |
+| `test` | Pruebas nuevas o cambiadas |
+| `refactor` | Cambio de código que no cambia el comportamiento |
+| `docs` | Documentación |
+| `style` | Formato, sin cambiar la lógica |
+| `perf` | Rendimiento |
+| `build` | Dependencias y compilación |
+| `ci` | Integración continua |
+| `chore` | Mantenimiento que no toca el código de la aplicación |
+| `revert` | Revertir un commit |
+
+- Alcances: `web`, `server`, `shared`, `data`, `docs` y `deps`, o el módulo cuando ayude (`engine`, `github`, `alerts`…).
+- Descripción en español, en imperativo, en minúscula, sin punto final y de máximo 72 caracteres: `feat(server): agregar consulta de PRs cada 5 minutos`.
+- Un cambio que rompe compatibilidad lleva `!` después del alcance y un pie `BREAKING CHANGE:` que explica qué cambia.
+- Con TDD, la prueba en rojo puede ir en su propio commit dentro de la rama `feature` (`test(engine): …`), antes del `feat` que la hace pasar.
+- commitlint revisa el formato de cada commit antes de guardarlo.
+
+### Ramas de los agentes (fase 11)
+
+- Cada corrida sale de `develop` si el repositorio la tiene, y si no, de `main`.
+- Nueva función y Ajuste trabajan en `feature/corrida-<id>-<resumen>`; Corrección, en `bugfix/corrida-<id>-<resumen>`.
+- Los agentes escriben sus commits con Conventional Commits y abren el PR hacia la rama de la que salieron. Nunca abren `release` ni `hotfix`: publicar una versión es decisión tuya.
 
 ## API y eventos en tiempo real
 
@@ -1060,7 +1118,7 @@ Un mismo personaje puede ser coordinador en el chat y agente en un carril: son d
 ### Reglas de los agentes
 
 - Cada corrida trabaja en un clon del repositorio en su propia carpeta del servidor, nunca sobre otra corrida ni sobre tu PC. La carpeta se borra al terminar.
-- Los agentes nunca hacen push a la rama principal. Cada corrida termina en una rama propia (`factory/<carril>-<id>`) y un pull request; tú decides si se fusiona.
+- Los agentes nunca hacen push a `main` ni a `develop`. Cada corrida termina en una rama propia que sigue Gitflow (`feature/corrida-<id>-<resumen>` o `bugfix/corrida-<id>-<resumen>`, ver Flujo de Git) y un pull request; tú decides si se fusiona.
 - Cada paso tiene un límite de turnos (`maxTurns`) y la corrida un límite de tokens. Si se pasa, se detiene y te avisa.
 - Si las pruebas fallan, la corrida vuelve a Desarrollo hasta 2 veces. A la tercera te llega una decisión.
 - Todo queda registrado: qué hizo cada agente, qué archivos cambió y cuántos tokens usó. Lo ves en el panel del área y en el historial.
@@ -1354,7 +1412,7 @@ Auditoría busca problemas antes de que los vean tus usuarios y te avisa de los 
 
 La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verdad del código, así que tu PC solo hace falta para la configuración inicial; después puede estar apagado.
 
-- **Servidor:** un VPS pequeño con Linux, Node.js LTS, pnpm y git. La fábrica se despliega desde su propio repositorio de GitHub y corre con un gestor de procesos (por ejemplo, pm2 o systemd) que la reinicia si falla.
+- **Servidor:** un VPS pequeño con Linux, Node.js LTS, pnpm y git. La fábrica se despliega desde la rama main de su propio repositorio de GitHub, es decir, desde la última versión publicada (ver Flujo de Git), y corre con un gestor de procesos (por ejemplo, pm2 o systemd) que la reinicia si falla.
 - **Acceso:** solo tú. La interfaz pide usuario y contraseña y va por HTTPS. Los webhooks de GitHub y Sentry se validan con su firma.
 - **Secretos:** los tokens viven en `apps/server/.env` del servidor, con permisos solo para el usuario que corre la aplicación. Nunca en Git ni en el navegador.
 - **Repositorios:** cada corrida clona su repositorio en una carpeta temporal del servidor y la borra al terminar.
@@ -1383,7 +1441,7 @@ Solo frontend. La interfaz lee un estado alimentado por datos de ejemplo guardad
   - Terminado cuando: puedes recorrer toda la experiencia con datos de ejemplo; por ejemplo, aprobar una tarjeta la quita y suma una línea a la actividad.
 - **Fase 5. Oficina completa** (terminada)
   - Entregable: planta con Gerencia al centro y 14 oficinas, sala de juntas con su menú para convocar, y "Pedirle algo" con modo de ajuste y archivos adjuntos. La fase 6 la reorganiza en 8 áreas.
-- **Fase 6. Reorganización a 8 áreas**
+- **Fase 6. Reorganización a 8 áreas (terminada; diseño aprobado)**
   - Entregable: el nuevo `layout.json` (48 × 20 m) con las 8 áreas; los 25 personajes con sus nombres, roles y apariencias; especialistas con puesto propio; el área de Auditoría con su letrero y su pantalla de hallazgos; selector de repositorio de GitHub (lista de ejemplo) y opción de subir un ZIP; botones de carril; el brief de Juan de ejemplo en el panel de la petición; tarjetas de hallazgo de ejemplo en la bandeja; "Uso del plan" en la barra superior; Desarrollo arriba a la izquierda y Producto y Diseño abajo; decoración propia en cada área; y cada personaje se queda en su área: lleva el trabajo al punto de entrega del área destino y vuelve; y la barra superior y la bandeja con datos reales de ejemplo, sin presupuesto, moral ni reputación.
   - Terminado cuando: ves las 8 áreas con sus 25 personajes y ninguno de las áreas eliminadas; el menú de la junta muestra coordinadores y especialistas; una petición muestra a qué carril va; y una tarjeta de hallazgo se puede aprobar o descartar.
 
@@ -1392,7 +1450,7 @@ Solo frontend. La interfaz lee un estado alimentado por datos de ejemplo guardad
 Empieza cuando el diseño esté aprobado.
 
 - **Fase 7. Servidor y motor de la oficina**
-  - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo se reemplazan por datos reales.
+  - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo de GitHub se reemplazan por datos reales. Los contadores cuya fuente se conecta en una fase posterior (En curso, Uso del plan, Errores en producción y Hallazgos abiertos) muestran "—" y, al pasar el mouse, la fase en que se conectan; nunca un valor inventado. La escena puede reproducir el guion de la Etapa A en un modo Demostración, apagado por defecto y marcado con una insignia en la barra superior. En el PC, GitHub se lee con la consulta cada 5 minutos; el webhook queda implementado y probado, y se activa en la fase 10, cuando el servidor tenga dirección pública. El token de GitHub de esta fase es de solo lectura y solo ve los repositorios que elijas.
   - Terminado cuando: abres un PR de prueba en uno de tus repositorios, "PRs por revisar" sube y llega la tarjeta a la bandeja; al fusionarlo, "Entregado (semana)" sube y la tarjeta se cierra sola.
 - **Fase 8. Bandeja de decisiones real**
   - Entregable: los tipos de decisión con sus acciones reales, el orden de Juan por reglas, el historial y las alertas (PR con días esperando, plan cerca del tope, token por vencer).
@@ -2253,9 +2311,12 @@ GITHUB_TOKEN=...                 # token de tu cuenta personal, solo los reposit
 SENTRY_AUTH_TOKEN=...            # token de solo lectura
 SENTRY_WEBHOOK_SECRET=...        # valida los avisos de Sentry
 GITHUB_WEBHOOK_SECRET=...        # valida los avisos de GitHub (PRs y CI)
+SESSION_SECRET=...               # firma la cookie de sesión
+ADMIN_PASSWORD_HASH=...          # hash de tu contraseña (nunca la contraseña en texto)
 
 # .gitignore (en la raíz del proyecto)
 .env
+# En Git solo va apps/server/.env.example, con los nombres y sin valores
 ```
 
 No pongas `ANTHROPIC_API_KEY` en ese archivo ni en el entorno del servidor: si existe, tiene prioridad sobre el token y las llamadas irían a la API.
