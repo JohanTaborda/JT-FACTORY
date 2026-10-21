@@ -23,7 +23,7 @@ const SEVERIDAD_CORTA: Record<Hallazgo['severidad'], string> = { critica: 'Crít
 const ESTADO_HALLAZGO: Record<Hallazgo['estado'], string> = {
   nuevo: 'Nuevo', por_confirmar: 'Por confirmar', aprobado: 'Corrección', descartado: 'Descartado', corregido: 'Corregido',
 };
-const CI_CORTO = { verde: 'CI verde', rojo: 'CI rojo', pendiente: 'CI corriendo' } as const;
+const CI_CORTO = { verde: 'CI verde', rojo: 'CI rojo', pendiente: 'CI corriendo', sin_ci: 'Sin CI' } as const;
 const NOTAS = ['#fde68a', '#bfdbfe', '#fbcfe8', '#bbf7d0', '#fed7aa'];
 
 function Soporte({ ancho }: { ancho: number }) {
@@ -64,6 +64,7 @@ function TableroPared({ t, indice }: { t: Tablero; indice: number }) {
   const ritmo = useMundo((s) => s.ritmo);
   const costos = useMundo((s) => s.costos);
   const metricas = useMundo((s) => s.metricas);
+  const usoSinFuente = useMundo((s) => !!s.pendientes.uso);
   const aviso = useMundo((s) => s.alertas.usoPlanAviso);
   const lienzo = useMemo(() => crearLienzo(Math.round(512 * t.ancho), Math.round(512 * ALTO_TABLERO), () => {}), [t.ancho]);
 
@@ -82,7 +83,7 @@ function TableroPared({ t, indice }: { t: Tablero; indice: number }) {
       }
       if (area === 'revops' && t.tipo === 'pizarra') return dibujarKanban(ctx, w, h, t.titulo, columnasRevops(datos));
       if (area === 'revops' && t.tipo === 'pantalla') return dibujarRitmo(ctx, w, h, t.titulo, semanasRitmo(ritmo, prs, metricas.tiempoCicloHoras));
-      if (area === 'administracion' && t.tipo === 'pizarra') return dibujarCostos(ctx, w, h, t.titulo, costos.costos, costos.moneda, metricas.usoPlanSemana, aviso);
+      if (area === 'administracion' && t.tipo === 'pizarra') return dibujarCostos(ctx, w, h, t.titulo, costos.costos, costos.moneda, usoSinFuente ? null : metricas.usoPlanSemana, aviso);
       if (t.tipo === 'pizarra') {
         ctx.fillStyle = '#fbfbf8';
         ctx.fillRect(0, 0, w, h);
@@ -145,7 +146,7 @@ function TableroPared({ t, indice }: { t: Tablero; indice: number }) {
         });
       }
     });
-  }, [lienzo, corridas, peticiones, actividad, hallazgos, prs, ritmo, costos, metricas, aviso, area, t]);
+  }, [lienzo, corridas, peticiones, actividad, hallazgos, prs, ritmo, costos, metricas, usoSinFuente, aviso, area, t]);
 
   return (
     <group position={[t.pos[0], 0, t.pos[1]]} rotation-y={grad(t.rotY ?? 0)}>
@@ -183,6 +184,7 @@ function TableroPared({ t, indice }: { t: Tablero; indice: number }) {
 /** Pantalla central del pasillo: los contadores de la barra superior y la hora real. */
 function PantallaCentral() {
   const m = useMundo((s) => s.metricas);
+  const pendientes = useMundo((s) => s.pendientes);
   const [reloj, setReloj] = useState(ahora);
   useEffect(() => {
     const id = setInterval(() => setReloj(ahora()), 15000);
@@ -193,12 +195,13 @@ function PantallaCentral() {
   const lienzo = useMemo(() => crearLienzo(1024, 640, () => {}), []);
 
   useEffect(() => {
+    const sinFuente = '#6b7280';
     const datos: [string, string, string][] = [
-      ['En curso', `${m.corridasEnCurso} · ${m.corridasEnCola} cola`, '#ffffff'],
+      ['En curso', pendientes.curso ? '—' : `${m.corridasEnCurso} · ${m.corridasEnCola} cola`, pendientes.curso ? sinFuente : '#ffffff'],
       ['PRs por revisar', String(m.prsPorRevisar), '#9cc9ff'],
       ['Entregado (semana)', String(m.entregadoSemana), '#9be7b5'],
-      ['Errores en prod.', String(m.erroresProduccion), m.erroresProduccion ? '#ff8a8a' : '#9be7b5'],
-      ['Hallazgos abiertos', String(m.hallazgosAbiertos), m.hallazgosCriticos ? '#ff8a8a' : '#ffffff'],
+      ['Errores en prod.', pendientes.errores ? '—' : String(m.erroresProduccion), pendientes.errores ? sinFuente : m.erroresProduccion ? '#ff8a8a' : '#9be7b5'],
+      ['Hallazgos abiertos', pendientes.hallazgos ? '—' : String(m.hallazgosAbiertos), pendientes.hallazgos ? sinFuente : m.hallazgosCriticos ? '#ff8a8a' : '#ffffff'],
       ['Esperan a Johan', String(m.esperanAJohan), m.esperanAJohan ? '#ff8a8a' : '#9be7b5'],
     ];
     lienzo.redibujar((ctx, w, h) => {

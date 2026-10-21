@@ -15,6 +15,7 @@ import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId } from '@/carriles';
 import { carrilParaTexto, enviarPedido } from '@/net/api';
+import { faseDe } from '@/net/modo';
 import { Panel } from './Panel';
 
 const EJEMPLO: Record<CarrilId, string> = {
@@ -205,7 +206,8 @@ export function RequestBox() {
             <Checkbox checked={revisar} onCheckedChange={(v) => setRevisar(v === true)} />
             Revisar brief antes de enviar
           </label>
-          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim()} onClick={enviar}>
+          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || !!faseDe('peticiones')}
+            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : undefined} onClick={enviar}>
             <Send /> Enviar a la oficina
           </Button>
         </div>

@@ -1,6 +1,7 @@
-// Acciones de Johan. En la Etapa A se resuelven en el navegador con datos de ejemplo;
-// en la Etapa B cada función hace su llamada HTTP (ver "Endpoints HTTP") y los cambios
-// vuelven por WebSocket. Los componentes solo llaman a estas funciones.
+// Acciones de Johan. En modo real cada función hace su llamada HTTP (ver "Endpoints HTTP") y los
+// cambios vuelven por WebSocket; las que dependen de una fase posterior no hacen nada (la interfaz
+// las muestra deshabilitadas con su fase). En modo Demostración se resuelven en el navegador con
+// los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
 import type { ArchivoAdjunto, Brief, CarrilId, Corrida, Decision, Junta, Peticion } from '@jt/shared';
 import { ahora } from '@jt/shared';
@@ -11,7 +12,8 @@ import { frasesJuntaMock, opinionesMock, respuestasMock } from '@/mock/chat';
 import { armarBriefEjemplo } from '@/mock/brief';
 import { corridasGuiadas, liberarEspera } from '@/mock/guion';
 import { AREA_CARRIL, carrilPorId, nombrePaso, numeroCorrida, rutaDe, sugerirCarril } from '@/carriles';
-import { emitir } from './fuente';
+import { conectar, desconectar, emitir } from './fuente';
+import { DEMOSTRACION, faseDe } from './modo';
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const s = () => useMundo.getState();
@@ -31,14 +33,60 @@ const indiceDe = (c: Corrida, ...sufijos: string[]) =>
   Math.max(0, rutaDe(c, s().peticiones).findIndex((p) => sufijos.some((x) => p.id.endsWith('-' + x))));
 
 // ---------------------------------------------------------------------------------------
+// Sesión (POST /api/login y /api/logout)
+// ---------------------------------------------------------------------------------------
+
+/** Inicia sesión con la contraseña. Devuelve el error para mostrarlo, o null si entró. */
+export async function iniciarSesion(contrasena: string): Promise<string | null> {
+  try {
+    const r = await fetch('/api/login', {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contrasena }),
+    });
+    if (!r.ok) return ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'No se pudo iniciar sesión.';
+  } catch {
+    return 'El servidor no responde. ¿Está corriendo?';
+  }
+  await conectar();
+  return null;
+}
+
+export async function cerrarSesion() {
+  desconectar();
+  await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  s().setSesion('requerida');
+  s().setConexion('sin_conexion');
+}
+
+// ---------------------------------------------------------------------------------------
 // Bandeja de decisiones (POST /api/decisiones/:id)
 // ---------------------------------------------------------------------------------------
+
+/**
+ * Ejecuta la opción elegida. En modo real la ejecuta el servidor y el cambio vuelve por
+ * WebSocket; devuelve el motivo si no se pudo (por ejemplo, una acción de una fase posterior).
+ */
+export async function resolverDecision(id: string, opcionId: string, instruccion?: string): Promise<string | null> {
+  if (DEMOSTRACION) {
+    resolverDecisionEjemplo(id, opcionId, instruccion);
+    return null;
+  }
+  try {
+    const r = await fetch(`/api/decisiones/${encodeURIComponent(id)}`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ opcionId, instruccion }),
+    });
+    if (r.status === 401) { s().setSesion('requerida'); return 'Tu sesión venció.'; }
+    if (!r.ok) return ((await r.json().catch(() => null)) as { mensaje?: string; error?: string } | null)?.mensaje ?? 'No se pudo ejecutar la acción.';
+    return null;
+  } catch {
+    return 'El servidor no responde.';
+  }
+}
 
 /**
  * Ejecuta la acción de la opción elegida: la corrida sigue, vuelve a un paso, se cancela o
  * nace una corrida de Corrección. `instruccion` es el texto de "Dar otra instrucción".
  */
-export function resolverDecision(id: string, opcionId: string, instruccion?: string) {
+function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: string) {
   const d = s().decisiones.find((x) => x.id === id);
   const o = d?.opciones.find((x) => x.id === opcionId);
   if (!d || !o || d.estado !== 'pendiente') return;
@@ -122,6 +170,7 @@ function cancelarCorrida(c: Corrida) {
 
 /** La respuesta llega por partes, como con SSE. */
 export async function enviarMensaje(coordinadorId: string, texto: string) {
+  if (faseDe('chat')) return;
   const ui = useUi.getState();
   if (!texto.trim() || ui.escribiendo[coordinadorId]) return;
   s().agregarMensaje(coordinadorId, { rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: ahora() });
@@ -141,6 +190,7 @@ export async function enviarMensaje(coordinadorId: string, texto: string) {
 
 /** POST /api/chat/:coordinadorId/opinion */
 export async function pedirOpinion(coordinadorId: string) {
+  if (faseDe('opinion')) return;
   const ui = useUi.getState();
   if (ui.escribiendo[coordinadorId]) return;
   ui.setEscribiendo(coordinadorId, true);
@@ -181,7 +231,7 @@ export interface PedidoNuevo {
  */
 export function enviarPedido({ texto, carrilId, modo, repo, zip, archivos, revisar }: PedidoNuevo): string | null {
   const limpio = texto.trim();
-  if (!limpio) return null;
+  if (!limpio || faseDe('peticiones')) return null;
   const id = `pet-${Date.now().toString(36).slice(-4)}`;
   const brief = armarBriefEjemplo(revisar);
   const areaDestinoId = AREA_CARRIL[carrilId];
@@ -327,7 +377,7 @@ export function convocarJunta(participantes: string[], tema?: string) {
 /** Johan escribe en el chat grupal; cada participante responde en su turno con un mensaje de ejemplo. */
 export async function enviarMensajeJunta(texto: string) {
   const junta = juntaActiva();
-  if (!junta || !texto.trim() || useUi.getState().escribiendo.junta) return;
+  if (!junta || !texto.trim() || useUi.getState().escribiendo.junta || faseDe('juntaChat')) return;
   const actualizar = (cambios: Partial<Junta>) => {
     const j = juntaActiva();
     if (j) emitir({ tipo: 'junta.actualizada', junta: { ...j, ...cambios } });

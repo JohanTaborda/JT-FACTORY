@@ -12,6 +12,7 @@ import { useUi, type Contador } from '@/store/ui';
 import { EtiquetaArea } from './DecisionCards';
 import { CI, ESTADO_CORRIDA, ESTADO_PR, TIPO_DECISION, fechaCorta } from './formato';
 import { useNiveles, useReloj } from './reglas';
+import { DEMOSTRACION } from '@/net/modo';
 
 const TITULO: Record<Contador, { titulo: string; descripcion: string }> = {
   fecha: { titulo: 'Fecha y hora', descripcion: 'La hora real del servidor, en Bogotá. No hay velocidades ni pausa: la oficina avanza al ritmo del trabajo.' },
@@ -249,9 +250,20 @@ const CONTENIDO: Record<Contador, () => ReactNode> = {
   errores: () => <Errores />, hallazgos: () => <Hallazgos />, uso: () => <Uso />, esperan: () => <Esperan />,
 };
 
+/** Un contador sin fuente todavía: nunca un valor inventado. */
+function SinFuente({ fase }: { fase: number }) {
+  return (
+    <p className="rounded-lg bg-white/5 px-3 py-3 text-[12.5px] text-neutral-300 ring-1 ring-white/8">
+      Este contador se conecta en la fase {fase}. Mientras tanto muestra «—»: la oficina nunca muestra un valor inventado.
+    </p>
+  );
+}
+
 export function DetalleContador() {
   const detalle = useUi((s) => s.detalle);
   const niveles = useNiveles();
+  const pendientes = useMundo((s) => s.pendientes);
+  const fase = detalle ? pendientes[detalle] : undefined;
   return (
     <Dialog open={!!detalle} onOpenChange={(v) => !v && useUi.getState().abrirDetalle(null)}>
       <DialogContent
@@ -265,11 +277,12 @@ export function DetalleContador() {
                 {TITULO[detalle].titulo}
                 {niveles[detalle] === 'rojo' && <Chip className="bg-red-500 text-white">En rojo</Chip>}
                 {niveles[detalle] === 'ambar' && <Chip className="bg-amber-400 text-neutral-900">En ámbar</Chip>}
-                <Chip className="bg-white/10 font-semibold text-neutral-400">Datos de ejemplo</Chip>
+                {DEMOSTRACION && <Chip className="bg-white/10 font-semibold text-neutral-400">Datos de ejemplo</Chip>}
+                {fase && <Chip className="bg-white/10 font-semibold text-neutral-400">Fase {fase}</Chip>}
               </DialogTitle>
               <DialogDescription className="text-neutral-400">{TITULO[detalle].descripcion}</DialogDescription>
             </DialogHeader>
-            <div className="max-h-[60vh] overflow-y-auto pr-1">{CONTENIDO[detalle]()}</div>
+            <div className="max-h-[60vh] overflow-y-auto pr-1">{fase ? <SinFuente fase={fase} /> : CONTENIDO[detalle]()}</div>
           </>
         )}
       </DialogContent>

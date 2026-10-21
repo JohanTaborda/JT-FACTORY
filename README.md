@@ -6,12 +6,13 @@ La especificación completa está en [`docs/oficina-factory.md`](docs/oficina-fa
 
 ## Estado
 
-- **Etapa A (diseño):** terminada. Escena, figuras, animaciones e interfaz, solo frontend, con datos de ejemplo que imitan datos reales.
-- **Etapa B (servicio):** pendiente. Servidor, motor de la oficina, IA y agentes.
+- **Etapa A (diseño):** terminada (`v0.6.0`). Escena, figuras, animaciones e interfaz.
+- **Etapa B (servicio):** en curso.
+  - **Fase 7:** servidor, motor de la oficina e inicio de sesión. La barra superior y la bandeja leen tus PRs reales de GitHub.
 
 ## Requisitos
 
-- Node.js LTS
+- Node.js LTS (24 o más reciente)
 - pnpm (se activa con Corepack)
 
 ## Instalar
@@ -21,29 +22,60 @@ corepack enable
 pnpm install
 ```
 
-## Ejecutar la Etapa A
+## Configurar el servidor (una sola vez)
+
+1. Copia `apps/server/.env.example` como `apps/server/.env`. Si ya tienes el `.env`, solo agrega las variables que falten.
+2. `GITHUB_TOKEN` es un token de permisos finos de tu cuenta personal. Debe ser de solo lectura y estar limitado a los repositorios que elijas, con los permisos *Pull requests: Read* y *Actions: Read*.
+3. `SESSION_SECRET` necesita al menos 32 caracteres aleatorios. Puedes generarlo con:
+
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+   ```
+
+4. `ADMIN_PASSWORD_HASH` es el hash de tu contraseña. Genéralo con este comando, que pide la contraseña sin mostrarla en pantalla y nunca la guarda:
+
+   ```bash
+   pnpm --filter server crear-hash
+   ```
+
+El `.env` nunca se sube a Git. Nunca agregues `ANTHROPIC_API_KEY`.
+
+## Ejecutar
+
+Usa dos terminales:
 
 ```bash
-pnpm --filter web dev
+pnpm servidor   # servidor en http://127.0.0.1:8787 (consulta GitHub al arrancar y cada 5 minutos)
+pnpm dev        # web en http://localhost:5173 (reenvía /api al servidor)
 ```
 
-Abre http://localhost:5173. No hace falta servidor ni tokens: los datos salen de `apps/web/src/mock/`.
+Abre http://localhost:5173 y entra con tu contraseña.
 
-Otros comandos:
+El modo **Demostración** reproduce el guion de la Etapa A con datos de ejemplo y no necesita servidor. Se activa con el botón de la claqueta en la barra superior o desde la pantalla de inicio de sesión. Mientras está activo, la barra muestra la insignia "Demostración".
+
+## Comandos
 
 ```bash
-pnpm -r typecheck        # revisa los tipos de todo el monorepo
-pnpm --filter web build  # compila el frontend en apps/web/dist
+pnpm test          # pruebas de Vitest (servidor), incluida la regla de dependencias
+pnpm typecheck     # revisa los tipos de todo el monorepo
+pnpm build         # compila el frontend en apps/web/dist
+pnpm --filter server db:generar   # genera una migración nueva si cambia el esquema de SQLite
 ```
 
 ## Estructura
 
 ```
 apps/web/          frontend (Vite, React, React Three Fiber, Zustand, Tailwind, shadcn/ui)
-packages/shared/   tipos compartidos con el futuro servidor
-data/              plano, muebles, carriles, alertas, costos y sugerencias (JSON)
+apps/server/       servidor (Fastify, SQLite con Drizzle, WebSocket), arquitectura hexagonal ligera:
+  src/domain/        lógica pura: motor, métricas, alertas y decisiones
+  src/ports/         interfaces de lo externo: git, almacén, publicador y reloj
+  src/application/   casos de uso
+  src/adapters/      in: HTTP, webhook y consulta periódica · out: GitHub, SQLite y WebSocket
+  src/main.ts        composición
+packages/shared/   tipos y esquemas Zod compartidos
+data/              áreas, personajes, plano, muebles, carriles, alertas, costos y sugerencias (JSON)
 docs/              documento de implementación
 imagen/            imágenes de referencia del estilo visual
 ```
 
-Los tokens de la Etapa B van solo en `apps/server/.env`, que no se sube al repositorio.
+La base de datos vive en `data/fabrica.db`, que no se sube a Git.

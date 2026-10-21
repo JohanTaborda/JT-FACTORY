@@ -11,5 +11,10 @@ export default defineConfig({
       '@data': fileURLToPath(new URL('../../data', import.meta.url)),
     },
   },
-  server: { fs: { allow: ['../..'] } },
+  server: {
+    fs: { allow: ['../..'] },
+    // La API y el WebSocket van al servidor de la fábrica (apps/server), en el mismo origen para
+    // que la cookie de sesión viaje sola.
+    proxy: { '/api': { target: process.env.JT_SERVIDOR ?? 'http://127.0.0.1:8787', ws: true } },
+  },
 });

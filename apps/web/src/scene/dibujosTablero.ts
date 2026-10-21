@@ -87,8 +87,11 @@ export function columnasRevops(d: DatosCorridas): Columna[] {
   ];
 }
 
-/** Ritmo de entregas: PRs fusionados por semana (barras) y tiempo de ciclo (línea). */
-export function dibujarRitmo(ctx: Ctx, w: number, h: number, titulo: string, semanas: { etiqueta: string; fusionados: number; ciclo: number }[]) {
+/**
+ * Ritmo de entregas: PRs fusionados por semana (barras) y tiempo de ciclo (línea). Sin datos de
+ * ciclo (llegan con los carriles, fase 11) no se dibuja la línea ni se inventa un valor.
+ */
+export function dibujarRitmo(ctx: Ctx, w: number, h: number, titulo: string, semanas: { etiqueta: string; fusionados: number; ciclo?: number }[]) {
   ctx.fillStyle = '#16191f';
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#ffffff';
@@ -99,13 +102,14 @@ export function dibujarRitmo(ctx: Ctx, w: number, h: number, titulo: string, sem
   ctx.fillText(`${actual?.fusionados ?? 0} PRs esta semana`, 30, 126);
   ctx.fillStyle = '#9aa1ad';
   ctx.font = '500 30px Inter, sans-serif';
-  ctx.fillText(`Tiempo de ciclo: ${actual?.ciclo ?? 0} h`, 30, 168);
+  ctx.fillText(actual?.ciclo === undefined ? 'Tiempo de ciclo: — (fase 11)' : `Tiempo de ciclo: ${actual.ciclo} h`, 30, 168);
   const x0 = 40, y0 = h - 60, ancho = w - 80, alto = h - 270;
   ctx.fillStyle = '#232833';
   rectRedondo(ctx, x0 - 14, y0 - alto - 14, ancho + 28, alto + 60, 12);
   ctx.fill();
   const maxF = Math.max(1, ...semanas.map((x) => x.fusionados));
-  const maxC = Math.max(1, ...semanas.map((x) => x.ciclo));
+  const conCiclo = semanas.flatMap((x, i) => (x.ciclo === undefined ? [] : [{ i, ciclo: x.ciclo }]));
+  const maxC = Math.max(1, ...conCiclo.map((x) => x.ciclo));
   const paso = ancho / semanas.length;
   semanas.forEach((x, i) => {
     const bh = (x.fusionados / maxF) * (alto - 20);
@@ -116,18 +120,22 @@ export function dibujarRitmo(ctx: Ctx, w: number, h: number, titulo: string, sem
     ctx.font = '500 20px Inter, sans-serif';
     ctx.fillText(x.etiqueta, x0 + i * paso + paso * 0.18, y0 + 30);
   });
+  if (!conCiclo.length) return;
   ctx.beginPath();
-  semanas.forEach((x, i) => {
-    const px = x0 + i * paso + paso / 2, py = y0 - (x.ciclo / maxC) * (alto - 20);
-    if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  conCiclo.forEach((x, n) => {
+    const px = x0 + x.i * paso + paso / 2, py = y0 - (x.ciclo / maxC) * (alto - 20);
+    if (n) ctx.lineTo(px, py); else ctx.moveTo(px, py);
   });
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 4;
   ctx.stroke();
 }
 
-/** Costos de la fábrica: costos fijos del mes con su total y el uso del plan frente al tope. */
-export function dibujarCostos(ctx: Ctx, w: number, h: number, titulo: string, costos: { concepto: string; mensual: number }[], moneda: string, uso: number, aviso: number) {
+/**
+ * Costos de la fábrica: costos fijos del mes con su total y el uso del plan frente al tope.
+ * `uso` en null: el uso del plan todavía no tiene fuente (fase 9) y no se dibuja la barra.
+ */
+export function dibujarCostos(ctx: Ctx, w: number, h: number, titulo: string, costos: { concepto: string; mensual: number }[], moneda: string, uso: number | null, aviso: number) {
   ctx.fillStyle = '#fbfbf8';
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#2b2e33';
@@ -153,7 +161,8 @@ export function dibujarCostos(ctx: Ctx, w: number, h: number, titulo: string, co
   const yb = yt + 64;
   ctx.fillStyle = '#4b5563';
   ctx.font = '600 24px Inter, sans-serif';
-  ctx.fillText(`Uso del plan esta semana: ${uso} %`, 30, yb);
+  ctx.fillText(uso === null ? 'Uso del plan esta semana: — (fase 9)' : `Uso del plan esta semana: ${uso} %`, 30, yb);
+  if (uso === null) return;
   ctx.fillStyle = '#e5e7eb';
   rectRedondo(ctx, 30, yb + 14, w - 60, 26, 13);
   ctx.fill();
@@ -213,7 +222,7 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
 const diaMes = (fecha: string) => `${Number(fecha.slice(8, 10))} ${MESES[Number(fecha.slice(5, 7)) - 1]}`;
 
 /** Semanas para "Ritmo de entregas": las anteriores más la actual, que sale de los PRs fusionados. */
-export function semanasRitmo(ritmo: SemanaEntregas[], prs: PullRequest[], cicloHoras = 0) {
+export function semanasRitmo(ritmo: SemanaEntregas[], prs: PullRequest[], cicloHoras?: number) {
   const lunes = lunesDe(ahora());
   const estaSemana = prs.filter((p) => p.estado === 'fusionado' && (p.fusionado ?? '') >= lunes).length;
   return [

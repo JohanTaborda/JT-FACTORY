@@ -3,8 +3,7 @@ import type { Alertas, Costos, EstadoPersonaje } from '@jt/shared';
 import type { FotoMundo } from '@/store/mundo';
 import alertasJson from '@data/alertas.json';
 import costosJson from '@data/costos.json';
-import { areasMock } from './areas';
-import { personajesMock } from './personajes';
+import { areasOficina, personajesOficina } from '@/oficina';
 import { actividadMock, corridasMock, decisionesMock, ESPERAS, hallazgosMock, issuesMock, peticionesMock, prsMock, ritmoMock } from './fabrica';
 import { calcularMetricas } from './metricas';
 import { reposMock } from './brief';
@@ -31,7 +30,7 @@ export const fotoMock = (): FotoMundo => {
     estados[e.persona] = { estado: 'esperando', corridaId: e.corridaId };
     ahora[e.persona] = e.ahora;
   }
-  const personajes = personajesMock.map((p) => ({ ...p, ...estados[p.id] }));
+  const personajes = personajesOficina().map((p) => ({ ...p, ...estados[p.id] }));
   const datos = { corridas: corridasMock, prs: prsMock, issues: issuesMock, hallazgos: hallazgosMock, decisiones: decisionesMock };
   return structuredClone({
     metricas: calcularMetricas(datos),
@@ -39,7 +38,7 @@ export const fotoMock = (): FotoMundo => {
     costos: costosJson as Costos,
     ritmo: ritmoMock(),
     ...datos,
-    areas: areasMock,
+    areas: areasOficina,
     personajes,
     ahora,
     actividad: actividadMock(),

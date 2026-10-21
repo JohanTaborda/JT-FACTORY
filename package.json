@@ -4,8 +4,10 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter web dev",
+    "servidor": "pnpm --filter server dev",
     "build": "pnpm --filter web build",
     "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
     "prepare": "husky"
   },
   "packageManager": "pnpm@10.26.0",
