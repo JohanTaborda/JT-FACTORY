@@ -880,34 +880,40 @@ oficina-factory/
 │   │       ├── store/                 # Estado con Zustand
 │   │       ├── net/                   # Cliente WebSocket y API
 │   │       └── public/models/         # Archivos GLB
-│   └── server/                   # Backend
+│   └── server/                   # Backend: arquitectura hexagonal ligera
 │       └── src/
-│           ├── office/
-│           │   ├── engine.ts          # Traduce eventos reales en estado de la escena
-│           │   ├── alerts.ts          # Reglas de alerta sobre datos reales
-│           │   └── metrics.ts         # Contadores de la barra superior
-│           ├── integrations/
-│           │   ├── github.ts          # Webhook y consultas de PRs y CI
-│           │   └── sentry.ts          # Webhook y consulta de issues
-│           ├── ai/
-│           │   ├── brain.ts           # Arma el contexto y llama a Claude (Agent SDK)
-│           │   ├── memory.ts          # Resúmenes y recuperación
-│           │   ├── prompts/           # Un perfil por personaje
-│           │   └── models.ts          # Qué modelo usa cada paso
-│           ├── lanes/
-│           │   ├── carriles.ts        # Carriles, pasos, modelos y topes
-│           │   ├── queue.ts           # Cola de corridas (máximo 2 a la vez)
-│           │   ├── runner.ts          # Ejecuta cada paso con el Agent SDK
-│           │   └── git.ts             # Clona, crea ramas y abre pull requests
-│           ├── audit/
-│           │   ├── review.ts          # Revisión semanal de los cambios del código
-│           │   └── findings.ts        # Convierte issues de Sentry en hallazgos
-│           ├── api/
-│           │   ├── routes.ts          # Endpoints HTTP
-│           │   └── ws.ts              # Canal en tiempo real
-│           └── db/
-│               ├── schema.ts          # Tablas con Drizzle
-│               └── seed.ts            # Carga los datos iniciales
+│           ├── domain/                # Lógica pura: sin Fastify, SQLite ni red
+│           │   ├── office/
+│           │   │   ├── engine.ts      # Traduce eventos reales en estado de la escena
+│           │   │   ├── alerts.ts      # Reglas de alerta sobre datos reales
+│           │   │   └── metrics.ts     # Contadores de la barra superior
+│           │   ├── decisions.ts       # Tipos de decisión, acciones y orden de Juan
+│           │   ├── lanes/             # Carriles, pasos, topes y cola (fase 11)
+│           │   └── audit/             # Umbral de Sentry y hallazgos (fase 12)
+│           ├── ports/                 # Interfaces que el dominio necesita
+│           │   ├── git.ts             # Leer PRs y CI; clonar, ramas y PR (fase 11)
+│           │   ├── almacen.ts         # Guardar y leer el estado
+│           │   ├── publicador.ts      # Enviar cambios al navegador
+│           │   ├── reloj.ts           # Hora actual (Bogotá), controlable en pruebas
+│           │   ├── modelo-ia.ts       # Llamar a Claude (fase 9)
+│           │   └── monitor-errores.ts # Issues de Sentry (fase 12)
+│           ├── application/           # Casos de uso: orquestan dominio y puertos
+│           │   ├── procesar-evento-pr.ts
+│           │   ├── resolver-decision.ts
+│           │   ├── consultar-metricas.ts
+│           │   └── iniciar-sesion.ts
+│           ├── adapters/
+│           │   ├── in/                # Entrada
+│           │   │   ├── http/          # Rutas Fastify e inicio de sesión
+│           │   │   ├── webhooks/      # GitHub y Sentry, con verificación de firma
+│           │   │   └── scheduler.ts   # Consulta a GitHub cada 5 minutos
+│           │   └── out/               # Salida
+│           │       ├── github/        # Octokit: PRs y CI (luego ramas y PR)
+│           │       ├── sqlite/        # Drizzle: esquema, migraciones y datos iniciales
+│           │       ├── ws/            # WebSocket
+│           │       ├── sentry/        # API de Sentry (fase 12)
+│           │       └── claude/        # Agent SDK: chat, prompts, memoria y agentes (fases 9 y 11)
+│           └── main.ts                # Composición: conecta los adaptadores con el dominio
 ├── packages/
 │   └── shared/                   # Tipos y esquemas Zod compartidos
 │       └── src/
@@ -922,6 +928,17 @@ oficina-factory/
 │   └── costos.json               # Costos fijos mensuales que anota Johan (servidor, Sentry y otros)
 └── apps/server/.env              # Tokens de Claude, GitHub y Sentry (no se sube a Git)
 ```
+
+### Arquitectura del servidor: hexagonal ligera
+
+El servidor separa la lógica de la fábrica de todo lo externo (GitHub, Sentry, Claude, la base de datos y el navegador). Así la lógica se prueba sin red y cambiar de cuenta o de servicio es cambiar un adaptador o su token, nunca el dominio.
+
+- **Regla de dependencias:** `domain/` y `application/` nunca importan nada de `adapters/` ni librerías de red, base de datos o Fastify. Las dependencias siempre apuntan hacia adentro, y una regla de lint (o una prueba) lo verifica.
+- **Puertos solo donde hay algo externo:** Git, almacenamiento, tiempo real y reloj; después, IA (fase 9) y Sentry (fase 12). Sin repositorios genéricos por entidad ni capas de mapeo extra.
+- **Tipos:** el dominio usa los tipos de `packages/shared`.
+- **Una sola entrada por evento:** la consulta cada 5 minutos y el webhook de GitHub son dos adaptadores de entrada que entregan el mismo evento al mismo caso de uso.
+- **TDD:** el dominio y los casos de uso se prueban en memoria, con dobles de los puertos y un reloj fijo. Los adaptadores tienen sus propias pruebas, por ejemplo la verificación de la firma del webhook.
+- **Frontend:** no usa esta estructura. Su carpeta `net/` es el único adaptador que habla con el servidor.
 
 ## Flujo de Git
 
@@ -948,7 +965,7 @@ El repositorio de la fábrica (JT-FACTORY) usa Gitflow y Conventional Commits. L
 - El título del PR sigue Conventional Commits, porque es el mensaje que queda en el historial.
 - `feature/*` y `bugfix/*` hacia `develop` se fusionan con squash: queda un solo commit con el título del PR.
 - `release/*` y `hotfix/*` hacia `main` se fusionan con merge commit, sin squash, y después `main` se fusiona de vuelta en `develop`, para que las dos ramas compartan historia.
-- Reglas en GitHub para `main` y `develop`: exigir pull request, bloquear el force push y bloquear el borrado. En JT-FACTORY no se exige aprobación, porque los PR los abre tu propia cuenta y GitHub no deja aprobar un PR propio.
+- Reglas en GitHub para `main` y `develop`: exigir pull request, bloquear el force push y bloquear el borrado. En JT-FACTORY no se exige aprobación, porque los PR los abre tu propia cuenta y GitHub no deja aprobar un PR propio. Tampoco se exige linear history, porque los release entran a main con merge commit. Cuando exista el CI (una rama feature/ci-pruebas después de la fase 7, con GitHub Actions que corre la instalación, el chequeo de tipos y Vitest en cada PR), se activa "Require status checks to pass" con esa prueba en main y develop.
 - Commits y PR sin atribución a Claude.
 
 ### Conventional Commits
