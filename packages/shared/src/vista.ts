@@ -24,10 +24,16 @@ export interface PullRequest {
   rama: string;
   corridaId?: string;
   estado: 'abierto' | 'cambios' | 'fusionado' | 'cerrado';
-  ci: 'pendiente' | 'verde' | 'rojo';
+  /** GitHub Actions en el último commit: en curso, verde, rojo o el repositorio no tiene Actions. */
+  ci: EstadoCi;
   abierto: string;                // fecha en que se abrió
   fusionado?: string;
+  cerrado?: string;               // fecha en que se cerró sin fusionar
+  borrador?: boolean;             // los borradores no esperan revisión
+  sha?: string;                   // último commit: si cambia, la tarjeta archivada vuelve
 }
+
+export type EstadoCi = 'pendiente' | 'verde' | 'rojo' | 'sin_ci';
 
 /** Issue de Sentry abierto (contador "Errores en producción"). */
 export interface IssueSentry {
@@ -46,7 +52,7 @@ export interface IssueSentry {
 export interface SemanaEntregas {
   inicio: string;                 // lunes de la semana (AAAA-MM-DD)
   fusionados: number;             // PRs fusionados esa semana
-  cicloHoras: number;             // promedio de petición a PR listo
+  cicloHoras?: number;            // promedio de petición a PR listo (con carriles, fase 11)
 }
 
 /** Umbrales de las reglas de alerta (data/alertas.json). */
@@ -82,13 +88,51 @@ export type MensajeMundo =
   | { tipo: 'pr.actualizado'; pr: PullRequest }
   | { tipo: 'issue.actualizado'; issue: IssueSentry }
   | { tipo: 'decision.nueva'; decision: Decision }
+  /** Cambió una decisión pendiente, por ejemplo Juan la subió de prioridad. */
+  | { tipo: 'decision.actualizada'; decision: Decision }
   | { tipo: 'decision.resuelta'; id: string; eleccion: string; accion: AccionDecision }
   | { tipo: 'hallazgo.nuevo'; hallazgo: Hallazgo }
   | { tipo: 'hallazgo.actualizado'; hallazgo: Hallazgo }
-  | { tipo: 'metricas.actualizadas'; metricas: Metricas }
+  | { tipo: 'metricas.actualizadas'; metricas: Metricas; niveles?: Niveles }
   | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad }
   | { tipo: 'junta.actualizada'; junta: Junta }
   | { tipo: 'peticion.actualizada'; peticion: Peticion };
+
+// ---------------------------------------------------------------------------------------
+// Contadores de la barra superior
+// ---------------------------------------------------------------------------------------
+
+export type ContadorId = 'fecha' | 'curso' | 'prs' | 'entregado' | 'errores' | 'hallazgos' | 'uso' | 'esperan';
+
+/** Rojo: hay que atenderlo. Ámbar: hay algo pendiente, todavía sin urgencia. */
+export type Nivel = 'rojo' | 'ambar' | null;
+export type Niveles = Record<ContadorId, Nivel>;
+
+/**
+ * Contadores cuya fuente todavía no está conectada, con la fase en que se conecta. Muestran "—"
+ * en lugar de un valor inventado.
+ */
+export type FuentesPendientes = Partial<Record<ContadorId, number>>;
+
+/** Foto completa que devuelve GET /api/estado. Las áreas y los personajes salen de data/. */
+export interface FotoServidor {
+  metricas: Metricas;
+  niveles: Niveles;
+  pendientes: FuentesPendientes;
+  alertas: Alertas;
+  costos: Costos;
+  ritmo: SemanaEntregas[];
+  prs: PullRequest[];
+  issues: IssueSentry[];
+  decisiones: Decision[];
+  actividad: LineaActividad[];
+  corridas: Corrida[];
+  hallazgos: Hallazgo[];
+  peticiones: Peticion[];
+  repos: string[];
+  /** Lo que hace cada persona en su corrida, por id (llega con los carriles, fase 11). */
+  ahora: Record<string, string>;
+}
 
 // ---------------------------------------------------------------------------------------
 // Hora real de Bogotá (UTC−5, sin horario de verano). Las fechas se guardan como
@@ -114,6 +158,9 @@ export const hora = (fecha: string) => fecha.slice(11, 16);
 
 /** Horas que pasaron desde una fecha. */
 export const horasDesde = (fecha: string) => (Date.now() - msDe(fecha)) / 3_600_000;
+
+/** Horas entre dos fechas de Bogotá, sin leer el reloj (sirve en el dominio del servidor). */
+export const horasEntre = (desde: string, hasta: string) => (msDe(hasta) - msDe(desde)) / 3_600_000;
 
 /** Lunes de la semana de una fecha, a las 00:00 (AAAA-MM-DDT00:00). */
 export function lunesDe(fecha: string): string {

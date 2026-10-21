@@ -1,5 +1,6 @@
 // Reglas de color de cada contador de la barra superior (tabla de "Interfaz de usuario") y el
-// reloj real. Los umbrales vienen de data/alertas.json a través del estado.
+// reloj real. En modo real los niveles los calcula el servidor (domain/office/alerts.ts); en
+// Demostración, el navegador con las mismas reglas. Los umbrales vienen de data/alertas.json.
 import { useEffect, useState } from 'react';
 import { ahora, horasDesde } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
@@ -10,6 +11,7 @@ export type Nivel = 'rojo' | 'ambar' | null;
 
 /** Nivel de cada contador ahora. Cada regla mira solo los datos de su contador. */
 export function useNiveles(): Record<Contador, Nivel> {
+  const delServidor = useMundo((s) => s.niveles);
   const m = useMundo((s) => s.metricas);
   const a = useMundo((s) => s.alertas);
   // Lo que depende de la hora se calcula fuera del selector: el selector tiene que devolver
@@ -20,6 +22,7 @@ export function useNiveles(): Record<Contador, Nivel> {
   const pendientes = decisiones.filter((d) => d.estado === 'pendiente');
   const esperaUrgente = pendientes.some((d) => d.prioridad === 'urgente' || horasDesde(d.creada) > a.decisionMaxHoras);
   const rojoSi = (condicion: boolean): Nivel => (condicion ? 'rojo' : null);
+  if (delServidor) return delServidor;
   return {
     fecha: null,                                                        // nunca
     curso: rojoSi(colaHoras > a.colaMaxHoras),                          // hay cola por más de un día

@@ -17,6 +17,8 @@ import { BriefDialog } from './BriefDialog';
 import { DetalleContador } from './DetalleContador';
 import { Giro, Legend } from './Legend';
 import { Icono } from './Icono';
+import { Login } from './Login';
+import { DEMOSTRACION } from '@/net/modo';
 import { ICONO_ESPERA } from './iconos';
 
 function useTeclaEsc() {
@@ -57,9 +59,22 @@ function PanelCentral() {
   return hayJunta && !personajeId ? <MeetingPanel /> : <SelectedPanel />;
 }
 
+/** Sin servidor todavía (y sin foto): un aviso en lugar de una oficina vacía sin explicación. */
+function SinServidor() {
+  const visible = useMundo((s) => !DEMOSTRACION && !s.cargado && s.sesion === 'revisando' && s.conexion === 'sin_conexion');
+  if (!visible) return null;
+  return (
+    <div className="pointer-events-auto absolute top-1/2 left-1/2 z-40 w-[340px] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-neutral-900/90 p-4 text-center text-[12.5px] text-neutral-300 ring-1 ring-white/10 backdrop-blur-md">
+      <p className="font-semibold text-neutral-100">No hay conexión con el servidor</p>
+      <p className="mt-1">Reintentando cada pocos segundos. Arráncalo con <code className="rounded bg-white/10 px-1">pnpm --filter server dev</code>.</p>
+    </div>
+  );
+}
+
 export function Interfaz() {
   useTeclaEsc();
   const contemplar = useUi((s) => s.contemplar);
+  const pideSesion = useMundo((s) => !DEMOSTRACION && s.sesion === 'requerida');
   return (
     <TooltipProvider>
       <div className="dark pointer-events-none absolute inset-0 z-30 font-sans text-neutral-100">
@@ -80,6 +95,8 @@ export function Interfaz() {
         <TableroDialog />
         <BriefDialog />
         <DetalleContador />
+        <SinServidor />
+        {pideSesion && <Login />}
       </div>
     </TooltipProvider>
   );

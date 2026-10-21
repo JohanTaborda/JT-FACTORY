@@ -1,19 +1,22 @@
-// Fuente de datos del mundo. En la Etapa A es local: carga la foto de ejemplo, recalcula las
-// métricas como lo hará el motor y reproduce el guion de la corrida. En la Etapa B se
-// reemplaza por GET /api/estado y el WebSocket; el store y los componentes no cambian.
+// Fuente de datos del mundo. En modo real pide la foto a GET /api/estado y después recibe los
+// cambios por WebSocket; si la conexión se cae, vuelve a pedir la foto y coloca a cada personaje
+// donde dice el estado. En modo Demostración carga la foto de ejemplo de la Etapa A, recalcula
+// las métricas en el navegador y reproduce el guion. El store y los componentes no cambian.
 
-import type { MensajeMundo } from '@jt/shared';
+import type { FotoServidor, MensajeMundo } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { numeroCorrida, pasoDe } from '@/carriles';
+import { areasOficina, personajesOficina } from '@/oficina';
 import { fotoMock } from '@/mock';
 import { correrGuion } from '@/mock/guion';
 import { calcularMetricas } from '@/mock/metricas';
+import { DEMOSTRACION } from './modo';
 
 let iniciado = false;
 
 /** Aplica un mensaje como si llegara por WebSocket. */
 export function emitir(m: MensajeMundo) {
-  // El guion de ejemplo no mueve a quien está en una junta (en la Etapa B lo decide el servidor).
+  // El guion de ejemplo no mueve a quien está en una junta (en el servidor lo decide el motor).
   const mueve = m.tipo === 'personaje.mover' || m.tipo === 'personaje.ahora' || (m.tipo === 'personaje.estado' && m.estado !== 'en_junta');
   if (mueve && useMundo.getState().personajes[m.id]?.estado === 'en_junta') return;
   useMundo.getState().aplicar(m);
@@ -22,15 +25,89 @@ export function emitir(m: MensajeMundo) {
 export function iniciarFuente() {
   if (iniciado) return;
   iniciado = true;
+  if (DEMOSTRACION) iniciarDemostracion();
+  else void conectar();
+}
+
+// ---------------------------------------------------------------------------------------
+// Modo real: el servidor
+// ---------------------------------------------------------------------------------------
+
+const REINTENTO_MS = 3000;
+let socket: WebSocket | null = null;
+let reintento: ReturnType<typeof setTimeout> | null = null;
+
+const reintentar = () => {
+  if (reintento) return;
+  reintento = setTimeout(() => { reintento = null; void conectar(); }, REINTENTO_MS);
+};
+
+/** Pide la foto y abre el WebSocket. Sin sesión, muestra el inicio de sesión y espera. */
+export async function conectar() {
+  const mundo = useMundo.getState();
+  let respuesta: Response;
+  try {
+    respuesta = await fetch('/api/estado', { credentials: 'same-origin' });
+  } catch {
+    mundo.setConexion('sin_conexion');
+    return reintentar();
+  }
+  if (respuesta.status === 401) {
+    mundo.setConexion('sin_conexion');
+    return mundo.setSesion('requerida');
+  }
+  if (!respuesta.ok) {
+    mundo.setConexion('sin_conexion');
+    return reintentar();
+  }
+  const foto = (await respuesta.json()) as FotoServidor;
+  mundo.cargarFoto({ ...foto, areas: areasOficina, personajes: personajesOficina(), conversaciones: [], junta: null });
+  abrirSocket();
+}
+
+function abrirSocket() {
+  socket?.close();
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`);
+  socket = ws;
+  ws.onopen = () => useMundo.getState().setConexion('en_linea');
+  ws.onmessage = (e) => {
+    try {
+      emitir(JSON.parse(String(e.data)) as MensajeMundo);
+    } catch {
+      // Un mensaje que no se entiende no detiene la oficina.
+    }
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    socket = null;
+    useMundo.getState().setConexion('sin_conexion');
+    reintentar();
+  };
+}
+
+/** Al cerrar sesión se corta el WebSocket sin reintentar. */
+export function desconectar() {
+  const ws = socket;
+  socket = null;
+  ws?.close();
+  if (reintento) clearTimeout(reintento);
+  reintento = null;
+}
+
+// ---------------------------------------------------------------------------------------
+// Modo Demostración: el guion de la Etapa A
+// ---------------------------------------------------------------------------------------
+
+function iniciarDemostracion() {
   useMundo.getState().cargarFoto(fotoMock());
 
-  // Estado del servidor: en la Etapa B sale del WebSocket; aquí, de la conexión del navegador.
+  // Sin servidor, la insignia sigue la conexión del navegador.
   const conexion = () => useMundo.getState().setConexion(navigator.onLine ? 'en_linea' : 'sin_conexion');
   window.addEventListener('online', conexion);
   window.addEventListener('offline', conexion);
   conexion();
 
-  // El motor anota en Actividad el final de cada corrida: terminada, cancelada o fallida.
+  // Como haría el motor, anota en Actividad el final de cada corrida: terminada, cancelada o fallida.
   const FINAL = { terminada: 'terminada', cancelada: 'cancelada', fallida: 'fallida' } as const;
   useMundo.subscribe((s, previo) => {
     if (s.corridas === previo.corridas) return;
@@ -48,7 +125,7 @@ export function iniciarFuente() {
     }
   });
 
-  // El motor recalcula las métricas cada vez que cambian corridas, PRs, issues, hallazgos o decisiones.
+  // Como haría el motor, recalcula las métricas cada vez que cambian corridas, PRs, issues, hallazgos o decisiones.
   useMundo.subscribe((s, previo) => {
     if (s.corridas === previo.corridas && s.prs === previo.prs && s.issues === previo.issues
       && s.hallazgos === previo.hallazgos && s.decisiones === previo.decisiones) return;

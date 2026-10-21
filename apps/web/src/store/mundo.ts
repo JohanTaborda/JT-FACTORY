@@ -4,8 +4,8 @@
 
 import { create } from 'zustand';
 import type {
-  Alertas, Area, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, Hallazgo, IssueSentry, Junta,
-  LineaActividad, MensajeMundo, Metricas, OpinionFormal, Personaje, Peticion, PullRequest, SemanaEntregas,
+  Alertas, Area, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, FuentesPendientes, Hallazgo, IssueSentry,
+  Junta, LineaActividad, MensajeMundo, Metricas, Niveles, OpinionFormal, Personaje, Peticion, PullRequest, SemanaEntregas,
 } from '@jt/shared';
 import { ahora } from '@jt/shared';
 import { puestos } from '@/plano';
@@ -13,9 +13,13 @@ import { numeroCorrida } from '@/carriles';
 
 export type PersonajeMundo = Personaje | Coordinador;
 
-/** Foto completa de la oficina: lo que en la Etapa B devuelve GET /api/estado. */
+/** Foto completa de la oficina: GET /api/estado más el elenco de data/ (o la foto de ejemplo en Demostración). */
 export interface FotoMundo {
   metricas: Metricas;
+  /** Color de cada contador según el servidor. Sin él (Demostración), el navegador aplica las reglas. */
+  niveles?: Niveles;
+  /** Contadores sin fuente todavía, con la fase en que se conectan: muestran "—". */
+  pendientes?: FuentesPendientes;
   alertas: Alertas;
   costos: Costos;
   /** Semanas anteriores para "Ritmo de entregas" (la semana actual sale de los PRs). */
@@ -47,7 +51,11 @@ interface MundoState {
   cargado: boolean;
   /** Estado de la conexión con el servidor (insignia de la barra superior). */
   conexion: 'en_linea' | 'sin_conexion';
+  /** Sesión con el servidor: mientras sea "requerida" se muestra el inicio de sesión. */
+  sesion: 'revisando' | 'requerida' | 'activa';
   metricas: Metricas;
+  niveles: Niveles | null;
+  pendientes: FuentesPendientes;
   alertas: Alertas;
   costos: Costos;
   ritmo: SemanaEntregas[];
@@ -80,6 +88,7 @@ interface MundoState {
   cargarFoto: (foto: FotoMundo) => void;
   aplicar: (m: MensajeMundo) => void;
   setConexion: (c: MundoState['conexion']) => void;
+  setSesion: (s: MundoState['sesion']) => void;
   /**
    * La escena avisa que un personaje en tránsito llegó a su destino: si llevaba trabajo a otra
    * área, ya lo dejó en la bandeja; si volvía, se sienta y sigue con lo que tenga pendiente.
@@ -161,7 +170,10 @@ export const useMundo = create<MundoState>()((set, get) => {
   return {
     cargado: false,
     conexion: 'sin_conexion',
+    sesion: 'revisando',
     metricas: METRICAS_VACIAS,
+    niveles: null,
+    pendientes: {},
     alertas: ALERTAS_VACIAS,
     costos: { moneda: 'USD', costos: [] },
     ritmo: [],
@@ -187,7 +199,10 @@ export const useMundo = create<MundoState>()((set, get) => {
     cargarFoto: (foto) => set({
       cargado: true,
       conexion: 'en_linea',
+      sesion: 'activa',
       metricas: foto.metricas,
+      niveles: foto.niveles ?? null,
+      pendientes: foto.pendientes ?? {},
       alertas: foto.alertas,
       costos: foto.costos,
       ritmo: foto.ritmo,
@@ -209,12 +224,13 @@ export const useMundo = create<MundoState>()((set, get) => {
     }),
 
     setConexion: (conexion) => set({ conexion }),
+    setSesion: (sesion) => set({ sesion }),
 
     aplicar: (m) => {
       const s = get();
       switch (m.tipo) {
         case 'metricas.actualizadas':
-          set({ metricas: m.metricas });
+          set({ metricas: m.metricas, ...(m.niveles ? { niveles: m.niveles } : {}) });
           break;
         case 'personaje.mover': {
           const p = s.personajes[m.id];
@@ -261,6 +277,9 @@ export const useMundo = create<MundoState>()((set, get) => {
           if (s.decisiones.some((d) => d.id === m.decision.id)) return;
           set({ decisiones: [...s.decisiones, m.decision] });
           s.agregarActividad({ areaId: m.decision.areaOrigenId, texto: `Llegó a la bandeja: ${m.decision.titulo}`, etiqueta: 'DECISIÓN' });
+          break;
+        case 'decision.actualizada':
+          set({ decisiones: s.decisiones.map((d) => (d.id === m.decision.id ? m.decision : d)) });
           break;
         case 'decision.resuelta': {
           const d = s.decisiones.find((x) => x.id === m.id);

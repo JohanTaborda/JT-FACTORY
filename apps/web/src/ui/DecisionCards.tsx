@@ -17,6 +17,7 @@ import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
 import { ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { pedirOpinion, resolverDecision } from '@/net/api';
+import { faseDe } from '@/net/modo';
 import { Icono } from './Icono';
 import { ICONO_AREA } from './iconos';
 import { CI, TIPO_DECISION } from './formato';
@@ -142,6 +143,11 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   const critico = useMundo((s) => d.hallazgoId ? s.hallazgos.find((h) => h.id === d.hallazgoId)?.severidad === 'critica' : false);
   const pr = useMundo((s) => (d.prUrl ? s.prs.find((p) => p.url === d.prUrl) : undefined));
   const [instruccion, setInstruccion] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const resolver = (opcionId: string, texto?: string) => {
+    setError(null);
+    void resolverDecision(d.id, opcionId, texto).then(setError);
+  };
   const Tipo = ICONO_TIPO[d.tipo];
 
   // Un clic en la tarjeta (fuera de botones, enlaces y campos) despliega o pliega su detalle.
@@ -152,7 +158,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
 
   const opcion = (o: Decision['opciones'][number], clase: string, deshabilitada = false, titulo?: string) => (
     <Button key={o.id} size="sm" disabled={deshabilitada} title={titulo}
-      onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolverDecision(d.id, o.id))}
+      onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolver(o.id))}
       className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
       <span className="truncate">{o.texto}</span>
     </Button>
@@ -163,15 +169,18 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
 
   let botones: ReactNode;
   if (d.tipo === 'revisar_pr' && d.prUrl) {
-    // Revisar PR: lo principal es verlo en GitHub; fusionar solo con el CI en verde.
+    // Revisar PR: lo principal es verlo en GitHub; fusionar solo con el CI en verde y, en modo
+    // real, desde la fase 11 (el token de GitHub es de solo lectura hasta entonces).
     const ciVerde = pr?.ci === 'verde';
+    const faseFusionar = faseDe('fusionar');
+    const motivo = faseFusionar ? `Fusiónalo en GitHub: la fábrica fusiona desde la fase ${faseFusionar} (token de solo lectura)` : ciVerde ? undefined : 'El CI no está en verde';
     const fusionar = d.opciones.filter((o) => o.accion === 'aprobar_paso');
     const resto = d.opciones.filter((o) => o.accion !== 'aprobar_paso');
     botones = (
       <div className="mt-2.5 space-y-1.5">
         <div className="flex gap-1.5">
           <BotonEnlace url={d.prUrl} className={cn('flex-[1.4]', PRINCIPAL)}>Ver en GitHub</BotonEnlace>
-          {fusionar.map((o) => opcion(o, SECUNDARIO, !ciVerde, ciVerde ? undefined : 'El CI no está en verde'))}
+          {fusionar.map((o) => opcion(o, SECUNDARIO, !!motivo, motivo))}
         </div>
         <div className="flex gap-1.5">
           {resto.map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}
@@ -220,7 +229,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
             {coordinador && (
               <button
                 className="inline-flex items-center gap-1 text-[10.5px] text-neutral-400 hover:text-white disabled:opacity-60"
-                disabled={opinando}
+                disabled={opinando || !!faseDe('opinion')} title={faseDe('opinion') ? `Se conecta en la fase ${faseDe('opinion')}` : undefined}
                 onClick={() => {
                   useUi.getState().seleccionarPersonaje(coordinadorId);
                   useUi.getState().setChat(true);
@@ -241,12 +250,13 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
             placeholder="Ej.: guarda el historial en una tabla aparte y no toques la existente."
             className="min-h-0 resize-none border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
           <div className="flex gap-1.5">
-            <Button size="sm" disabled={!instruccion.trim()} onClick={() => resolverDecision(d.id, 'instruccion', instruccion.trim())}
+            <Button size="sm" disabled={!instruccion.trim()} onClick={() => resolver('instruccion', instruccion.trim())}
               className={cn('h-8 flex-1 text-[11.5px] font-semibold', PRINCIPAL)}><Send /> Enviar instrucción</Button>
             <Button size="sm" onClick={() => setInstruccion(null)} className={cn('h-8 text-[11.5px]', SECUNDARIO)}>Volver</Button>
           </div>
         </div>
       ) : botones}
+      {error && <p className="mt-1.5 text-[10.5px] leading-snug text-amber-300">{error}</p>}
     </article>
   );
 }

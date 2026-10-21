@@ -13,6 +13,7 @@ import { useUi } from '@/store/ui';
 import { columnasCalidad, columnasProducto, columnasRevops, semanasRitmo, tituloCorrida, type Columna } from '@/scene/dibujosTablero';
 import { EtiquetaArea } from './DecisionCards';
 import { CI, ESTADO_CORRIDA } from './formato';
+import { DEMOSTRACION } from '@/net/modo';
 
 const NOTAS: Record<string, string> = {
   '#fde68a': 'bg-amber-200', '#bfdbfe': 'bg-sky-200', '#bbf7d0': 'bg-emerald-200', '#fecaca': 'bg-red-200', '#fbcfe8': 'bg-pink-200',
@@ -124,10 +125,13 @@ function Ritmo() {
             <div className="h-full rounded-full bg-[#D85A9C]" style={{ width: `${(x.fusionados / max) * 100}%` }} />
           </div>
           <span className="w-[52px] shrink-0 text-right font-semibold tabular-nums">{x.fusionados} PRs</span>
-          <span className="w-[56px] shrink-0 text-right text-neutral-400 tabular-nums">{x.ciclo} h</span>
+          <span className="w-[56px] shrink-0 text-right text-neutral-400 tabular-nums">{x.ciclo === undefined ? '—' : `${x.ciclo} h`}</span>
         </div>
       ))}
-      <p className="pt-1 text-[11px] text-neutral-500">PRs fusionados por semana y tiempo de ciclo (de la petición al PR listo). Datos de ejemplo que imitan los de GitHub.</p>
+      <p className="pt-1 text-[11px] text-neutral-500">
+        PRs fusionados por semana y tiempo de ciclo (de la petición al PR listo).
+        {DEMOSTRACION ? ' Datos de ejemplo que imitan los de GitHub.' : ' Los PRs salen de GitHub; el tiempo de ciclo llega con los carriles (fase 11).'}
+      </p>
     </div>
   );
 }
@@ -135,6 +139,7 @@ function Ritmo() {
 function Costos() {
   const costos = useMundo((s) => s.costos);
   const uso = useMundo((s) => s.metricas.usoPlanSemana);
+  const faseUso = useMundo((s) => s.pendientes.uso);
   const aviso = useMundo((s) => s.alertas.usoPlanAviso);
   const total = costos.costos.reduce((t, c) => t + c.mensual, 0);
   return (
@@ -152,12 +157,12 @@ function Costos() {
         </div>
       </div>
       <div>
-        <div className="flex justify-between text-[12px]"><span className="text-neutral-400">Uso del plan esta semana</span><span className="font-semibold">{uso} %</span></div>
-        <div className="relative mt-1 h-2.5 overflow-hidden rounded-full bg-white/10">
+        <div className="flex justify-between text-[12px]"><span className="text-neutral-400">Uso del plan esta semana</span><span className="font-semibold">{faseUso ? `— (fase ${faseUso})` : `${uso} %`}</span></div>
+        {!faseUso && <div className="relative mt-1 h-2.5 overflow-hidden rounded-full bg-white/10">
           <div className={cn('h-full rounded-full', uso > aviso ? 'bg-red-400' : 'bg-emerald-400')} style={{ width: `${uso}%` }} />
           <div className="absolute inset-y-0 w-0.5 bg-amber-300" style={{ left: `${aviso}%` }} />
-        </div>
-        <p className="mt-1 text-[11px] text-neutral-500">Costos fijos de data/costos.json (de ejemplo). No es un presupuesto que baja: el plan tiene un tope semanal.</p>
+        </div>}
+        <p className="mt-1 text-[11px] text-neutral-500">Costos fijos de data/costos.json{DEMOSTRACION ? ' (de ejemplo)' : ''}. No es un presupuesto que baja: el plan tiene un tope semanal.</p>
       </div>
     </div>
   );

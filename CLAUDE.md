@@ -30,17 +30,25 @@ No modifiques ni borres el contenido de `docs/`, `imagen/` ni `packs/`.
 - La raíz del proyecto es esta carpeta: `C:\Users\Johan Taborda\Desktop\Personal\Páginas Web Creadas\JT - Factory`. No crees una subcarpeta nueva para el proyecto.
 - Node.js LTS y pnpm (se activa con `corepack enable`).
 - Monorepo pnpm: `apps/web`, `apps/server`, `packages/shared` y `data/`.
+- Repositorio de la fábrica: https://github.com/JohanTaborda/JT-FACTORY (privado, cuenta personal de Johan). Sigue la sección "Flujo de Git" del documento:
+  - **Gitflow.** `main` es lo que corre en el servidor y `develop` es la integración. El trabajo va en `feature/<nombre>` o `bugfix/<nombre>`, que salen de `develop` y vuelven a `develop` por pull request (por ejemplo `feature/fase-7-servidor`). Las versiones salen por `release/<versión>` hacia `main` y `develop`, y los errores urgentes de producción por `hotfix/<versión>` desde `main`. Nombres en minúsculas, con guiones y sin tildes ni ñ.
+  - **Conventional Commits** en commits y títulos de PR: `tipo(alcance): descripción`, con tipos `feat`, `fix`, `test`, `refactor`, `docs`, `style`, `perf`, `build`, `ci`, `chore` y `revert`; alcances `web`, `server`, `shared`, `data`, `docs`, `deps` o el módulo. Descripción en español, imperativo, minúscula, sin punto final, máximo 72 caracteres.
+  - Nunca hagas push directo, force push ni borrado de `main` o `develop`. Abre siempre un pull request; Johan lo fusiona. Tampoco abras `release` ni `hotfix` sin que Johan lo pida.
+  - Versiones: la Etapa A es `v0.6.0`; cada fase de la Etapa B publica una versión menor (`v0.7.0`…) y la fase 12 cierra en `v1.0.0`.
+- Commits y pull requests sin atribución a Claude: `.claude/settings.json` tiene `attribution` vacío; no agregues líneas Co-Authored-By.
 - En la Etapa B, el código vive en GitHub (cuenta personal de Johan) y la fábrica corre en un servidor siempre encendido (VPS). El PC de Johan solo hace falta para la configuración inicial.
 
 ## Reglas de trabajo
 
 - TypeScript en todo el proyecto.
 - El proyecto va en dos etapas (sección "Plan por fases"):
-  - **Etapa A, diseño (fases 1 a 6):** escena, figuras, animaciones e interfaz. Las fases 1 a 5 están terminadas; la fase 6 reorganiza la oficina en 8 áreas. Solo frontend, con datos de ejemplo en `apps/web/src/mock/` y los tipos de `packages/shared`. No hay servidor.
+  - **Etapa A, diseño (fases 1 a 6):** escena, figuras, animaciones e interfaz. Terminada y aprobada. Solo frontend, con datos de ejemplo en `apps/web/src/mock/` y los tipos de `packages/shared`. No hay servidor.
   - **Etapa B, servicio (fases 7 a 12):** servidor y motor de la oficina, bandeja de decisiones real, coordinadores con IA, despliegue 24/7, carriles con agentes, y Auditoría con Sentry.
-  - No empieces nada de la Etapa B hasta que yo apruebe el diseño y te lo pida.
-- Trabaja fase por fase y en orden. Antes de pasar a la siguiente, verifica tú mismo que la actual cumple su criterio de terminado. En la Etapa A puedes seguir de una fase a otra sin esperarme, salvo que yo te pida pausar.
+  - La Etapa B empieza en la fase 7. Trabaja solo en la fase que yo te pida y no adelantes trabajo de las siguientes.
+  - Mientras una fuente real no esté conectada, su contador muestra "—" con la fase en que se conecta; nunca un valor inventado. El guion de la Etapa A solo se reproduce en el modo Demostración, apagado por defecto y marcado en la barra superior.
+- Trabaja fase por fase y en orden. Antes de pasar a la siguiente, verifica tú mismo que la actual cumple su criterio de terminado. En la Etapa B, al terminar una fase, abre su pull request hacia `develop` y espera mi aprobación antes de seguir con la siguiente.
 - TDD en la Etapa B: la lógica del servidor (motor de la oficina, reglas de alerta, métricas, cola de carriles y umbral de Sentry) se escribe con la prueba primero, usando Vitest: prueba que falla, código mínimo para que pase y luego limpieza. La escena 3D y la interfaz se revisan visualmente.
+- El servidor sigue una arquitectura hexagonal ligera (sección "Arquitectura del servidor"): `domain/` y `application/` con la lógica pura, `ports/` con las interfaces y `adapters/in` y `adapters/out` con Fastify, webhooks, GitHub, SQLite, WebSocket, Sentry y el Agent SDK. `domain/` y `application/` nunca importan nada de `adapters/`. Puertos solo donde hay algo externo; sin capas de más.
 - Los componentes leen los datos desde el estado (Zustand), nunca directamente de los archivos de ejemplo, para que en la Etapa B solo cambie la fuente de datos.
 - Antes de instalar dependencias o crear muchos archivos, muéstrame el plan en una lista corta y espera mi confirmación.
 - Al terminar cada paso, dime qué cambió, cómo ejecutarlo y qué debo ver en pantalla.
@@ -52,7 +60,8 @@ No modifiques ni borres el contenido de `docs/`, `imagen/` ni `packs/`.
 
 - No se usa la API de Claude ni Claude Platform, y no se compran créditos. Toda la IA usa el plan de Johan a través del Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`), autenticado con el token que genera `claude setup-token`.
 - El token va en la variable `CLAUDE_CODE_OAUTH_TOKEN`. Nunca agregues `ANTHROPIC_API_KEY`: tiene prioridad sobre el token.
-- Los tokens (`CLAUDE_CODE_OAUTH_TOKEN`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `SENTRY_AUTH_TOKEN`, `SENTRY_WEBHOOK_SECRET`) van solo en `apps/server/.env`. Nunca en el frontend ni en Git.
+- Los tokens (`CLAUDE_CODE_OAUTH_TOKEN`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `SENTRY_AUTH_TOKEN`, `SENTRY_WEBHOOK_SECRET`) y los del inicio de sesión (`SESSION_SECRET`, `ADMIN_PASSWORD_HASH`) van solo en `apps/server/.env`. Nunca en el frontend ni en Git. En Git solo va `apps/server/.env.example`, con los nombres y sin valores.
+- En la fase 7, `GITHUB_TOKEN` es un token de permisos finos de Johan, de solo lectura y limitado a los repositorios que él elija. Los permisos de escritura llegan en la fase 11, con la cuenta de los agentes.
 - Nada debe quedar atado a una cuenta: cambiar de cuenta de Claude, GitHub o Sentry tiene que ser solo reemplazar su token en el `.env` y reiniciar. Los datos y memorias viven en la base de datos de la fábrica.
 - Toda petición pasa primero por Juan, que la convierte en un brief (sección "El brief de Juan"): el prompt con etiquetas XML con el que trabaja el área encargada. El brief se guarda con la petición y es la entrada del primer paso del carril. Juan también define la ruta: parte de la ruta base del carril y suma los pasos técnicos del catálogo cuya condición se cumple (diseño de datos, seguridad, diseño), hasta 2 consultivos (legal, métrica de éxito, voz del cliente) y solo quita lo que el catálogo permite; los pasos obligatorios nunca se quitan ni se reordenan (sección "Pasos obligatorios y opcionales"). En la fase 6 se muestra el brief de ejemplo de Delta del documento.
 - Los agentes nunca hacen push a la rama principal: cada corrida trabaja en un clon aislado, en su propia rama, y termina en un pull request que Johan aprueba.

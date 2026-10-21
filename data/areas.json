@@ -1,0 +1,10 @@
+[
+  { "id": "gerencia", "nombre": "Gerencia", "color": "#E0B43C", "coordinadorId": null },
+  { "id": "producto", "nombre": "Producto y Diseño", "color": "#3D8BE0", "coordinadorId": "tiffanni" },
+  { "id": "desarrollo", "nombre": "Desarrollo", "color": "#3DB37A", "coordinadorId": "asley" },
+  { "id": "qa", "nombre": "Calidad (QA)", "color": "#E07A3D", "coordinadorId": "brayan" },
+  { "id": "auditoria", "nombre": "Auditoría", "color": "#8E6CD8", "coordinadorId": "martin" },
+  { "id": "devsecops", "nombre": "DevSecOps", "color": "#22A6A1", "coordinadorId": "luisa" },
+  { "id": "revops", "nombre": "RevOps", "color": "#D85A9C", "coordinadorId": "mariana" },
+  { "id": "administracion", "nombre": "Administración", "color": "#6B7A8F", "coordinadorId": "emanuel" }
+]

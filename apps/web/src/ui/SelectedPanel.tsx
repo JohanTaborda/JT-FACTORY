@@ -14,6 +14,7 @@ import { esCoordinador, useMundo, type PersonajeMundo } from '@/store/mundo';
 import { useUi, type Pestana } from '@/store/ui';
 import { useVisual } from '@/store/visual';
 import { pedirOpinion } from '@/net/api';
+import { faseDe } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { ChipModelo } from './ChipModelo';
 import { Chat } from './Chat';
@@ -51,19 +52,25 @@ function Perfil({ p, conRegistro = true }: { p: PersonajeMundo; conRegistro?: bo
   const ahora = useQueHace(p);
   const registro = useMundo((s) => s.registro[p.id]);
   const escribiendo = useUi((s) => !!s.escribiendo[p.id]);
+  const faseChat = faseDe('chat');
+  const enFase = faseChat ? `Se conecta en la fase ${faseChat}` : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3">
       {esCoordinador(p) && (
         <div className="mb-2 flex shrink-0 gap-1.5">
-          <Button size="sm" className="h-7 flex-1 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" onClick={() => useUi.getState().setChat(true)}>
+          <Button size="sm" className="h-7 flex-1 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!!faseChat} title={enFase}
+            onClick={() => useUi.getState().setChat(true)}>
             <MessageSquare /> Chatear
           </Button>
-          <Button size="sm" variant="ghost" disabled={escribiendo}
+          <Button size="sm" variant="ghost" disabled={escribiendo || !!faseChat} title={enFase}
             className="h-7 flex-1 text-[11.5px] text-neutral-200 ring-1 ring-white/15 hover:bg-white/10 hover:text-white"
             onClick={() => { useUi.getState().setChat(true); void pedirOpinion(p.id); }}>
             <Sparkles /> Pedir opinión formal
           </Button>
         </div>
+      )}
+      {esCoordinador(p) && faseChat && (
+        <p className="-mt-1 mb-2 shrink-0 text-[10px] text-neutral-500">El chat y la opinión formal con IA se conectan en la fase {faseChat}.</p>
       )}
       <div className="shrink-0 rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/8">
         <div className="text-[10px] text-neutral-500">Ahora</div>
