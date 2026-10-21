@@ -23,6 +23,7 @@ export const CI: Record<PullRequest['ci'], { texto: string; clase: string }> = {
   verde: { texto: 'CI en verde', clase: 'bg-emerald-500/80 text-white' },
   rojo: { texto: 'CI en rojo', clase: 'bg-red-500/85 text-white' },
   pendiente: { texto: 'CI corriendo', clase: 'bg-amber-400 text-neutral-900' },
+  sin_ci: { texto: 'Sin CI', clase: 'bg-white/15 text-neutral-200' },
 };
 
 export const ESTADO_PERSONAJE: Record<EstadoPersonaje, { texto: string; color: string }> = {
