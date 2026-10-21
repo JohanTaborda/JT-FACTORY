@@ -105,6 +105,11 @@ describe('motor: CI', () => {
     expect(nuevo.prs[0].ci).toBe('pendiente');
   });
 
+  it('un PR cerrado o fusionado sin dato de CI queda "sin CI", no "pendiente"', () => {
+    const c = procesarEventoGithub(vacio(), { tipo: 'pr', pr: prRemoto({ ci: undefined, estado: 'fusionado', fusionado: AHORA }) }, ctx());
+    expect(c.prs[0].ci).toBe('sin_ci');
+  });
+
   it('un resultado de Actions actualiza el PR abierto de ese commit', () => {
     const estado = { prs: [prGuardado({ ci: 'pendiente' })], decisiones: [decision()] };
     const c = procesarEventoGithub(estado, { tipo: 'ci', repo: 'johan/prueba', sha: 'aaa111', ci: 'rojo' }, ctx());
