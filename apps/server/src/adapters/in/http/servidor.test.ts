@@ -101,7 +101,7 @@ describe('rutas con sesión', () => {
     const s = (abierto = montar());
     const cookie = await entrar(s);
     const ws = await s.app.injectWS('/api/ws', { headers: { cookie } });
-    const llega = new Promise<MensajeMundo>((ok) => ws.once('message', (d) => ok(JSON.parse(String(d)))));
+    const llega = new Promise<MensajeMundo>((ok) => ws.once('message', (d: Buffer) => ok(JSON.parse(String(d)))));
     s.tiempoReal.publicar({ tipo: 'notificacion', areaId: 'devsecops', texto: 'hola' });
     expect(await llega).toEqual({ tipo: 'notificacion', areaId: 'devsecops', texto: 'hola' });
     ws.terminate();
