@@ -10,6 +10,7 @@ import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { useVisual } from '@/store/visual';
 import { enviarMensajeJunta, terminarJunta } from '@/net/api';
+import { faseDe } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { Panel } from './Panel';
 
@@ -78,7 +79,7 @@ export function MeetingPanel() {
       </div>
       <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
         <Input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
-          placeholder="Mensaje para la junta…" className="h-8 border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
+          disabled={!!faseDe('juntaChat')} placeholder={faseDe('juntaChat') ? `El chat de la junta se conecta en la fase ${faseDe('juntaChat')}` : 'Mensaje para la junta…'} className="h-8 border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
         <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || respondiendo} aria-label="Enviar">
           <Send />
         </Button>

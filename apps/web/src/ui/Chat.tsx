@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { enviarMensaje, pedirOpinion } from '@/net/api';
+import { faseDe } from '@/net/modo';
 
 const VEREDICTO: Record<OpinionFormal['veredicto'], string> = {
   buena: 'bg-emerald-500/20 text-emerald-300 ring-emerald-400/40',
@@ -64,7 +65,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
         </Button>
         <span className="text-[11.5px] font-semibold text-neutral-200">Chat con {c?.nombre}</span>
         <Button size="xs" variant="ghost" className="ml-auto text-[10.5px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white"
-          disabled={escribiendo} onClick={() => void pedirOpinion(coordinadorId)}>
+          disabled={escribiendo || !!faseDe('opinion')} onClick={() => void pedirOpinion(coordinadorId)}>
           <Sparkles /> Opinión formal
         </Button>
       </div>
@@ -86,7 +87,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
       </div>
       <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
         <Input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
-          placeholder={`Mensaje para ${c?.nombre}…`} className="h-8 border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
+          disabled={!!faseDe('chat')} placeholder={faseDe('chat') ? `El chat se conecta en la fase ${faseDe('chat')}` : `Mensaje para ${c?.nombre}…`} className="h-8 border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
         <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || escribiendo} aria-label="Enviar">
           <Send />
         </Button>
