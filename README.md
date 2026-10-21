@@ -65,6 +65,11 @@ pnpm build         # compila el frontend en apps/web/dist
 pnpm --filter server db:generar   # genera una migración nueva si cambia el esquema de SQLite
 ```
 
+**CI:** en cada pull request hacia `develop` o `main`, GitHub Actions corre dos checks:
+
+- `pruebas`: instalación, chequeo de tipos, Vitest y build de la web (`.github/workflows/ci.yml`).
+- `titulo-pr`: el título del PR debe cumplir Conventional Commits (`.github/workflows/titulo-pr.yml`).
+
 ## Estructura
 
 ```
