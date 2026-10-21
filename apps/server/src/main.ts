@@ -1,0 +1,71 @@
+// Composición: conecta los adaptadores (SQLite, GitHub, WebSocket, Fastify y la consulta
+// periódica) con los casos de uso. Es el único lugar que conoce a todos.
+import { randomUUID } from 'node:crypto';
+import { crearConsultas } from './application/consultar-metricas';
+import { crearIniciarSesion } from './application/iniciar-sesion';
+import { crearProcesarEventoPr } from './application/procesar-evento-pr';
+import { crearResolverDecision } from './application/resolver-decision';
+import { crearRevisarAlertas } from './application/revisar-alertas';
+import { crearSincronizarGithub } from './application/sincronizar-github';
+import { verificarHash } from './adapters/in/http/contrasena';
+import { crearServidor } from './adapters/in/http/servidor';
+import { iniciarScheduler } from './adapters/in/scheduler';
+import { crearGitGithub } from './adapters/out/github/github';
+import { relojReal } from './adapters/out/reloj';
+import { crearAlmacenSqlite } from './adapters/out/sqlite/almacen';
+import { TiempoRealWs } from './adapters/out/ws/tiempo-real';
+import { cargarConfig } from './config';
+
+let config;
+try {
+  config = cargarConfig();
+} catch (e) {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+}
+
+if (process.env.ANTHROPIC_API_KEY) {
+  console.warn('Aviso: ANTHROPIC_API_KEY está definida. La fábrica usa el token del plan (CLAUDE_CODE_OAUTH_TOKEN); quítala del entorno.');
+}
+
+const almacen = crearAlmacenSqlite(config.DATABASE_PATH);
+const tiempoReal = new TiempoRealWs();
+const deps = { almacen, publicador: tiempoReal, reloj: relojReal, alertas: config.alertas, nuevoId: randomUUID };
+const procesar = crearProcesarEventoPr(deps);
+const adminHash = config.ADMIN_PASSWORD_HASH;
+
+const { app } = crearServidor({
+  consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos }),
+  resolverDecision: crearResolverDecision(deps),
+  iniciarSesion: crearIniciarSesion({ reloj: relojReal, verificar: (c) => verificarHash(c, adminHash) }),
+  procesarEventoGithub: (e) => { procesar(e); },
+  secretoSesion: config.SESSION_SECRET,
+  secretoWebhook: config.GITHUB_WEBHOOK_SECRET,
+  produccion: config.NODE_ENV === 'production',
+  tiempoReal,
+  log: true,
+});
+
+const revisarAlertas = crearRevisarAlertas(deps);
+const detener = config.GITHUB_TOKEN
+  ? iniciarScheduler({
+    sincronizar: crearSincronizarGithub({ git: crearGitGithub(config.GITHUB_TOKEN), almacen, reloj: relojReal, procesar }),
+    revisarAlertas,
+    avisar: (m) => app.log.warn(m),
+  })
+  : (app.log.warn('Falta GITHUB_TOKEN en apps/server/.env: no se consultará GitHub.'), iniciarScheduler({
+    sincronizar: async () => ({ repos: 0, prs: 0, errores: [] }), revisarAlertas,
+  }));
+
+if (!config.GITHUB_WEBHOOK_SECRET) app.log.info('Webhook de GitHub desactivado hasta la fase 10 (falta GITHUB_WEBHOOK_SECRET).');
+
+const cerrar = async () => {
+  detener();
+  await app.close();
+  almacen.cerrar();
+  process.exit(0);
+};
+process.on('SIGINT', cerrar);
+process.on('SIGTERM', cerrar);
+
+await app.listen({ port: config.PORT, host: config.HOST });
