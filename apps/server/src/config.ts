@@ -11,7 +11,7 @@ const DATA = resolve(RAIZ_SERVIDOR, '../../data');
 
 const esquema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres (ver README).'),
-  ADMIN_PASSWORD_HASH: z.string().startsWith('scrypt$', 'ADMIN_PASSWORD_HASH debe ser el hash de `pnpm --filter server crear-hash`.'),
+  ADMIN_PASSWORD_HASH: z.string().startsWith('scrypt$', 'ADMIN_PASSWORD_HASH debe ser el hash de `pnpm crear-hash` (ejecútalo desde apps/server).'),
   GITHUB_TOKEN: z.string().default(''),
   GITHUB_WEBHOOK_SECRET: z.string().default(''),
   PORT: z.coerce.number().int().positive().default(8787),

@@ -1,14 +1,15 @@
 // Genera el hash de la contraseña de Johan para ADMIN_PASSWORD_HASH.
-// Uso: pnpm --filter server crear-hash
+// Uso, desde apps/server: pnpm crear-hash
+// (con --filter desde la raíz no funciona: pnpm no le pasa la terminal y no se puede ocultar lo que escribes).
 // Pide la contraseña dos veces sin mostrarla e imprime solo el hash. Nunca la guarda.
-import { crearHash } from './contrasena';
+import { crearHash } from '../src/adapters/in/http/contrasena';
 
 const MINIMO = 12;
 
 function leerOculto(pregunta: string): Promise<string> {
   return new Promise((ok, falla) => {
     const entrada = process.stdin;
-    if (!entrada.isTTY) return falla(new Error('Ejecuta este comando en una terminal interactiva.'));
+    if (!entrada.isTTY) return falla(new Error('Necesita una terminal interactiva: entra a apps/server y ejecuta "pnpm crear-hash".'));
     process.stdout.write(pregunta);
     entrada.setRawMode(true);
     entrada.resume();

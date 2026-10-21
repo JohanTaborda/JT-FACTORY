@@ -1,7 +1,7 @@
 {
   "name": "server",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
@@ -10,7 +10,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "db:generar": "drizzle-kit generate",
-    "crear-hash": "tsx src/adapters/in/http/crear-hash.ts"
+    "crear-hash": "tsx scripts/crear-hash.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",
