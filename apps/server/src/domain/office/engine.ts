@@ -106,9 +106,12 @@ function procesarCi(estado: EstadoOficina, evento: Extract<EventoGithub, { tipo:
   return c;
 }
 
-/** Convierte el PR de GitHub al de la fábrica. Sin dato de CI, conserva el del mismo commit. */
+/**
+ * Convierte el PR de GitHub al de la fábrica. Sin dato de CI conserva el del mismo commit; si no
+ * lo hay, un PR abierto queda en curso y uno cerrado, sin CI (no se consulta Actions para él).
+ */
 function aPullRequest(r: PrRemoto, previo?: PullRequest): PullRequest {
-  const ci = r.ci ?? (previo && previo.sha === r.sha ? previo.ci : 'pendiente');
+  const ci = r.ci ?? (previo && previo.sha === r.sha ? previo.ci : r.estado === 'abierto' ? 'pendiente' : 'sin_ci');
   const pr: PullRequest = {
     numero: r.numero, titulo: r.titulo, repo: r.repo, url: r.url, rama: r.rama,
     estado: r.estado, ci, abierto: r.abierto, borrador: r.borrador, sha: r.sha,
