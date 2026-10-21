@@ -32,11 +32,14 @@ pnpm install
    node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
    ```
 
-4. `ADMIN_PASSWORD_HASH` es el hash de tu contraseña. Genéralo con este comando, que pide la contraseña sin mostrarla en pantalla y nunca la guarda:
+4. `ADMIN_PASSWORD_HASH` es el hash de tu contraseña. Genéralo desde la carpeta `apps/server` con este comando, que pide la contraseña sin mostrarla en pantalla y nunca la guarda:
 
    ```bash
-   pnpm --filter server crear-hash
+   cd apps/server
+   pnpm crear-hash
    ```
+
+   Con `pnpm --filter server crear-hash` desde la raíz no funciona: pnpm no le pasa la terminal y no puede ocultar lo que escribes.
 
 El `.env` nunca se sube a Git. Nunca agregues `ANTHROPIC_API_KEY`.
 
