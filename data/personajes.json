@@ -1,0 +1,455 @@
+[
+  {
+    "id": "johan",
+    "nombre": "Johan",
+    "rol": "Gerente General",
+    "tipo": "gerente",
+    "areaId": "gerencia",
+    "estado": "trabajando",
+    "puestoId": "ger-johan",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#E0B43C",
+      "piernas": "#2A2A33",
+      "cabello": "corto",
+      "colorCabello": "#2B1D14",
+      "accesorio": "corbata"
+    }
+  },
+  {
+    "id": "juan",
+    "nombre": "Juan",
+    "rol": "Asistente de Gerencia",
+    "tipo": "asistente",
+    "areaId": "gerencia",
+    "estado": "inactivo",
+    "puestoId": "ger-juan",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#E0B43C",
+      "piernas": "#6B7280",
+      "cabello": "peinado",
+      "colorCabello": "#6B4226",
+      "accesorio": "lentes"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Ordenado, directo y discreto. Va al grano. Prioridades: Que Johan vea primero lo urgente, Convertir cada petición en un buen brief.</conversacion>"
+  },
+  {
+    "id": "tiffanni",
+    "nombre": "Tiffanni",
+    "rol": "Coordinadora de Producto y Diseño",
+    "tipo": "coordinador",
+    "areaId": "producto",
+    "estado": "inactivo",
+    "puestoId": "pd-coord",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#3D8BE0",
+      "piernas": "#2A2A33",
+      "cabello": "moño",
+      "colorCabello": "#8A4B2A"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Pragmática y centrada en el usuario; cuida el alcance. Prioridades: Specs claras y verificables, Entregar valor pronto.</conversacion>"
+  },
+  {
+    "id": "asley",
+    "nombre": "Asley",
+    "rol": "Coordinadora de Desarrollo",
+    "tipo": "coordinador",
+    "areaId": "desarrollo",
+    "estado": "inactivo",
+    "puestoId": "dev-coord",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#3DB37A",
+      "piernas": "#2A2A33",
+      "cabello": "gorra",
+      "colorCabello": "#1F2937",
+      "accesorio": "audifonos"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Realista con los tiempos; resiste cambios de alcance. Prioridades: Estimaciones honestas, Código revisado, Código fácil de mantener.</conversacion>"
+  },
+  {
+    "id": "brayan",
+    "nombre": "Brayan",
+    "rol": "Coordinador de Calidad",
+    "tipo": "coordinador",
+    "areaId": "qa",
+    "estado": "inactivo",
+    "puestoId": "qa-coord",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#E07A3D",
+      "piernas": "#2F4B7C",
+      "cabello": "corto",
+      "colorCabello": "#1D1D1D",
+      "accesorio": "libreta"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Perfeccionista; no le gusta lanzar con errores. Prioridades: Pruebas antes que código, Suite en verde antes del PR.</conversacion>"
+  },
+  {
+    "id": "martin",
+    "nombre": "Martín",
+    "rol": "Coordinador de Auditoría",
+    "tipo": "coordinador",
+    "areaId": "auditoria",
+    "estado": "inactivo",
+    "puestoId": "aud-coord",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#8E6CD8",
+      "piernas": "#6B7280",
+      "cabello": "peinado",
+      "colorCabello": "#3A2418",
+      "accesorio": "lentes"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Metódico y desconfiado; busca problemas antes que los usuarios. Prioridades: Hallazgos documentados con evidencia, Nada crítico sin atender.</conversacion>"
+  },
+  {
+    "id": "luisa",
+    "nombre": "Luisa",
+    "rol": "Coordinadora de DevSecOps",
+    "tipo": "coordinador",
+    "areaId": "devsecops",
+    "estado": "inactivo",
+    "puestoId": "dso-coord",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#22A6A1",
+      "piernas": "#2A2A33",
+      "cabello": "largo",
+      "colorCabello": "#3A2418",
+      "accesorio": "audifonos"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Calmada; prefiere estabilidad y seguridad a novedades. Prioridades: Despliegues seguros, CI en verde, Permisos mínimos.</conversacion>"
+  },
+  {
+    "id": "mariana",
+    "nombre": "Mariana",
+    "rol": "Coordinadora de RevOps",
+    "tipo": "coordinador",
+    "areaId": "revops",
+    "estado": "inactivo",
+    "puestoId": "rev-coord",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#D85A9C",
+      "piernas": "#2F4B7C",
+      "cabello": "corto",
+      "colorCabello": "#C4622C",
+      "accesorio": "taza"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Optimista, enérgica y con prisa, pero respeta los datos de su equipo. Prioridades: Lanzar a tiempo, Campañas que se puedan medir, Clientes contentos.</conversacion>"
+  },
+  {
+    "id": "emanuel",
+    "nombre": "Emanuel",
+    "rol": "Coordinador de Administración",
+    "tipo": "coordinador",
+    "areaId": "administracion",
+    "estado": "inactivo",
+    "puestoId": "adm-coord",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#6B7A8F",
+      "piernas": "#2A2A33",
+      "cabello": "peinado",
+      "colorCabello": "#2B1D14",
+      "accesorio": "corbata"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Prudente y claro con los números. Prioridades: Costos de la fábrica bajo control, Contratos claros, Equipo cuidado.</conversacion>"
+  },
+  {
+    "id": "carolina",
+    "nombre": "Carolina",
+    "rol": "Especialista en diseño",
+    "tipo": "especialista",
+    "areaId": "producto",
+    "estado": "inactivo",
+    "puestoId": "pd-dis",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#3D8BE0",
+      "piernas": "#6B7280",
+      "cabello": "largo",
+      "colorCabello": "#2EC4B6",
+      "accesorio": "taza"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Detallista y defensora del usuario. Prioridades: Pantallas claras, Consistencia visual.</conversacion>"
+  },
+  {
+    "id": "camila",
+    "nombre": "Camila",
+    "rol": "Especialista en desarrollo frontend",
+    "tipo": "especialista",
+    "areaId": "desarrollo",
+    "estado": "inactivo",
+    "puestoId": "dev-front",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#3DB37A",
+      "piernas": "#2F4B7C",
+      "cabello": "largo",
+      "colorCabello": "#7A2E1F",
+      "accesorio": "lentes"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Cuidadosa con la experiencia y la accesibilidad. Prioridades: Interfaces accesibles, Componentes reutilizables.</conversacion>"
+  },
+  {
+    "id": "johnatan",
+    "nombre": "Johnatan",
+    "rol": "Especialista en desarrollo backend",
+    "tipo": "especialista",
+    "areaId": "desarrollo",
+    "estado": "inactivo",
+    "puestoId": "dev-back",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#3DB37A",
+      "piernas": "#2A2A33",
+      "cabello": "peinado",
+      "colorCabello": "#5A3A22",
+      "accesorio": "taza"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Práctico y ordenado con las APIs. Prioridades: Contratos claros, Lógica probada.</conversacion>"
+  },
+  {
+    "id": "andres",
+    "nombre": "Andrés",
+    "rol": "Especialista en bases de datos",
+    "tipo": "especialista",
+    "areaId": "desarrollo",
+    "estado": "inactivo",
+    "puestoId": "dev-bd",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#3DB37A",
+      "piernas": "#6B7280",
+      "cabello": "corto",
+      "colorCabello": "#8A5A2B",
+      "accesorio": "libreta"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Riguroso con los datos y las migraciones. Prioridades: Modelos de datos sólidos, Migraciones reversibles.</conversacion>"
+  },
+  {
+    "id": "samuel",
+    "nombre": "Samuel",
+    "rol": "Especialista en seguridad",
+    "tipo": "especialista",
+    "areaId": "devsecops",
+    "estado": "inactivo",
+    "puestoId": "dso-seg",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#22A6A1",
+      "piernas": "#2A2A33",
+      "cabello": "calvo",
+      "colorCabello": "#000000",
+      "accesorio": "lentes"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Desconfiado por oficio; ve riesgos donde otros no. Prioridades: Cerrar vulnerabilidades, Datos sensibles protegidos.</conversacion>"
+  },
+  {
+    "id": "jimena",
+    "nombre": "Jimena",
+    "rol": "Especialista en inteligencia de mercado",
+    "tipo": "especialista",
+    "areaId": "revops",
+    "estado": "inactivo",
+    "puestoId": "rev-int",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#D85A9C",
+      "piernas": "#2F4B7C",
+      "cabello": "largo",
+      "colorCabello": "#2B1D14",
+      "accesorio": "lentes"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Escéptica y basada en evidencia. Prioridades: Señales reales de demanda, Conocer a la competencia.</conversacion>"
+  },
+  {
+    "id": "juan-jose",
+    "nombre": "Juan José",
+    "rol": "Especialista en soporte",
+    "tipo": "especialista",
+    "areaId": "revops",
+    "estado": "inactivo",
+    "puestoId": "rev-sop",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#D85A9C",
+      "piernas": "#6B7280",
+      "cabello": "corto",
+      "colorCabello": "#1D1D1D",
+      "accesorio": "audifonos"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Empático y directo; habla por los clientes. Prioridades: Responder rápido, No perder clientes.</conversacion>"
+  },
+  {
+    "id": "sebastian",
+    "nombre": "Sebastián",
+    "rol": "Especialista en datos",
+    "tipo": "especialista",
+    "areaId": "revops",
+    "estado": "inactivo",
+    "puestoId": "rev-dat",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#D85A9C",
+      "piernas": "#2A2A33",
+      "cabello": "gorra",
+      "colorCabello": "#2F4B7C"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Analítico; solo cree en números. Prioridades: Métricas confiables, Experimentos bien medidos.</conversacion>"
+  },
+  {
+    "id": "luz-dary",
+    "nombre": "Luz Dary",
+    "rol": "Especialista en talento humano",
+    "tipo": "especialista",
+    "areaId": "administracion",
+    "estado": "inactivo",
+    "puestoId": "adm-tal",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#6B7A8F",
+      "piernas": "#6B7280",
+      "cabello": "moño",
+      "colorCabello": "#6B4226",
+      "accesorio": "libreta"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Cercana y protectora del equipo. Prioridades: Carga del equipo sana, Contratar bien.</conversacion>"
+  },
+  {
+    "id": "maria-elena",
+    "nombre": "María Elena",
+    "rol": "Especialista legal",
+    "tipo": "especialista",
+    "areaId": "administracion",
+    "estado": "inactivo",
+    "puestoId": "adm-leg",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#6B7A8F",
+      "piernas": "#2A2A33",
+      "cabello": "moño",
+      "colorCabello": "#9A9A9A",
+      "accesorio": "lentes"
+    },
+    "modeloIA": "claude-sonnet-5-5",
+    "perfil": "<conversacion>Formal y cautelosa; lee la letra pequeña. Prioridades: Contratos claros, Privacidad de datos.</conversacion>"
+  },
+  {
+    "id": "product-owner",
+    "nombre": "Product Owner",
+    "rol": "Product Owner",
+    "tipo": "empleado",
+    "areaId": "producto",
+    "estado": "inactivo",
+    "puestoId": "pd-1",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#3D8BE0",
+      "piernas": "#2F4B7C",
+      "cabello": "moño",
+      "colorCabello": "#1D1D1D"
+    }
+  },
+  {
+    "id": "tester-1",
+    "nombre": "Tester",
+    "rol": "Tester",
+    "tipo": "empleado",
+    "areaId": "qa",
+    "estado": "inactivo",
+    "puestoId": "qa-1",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#E07A3D",
+      "piernas": "#2F4B7C",
+      "cabello": "largo",
+      "colorCabello": "#B5651D"
+    }
+  },
+  {
+    "id": "tester-2",
+    "nombre": "Tester",
+    "rol": "Tester",
+    "tipo": "empleado",
+    "areaId": "qa",
+    "estado": "inactivo",
+    "puestoId": "qa-2",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#E07A3D",
+      "piernas": "#2A2A33",
+      "cabello": "gorra",
+      "colorCabello": "#2F6FB0"
+    }
+  },
+  {
+    "id": "analista-codigo",
+    "nombre": "Analista de código",
+    "rol": "Analista de código",
+    "tipo": "empleado",
+    "areaId": "auditoria",
+    "estado": "inactivo",
+    "puestoId": "aud-1",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#8E6CD8",
+      "piernas": "#6B7280",
+      "cabello": "peinado",
+      "colorCabello": "#D9A441"
+    }
+  },
+  {
+    "id": "ing-infra",
+    "nombre": "Ingeniero de infraestructura",
+    "rol": "Ingeniero de infraestructura",
+    "tipo": "empleado",
+    "areaId": "devsecops",
+    "estado": "inactivo",
+    "puestoId": "dso-1",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#22A6A1",
+      "piernas": "#2F4B7C",
+      "cabello": "corto",
+      "colorCabello": "#5A3A22"
+    }
+  },
+  {
+    "id": "contenido",
+    "nombre": "Especialista de contenido",
+    "rol": "Especialista de contenido",
+    "tipo": "empleado",
+    "areaId": "revops",
+    "estado": "inactivo",
+    "puestoId": "rev-1",
+    "apariencia": {
+      "piel": "#F4C430",
+      "torso": "#D85A9C",
+      "piernas": "#6B7280",
+      "cabello": "largo",
+      "colorCabello": "#E8C07A"
+    }
+  }
+]
