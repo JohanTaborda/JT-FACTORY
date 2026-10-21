@@ -209,7 +209,7 @@ El servidor guarda y decide todo; el navegador envía tus acciones y dibuja los 
 
 &#91;embedded content: arquitectura · navegador, servidor y servicios externos\]
 
-- **Interfaz:** envía tus acciones por HTTP (mensajes de chat, decisiones, peticiones y aprobaciones). Entras con usuario y contraseña; solo tú tienes acceso.
+- **Interfaz:** envía tus acciones por HTTP (mensajes de chat, decisiones, peticiones y aprobaciones). Entras con tu contraseña (hay un solo usuario, así que no se pide nombre); solo tú tienes acceso. La sesión dura 7 días y hay una pausa creciente entre intentos fallidos.
 - **API y tiempo real:** recibe las acciones y empuja los cambios por WebSocket. El chat llega por SSE para mostrar la respuesta mientras se escribe.
 - **Motor de la oficina:** escucha los eventos reales (corridas, GitHub, Sentry y tus decisiones), los traduce en el estado de la escena, recalcula los contadores y aplica las reglas de alerta. Guarda todo en SQLite.
 - **Integraciones:** GitHub y Sentry avisan por webhook (PRs, resultado del CI y errores); si un aviso se pierde, una consulta periódica a GitHub corrige el estado.
@@ -444,7 +444,7 @@ El motor corre en el servidor y es la única fuente de verdad. No inventa trabaj
 | Fuente | Qué llega | Cómo |
 | --- | --- | --- |
 | Carriles | Una corrida empieza, avanza de paso, se detiene a esperar tu aprobación o termina | Eventos internos de la cola |
-| GitHub | PR abierto, fusionado o cerrado, y el resultado del CI | Webhook `POST /api/webhooks/github` con firma verificada; como respaldo, una consulta cada 5 minutos |
+| GitHub | PR abierto, fusionado o cerrado, y el resultado del CI (leído de las ejecuciones de GitHub Actions del PR; si el repositorio no tiene Actions, se muestra "sin CI"). Los PR en borrador no cuentan como por revisar | Webhook `POST /api/webhooks/github` con firma verificada; como respaldo, una consulta cada 5 minutos |
 | Sentry | Un issue nuevo o que reaparece sobre el umbral | Webhook `POST /api/webhooks/sentry` |
 | Agent SDK | Los tokens que usa cada paso | El campo `usage` del resultado |
 | Tú | Aprobaciones, decisiones, peticiones y juntas | La API HTTP |
@@ -587,7 +587,7 @@ Todo lo que necesita tu decisión llega aquí. Son decisiones reales: cada una a
 | --- | --- | --- |
 | Preguntas del brief | Juan necesita datos para armar el brief | Responder o seguir con los supuestos |
 | Aprobar spec | La spec de una Nueva función está lista | Aprobar o pedir cambios |
-| Revisar PR | Luisa abrió el PR con el CI en verde | Verlo en GitHub (botón principal), fusionarlo si el CI está en verde, pedir cambios o cancelar la corrida |
+| Revisar PR | Luisa abrió el PR con el CI en verde | Verlo en GitHub (botón principal), fusionarlo si el CI está en verde, pedir cambios, cancelar la corrida o archivarla. Archivar quita la tarjeta y deja de contar en Esperan a Johan, pero el PR sigue en PRs por revisar mientras esté abierto; si recibe commits nuevos, la tarjeta vuelve. Mientras el token de GitHub sea de solo lectura (fases 7 a 10), Fusionar queda deshabilitado y se fusiona en GitHub; Pedir cambios y Cancelar corrida llegan con las corridas (fase 11) |
 | Hallazgo | Auditoría o Sentry encontraron un problema | Abrir una Corrección o descartarlo |
 | Aprobar campaña | Emanuel revisó el costo de una campaña | Aprobar o pedir cambios |
 | Reintentos agotados | Una corrida falló 3 veces en el mismo paso | Ver el detalle, darle otra instrucción o cancelarla |
@@ -1430,7 +1430,7 @@ Auditoría busca problemas antes de que los vean tus usuarios y te avisa de los 
 La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verdad del código, así que tu PC solo hace falta para la configuración inicial; después puede estar apagado.
 
 - **Servidor:** un VPS pequeño con Linux, Node.js LTS, pnpm y git. La fábrica se despliega desde la rama main de su propio repositorio de GitHub, es decir, desde la última versión publicada (ver Flujo de Git), y corre con un gestor de procesos (por ejemplo, pm2 o systemd) que la reinicia si falla.
-- **Acceso:** solo tú. La interfaz pide usuario y contraseña y va por HTTPS. Los webhooks de GitHub y Sentry se validan con su firma.
+- **Acceso:** solo tú. La interfaz pide tu contraseña y va por HTTPS. El hash se genera con pnpm crear-hash dentro de apps/server. Los webhooks de GitHub y Sentry se validan con su firma.
 - **Secretos:** los tokens viven en `apps/server/.env` del servidor, con permisos solo para el usuario que corre la aplicación. Nunca en Git ni en el navegador.
 - **Repositorios:** cada corrida clona su repositorio en una carpeta temporal del servidor y la borra al terminar.
 - **Datos:** SQLite se respalda cada noche con una copia del archivo, y se guardan los últimos 7 respaldos.
@@ -1466,7 +1466,7 @@ Solo frontend. La interfaz lee un estado alimentado por datos de ejemplo guardad
 
 Empieza cuando el diseño esté aprobado.
 
-- **Fase 7. Servidor y motor de la oficina**
+- **Fase 7. Servidor y motor de la oficina (terminada)**
   - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo de GitHub se reemplazan por datos reales. Los contadores cuya fuente se conecta en una fase posterior (En curso, Uso del plan, Errores en producción y Hallazgos abiertos) muestran "—" y, al pasar el mouse, la fase en que se conectan; nunca un valor inventado. La escena puede reproducir el guion de la Etapa A en un modo Demostración, apagado por defecto y marcado con una insignia en la barra superior. En el PC, GitHub se lee con la consulta cada 5 minutos; el webhook queda implementado y probado, y se activa en la fase 10, cuando el servidor tenga dirección pública. El token de GitHub de esta fase es de solo lectura y solo ve los repositorios que elijas.
   - Terminado cuando: abres un PR de prueba en uno de tus repositorios, "PRs por revisar" sube y llega la tarjeta a la bandeja; al fusionarlo, "Entregado (semana)" sube y la tarjeta se cierra sola.
 - **Fase 8. Bandeja de decisiones real**
