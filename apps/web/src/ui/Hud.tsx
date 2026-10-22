@@ -122,7 +122,7 @@ function EstadoServidorInsignia() {
       {abierto && (
         <div className="absolute top-7 left-0 z-50 w-[300px] space-y-1.5 rounded-xl bg-neutral-900/95 p-2.5 text-[12px] text-neutral-100 shadow-xl ring-1 ring-white/10 backdrop-blur-md">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Conexiones del servidor</span>
+            <span className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Conexiones</span>
             <button className="text-neutral-400 hover:text-white" onClick={() => setAbierto(false)} aria-label="Cerrar"><X className="size-3.5" /></button>
           </div>
           <Conexion nombre="Servidor" estado={conexion === 'en_linea' ? 'En línea' : 'Sin conexión'} mal={conexion !== 'en_linea'}
