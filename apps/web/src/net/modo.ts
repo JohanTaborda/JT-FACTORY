@@ -24,8 +24,9 @@ export function cambiarDemostracion(activa: boolean) {
   location.reload();
 }
 
-/** Fase en que se conecta cada función que todavía no tiene servidor (solo en modo real). */
-export const FASE = { chat: 9, opinion: 9, juntaChat: 9, peticiones: 11, fusionar: 11 } as const;
+/** Fase en que se conecta cada función que todavía no tiene servidor (solo en modo real). Las acciones
+ * de la bandeja tienen su propia tabla, compartida con el servidor: accionPendiente de @jt/shared. */
+export const FASE = { chat: 9, opinion: 9, juntaChat: 9, peticiones: 11 } as const;
 
 /** Fase en que llega una función, o null si ya funciona (en Demostración, todo funciona con ejemplos). */
 export const faseDe = (funcion: keyof typeof FASE): number | null => (DEMOSTRACION ? null : FASE[funcion]);

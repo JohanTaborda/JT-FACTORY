@@ -36,7 +36,7 @@ function useTeclaEsc() {
 }
 
 function Contemplando() {
-  const pendientes = useMundo((s) => ordenarDecisiones(s.decisiones).length);
+  const pendientes = useMundo((s) => ordenarDecisiones(s.decisiones, s.hallazgos).length);
   return (
     <>
       <div className="pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full bg-neutral-900/75 px-4 py-1.5 text-[12px] text-neutral-200 ring-1 ring-white/10 backdrop-blur-md">

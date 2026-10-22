@@ -1,5 +1,5 @@
 // Formatos de texto compartidos por los paneles.
-import type { Corrida, EstadoPersonaje, PullRequest, TipoDecision } from '@jt/shared';
+import type { Corrida, EstadoDecision, EstadoPersonaje, PullRequest, TipoDecision } from '@jt/shared';
 
 export const ESTADO_CORRIDA: Record<Corrida['estado'], { texto: string; clase: string }> = {
   en_cola: { texto: 'En cola', clase: 'bg-white/12 text-neutral-200' },
@@ -41,3 +41,10 @@ export function fechaCorta(fecha: string) {
   const d = new Date(fecha.slice(0, 10) + 'T12:00Z');
   return d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replaceAll('.', '');
 }
+
+/** Cómo salió una decisión de la bandeja (Historial): resuelta o archivada por Johan, o cerrada por un evento real. */
+export const ESTADO_DECISION: Record<Exclude<EstadoDecision, 'pendiente'>, { texto: string; clase: string }> = {
+  resuelta: { texto: 'Resuelta', clase: 'bg-emerald-500/80 text-white' },
+  archivada: { texto: 'Archivada', clase: 'bg-white/12 text-neutral-300' },
+  cerrada: { texto: 'Cerrada', clase: 'bg-sky-500/70 text-white' },
+};

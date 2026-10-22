@@ -1,26 +1,26 @@
-// Columna izquierda: la bandeja de decisiones, en el orden de Juan (las urgentes primero).
-// Cada tarjeta es de un tipo de la tabla "Qué llega" y sus botones ejecutan la acción real:
-// la corrida sigue, vuelve a un paso, se cancela o nace una corrección. Las tarjetas se ven
-// compactas; un clic despliega su detalle, y solo una puede estar desplegada a la vez.
+// Columna izquierda: la bandeja de decisiones, en el orden de Juan (urgentes y críticas primero),
+// y el Historial global. Cada tarjeta es de un tipo de la tabla "Qué llega" y sus botones ejecutan
+// la acción real; las que llegan en una fase posterior se ven deshabilitadas con su fase. Las
+// tarjetas se ven compactas; un clic despliega su detalle, y solo una puede estar desplegada a la vez.
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import {
   AlertTriangle, Bug, ChevronDown, ExternalLink, FileCheck2, FileSearch, GitPullRequest, Megaphone, MessageCircleQuestion,
   RotateCcw, ScrollText, Send, Lightbulb,
 } from 'lucide-react';
 import type { Decision, TipoDecision } from '@jt/shared';
-import { haceCuanto } from '@jt/shared';
+import { accionPendiente, haceCuanto, hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
-import { ordenarDecisiones, useMundo } from '@/store/mundo';
+import { historialDecisiones, ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { pedirOpinion, resolverDecision } from '@/net/api';
-import { faseDe } from '@/net/modo';
+import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { Icono } from './Icono';
 import { ICONO_AREA } from './iconos';
-import { CI, TIPO_DECISION } from './formato';
+import { CI, ESTADO_DECISION, fechaCorta, TIPO_DECISION } from './formato';
 
 const PRIORIDAD: Record<Decision['prioridad'], string> = {
   urgente: 'text-red-300 bg-red-500/15 ring-red-400/40',
@@ -112,6 +112,22 @@ function DelHallazgo({ hallazgoId }: { hallazgoId: string }) {
   );
 }
 
+/** Lista de una alerta (por ejemplo, los PRs estancados), cada elemento con su enlace. */
+function Enlaces({ enlaces }: { enlaces: NonNullable<Decision['enlaces']> }) {
+  return (
+    <ul className="mt-1.5 space-y-1">
+      {enlaces.map((e) => (
+        <li key={e.url} className="flex items-center gap-2 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/8">
+          <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-neutral-300" title={e.texto}>{e.texto}</span>
+          <a href={e.url} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200">
+            <ExternalLink className="size-3" /> {e.url.includes('github.com') ? 'Ver en GitHub' : 'Abrir'}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Detalle de una corrida que agotó sus reintentos. */
 function DetalleReintentos({ corridaId }: { corridaId: string }) {
   const c = useMundo((s) => s.corridas.find((x) => x.id === corridaId));
@@ -129,7 +145,7 @@ function DetalleReintentos({ corridaId }: { corridaId: string }) {
   );
 }
 
-/** Enlace con aspecto de botón (Ver en GitHub, Atender). */
+/** Enlace con aspecto de botón (Ver en GitHub). */
 const BotonEnlace = ({ url, children, className }: { url: string; children: ReactNode; className?: string }) => (
   <Button size="sm" asChild className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', className)}>
     <a href={url} target="_blank" rel="noreferrer"><ExternalLink /> {children}</a>
@@ -142,6 +158,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   const opinando = useUi((s) => !!s.escribiendo[coordinadorId]);
   const critico = useMundo((s) => d.hallazgoId ? s.hallazgos.find((h) => h.id === d.hallazgoId)?.severidad === 'critica' : false);
   const pr = useMundo((s) => (d.prUrl ? s.prs.find((p) => p.url === d.prUrl) : undefined));
+  const ciRojo = pr?.estado === 'abierto' && pr.ci === 'rojo';
   const [instruccion, setInstruccion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const resolver = (opcionId: string, texto?: string) => {
@@ -156,13 +173,20 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
     alternar();
   };
 
-  const opcion = (o: Decision['opciones'][number], clase: string, deshabilitada = false, titulo?: string) => (
-    <Button key={o.id} size="sm" disabled={deshabilitada} title={titulo}
-      onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolver(o.id))}
-      className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
-      <span className="truncate">{o.texto}</span>
-    </Button>
-  );
+  /** En modo real, la fase en que llega una acción todavía no conectada (la misma tabla del servidor). */
+  const pendienteDe = (o: Decision['opciones'][number]) => (DEMOSTRACION ? null : accionPendiente(d.tipo, o.accion));
+  const opcion = (o: Decision['opciones'][number], clase: string, deshabilitada = false, titulo?: string) => {
+    const pendiente = pendienteDe(o);
+    return (
+      <Button key={o.id} size="sm" disabled={deshabilitada || !!pendiente}
+        title={pendiente ? `Llega en la fase ${pendiente.fase}. ${pendiente.motivo}` : titulo}
+        onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolver(o.id))}
+        className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
+        <span className="truncate">{o.texto}</span>
+        {pendiente && <span className="shrink-0 text-[9.5px] font-normal opacity-80">· fase {pendiente.fase}</span>}
+      </Button>
+    );
+  };
   const claseDe = (o: Decision['opciones'][number], i: number) =>
     o.accion === 'cancelar_corrida' ? PELIGRO
       : i === 0 && o.accion !== 'descartar_hallazgo' && o.accion !== 'archivar' && d.tipo !== 'alerta' ? PRINCIPAL : SECUNDARIO;
@@ -172,8 +196,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
     // Revisar PR: lo principal es verlo en GitHub; fusionar solo con el CI en verde y, en modo
     // real, desde la fase 11 (el token de GitHub es de solo lectura hasta entonces).
     const ciVerde = pr?.ci === 'verde';
-    const faseFusionar = faseDe('fusionar');
-    const motivo = faseFusionar ? `Fusiónalo en GitHub: la fábrica fusiona desde la fase ${faseFusionar} (token de solo lectura)` : ciVerde ? undefined : 'El CI no está en verde';
+    const motivo = ciVerde ? undefined : 'El CI no está en verde';
     const fusionar = d.opciones.filter((o) => o.accion === 'aprobar_paso');
     const resto = d.opciones.filter((o) => o.accion !== 'aprobar_paso');
     botones = (
@@ -190,7 +213,6 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   } else {
     botones = (
       <div className="mt-2.5 flex gap-1.5">
-        {d.tipo === 'alerta' && d.prUrl && <BotonEnlace url={d.prUrl} className={PRINCIPAL}>Atender</BotonEnlace>}
         {d.opciones.map((o, i) => opcion(o, claseDe(o, i)))}
       </div>
     );
@@ -199,13 +221,14 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   return (
     <article onClick={alHacerClic} aria-expanded={abierta}
       className={cn('pointer-events-auto cursor-pointer rounded-xl bg-neutral-900/85 p-3 text-neutral-100 shadow-lg ring-1 backdrop-blur-md transition-colors hover:bg-neutral-900/92',
-        critico || d.prioridad === 'urgente' ? 'ring-red-500/70' : abierta ? 'ring-white/25' : 'ring-white/10')}>
+        critico || d.prioridad === 'urgente' || ciRojo ? 'ring-red-500/70' : abierta ? 'ring-white/25' : 'ring-white/10')}>
       {/* Compacta: área, tipo, título, una línea de contexto y botones. */}
       <div className="flex items-center gap-1.5">
         <EtiquetaArea areaId={d.areaOrigenId} corta />
         <span className="inline-flex min-w-0 items-center gap-1 rounded bg-white/10 px-1.5 py-px text-[9.5px] font-semibold text-neutral-200">
           <Tipo className="size-3 shrink-0" /> <span className="truncate">{TIPO_DECISION[d.tipo]}</span>
         </span>
+        {ciRojo && <span className="shrink-0 rounded bg-red-500/85 px-1 py-px text-[9px] font-bold text-white" title="El CI de este PR está en rojo">CI en rojo</span>}
         <span className={cn('ml-auto shrink-0 rounded-full px-1.5 py-px text-[9px] font-semibold capitalize ring-1', PRIORIDAD[d.prioridad])}>{d.prioridad}</span>
         <ChevronDown className={cn('size-3.5 shrink-0 text-neutral-500 transition-transform', abierta && 'rotate-180')} />
       </div>
@@ -218,6 +241,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
           <div className="text-[9.5px] font-bold tracking-wide text-red-400 uppercase">Espera a Johan · {haceCuanto(d.creada)}</div>
           {d.hallazgoId && <DelHallazgo hallazgoId={d.hallazgoId} />}
           {d.prUrl && <DelPr url={d.prUrl} />}
+          {d.enlaces && d.enlaces.length > 0 && <Enlaces enlaces={d.enlaces} />}
           {d.corridaId && <DeLaCorrida corridaId={d.corridaId} />}
           {d.tipo === 'reintentos_agotados' && d.corridaId && <DetalleReintentos corridaId={d.corridaId} />}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -261,29 +285,70 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   );
 }
 
+/** Una decisión que salió de la bandeja: cómo salió, con qué acción, cuándo y qué pasó. */
+function EntradaHistorial({ d }: { d: Decision }) {
+  const estado = d.estado === 'pendiente' ? null : ESTADO_DECISION[d.estado];
+  const opcion = d.opciones.find((o) => o.id === d.eleccion);
+  return (
+    <article className="pointer-events-auto rounded-xl bg-neutral-900/80 p-2.5 text-neutral-100 ring-1 ring-white/10 backdrop-blur-md">
+      <div className="flex items-center gap-1.5">
+        <EtiquetaArea areaId={d.areaOrigenId} corta />
+        <span className="truncate rounded bg-white/10 px-1.5 py-px text-[9.5px] font-semibold text-neutral-200">{TIPO_DECISION[d.tipo]}</span>
+        {estado && <span className={cn('ml-auto shrink-0 rounded px-1.5 py-px text-[9px] font-bold', estado.clase)}>{estado.texto}</span>}
+      </div>
+      <h3 className="mt-1 line-clamp-2 text-[12px] leading-snug font-semibold">{d.titulo}</h3>
+      <div className="mt-1 text-[10.5px] leading-snug text-neutral-400">
+        {opcion ? <>Acción: <span className="text-neutral-200">{opcion.texto}</span> · </> : null}
+        {d.resueltaEn ? `${fechaCorta(d.resueltaEn)} · ${hora(d.resueltaEn)}` : ''}
+      </div>
+      {d.resultado && <p className="mt-0.5 text-[10.5px] leading-snug text-neutral-300">{d.resultado}</p>}
+    </article>
+  );
+}
+
+const Vacio = ({ children }: { children: ReactNode }) => (
+  <div className="pointer-events-auto rounded-xl bg-neutral-900/70 p-4 text-center text-[12px] text-neutral-400 ring-1 ring-white/10 backdrop-blur-md">{children}</div>
+);
+
 export function DecisionCards() {
   const decisiones = useMundo((s) => s.decisiones);
-  const pendientes = ordenarDecisiones(decisiones);
+  const hallazgos = useMundo((s) => s.hallazgos);
+  const pendientes = ordenarDecisiones(decisiones, hallazgos);
+  const historial = historialDecisiones(decisiones);
+  const [vista, setVista] = useState<'bandeja' | 'historial'>('bandeja');
   // Solo una tarjeta desplegada a la vez.
   const [abierta, setAbierta] = useState<string | null>(null);
 
+  const pestana = (id: typeof vista, texto: ReactNode) => (
+    <button onClick={() => setVista(id)} aria-pressed={vista === id}
+      className={cn('rounded-md px-2 py-0.5 font-semibold transition-colors', vista === id ? 'bg-white/15 text-white' : 'text-neutral-400 hover:text-neutral-200')}>
+      {texto}
+    </button>
+  );
+
   return (
     <div className="pointer-events-none absolute top-[88px] bottom-12 left-3 z-10 flex w-[300px] flex-col">
-      <div className="pointer-events-auto mb-1.5 flex items-center justify-between rounded-lg bg-neutral-900/70 px-3 py-1.5 text-[11px] text-neutral-300 ring-1 ring-white/10 backdrop-blur-md">
-        <span className="font-semibold">Bandeja de decisiones</span>
-        <span className="text-neutral-400">ordenada por Juan</span>
+      <div className="pointer-events-auto mb-1.5 flex items-center gap-1 rounded-lg bg-neutral-900/70 px-1.5 py-1 text-[11px] text-neutral-300 ring-1 ring-white/10 backdrop-blur-md">
+        {pestana('bandeja', <>Bandeja{pendientes.length ? <span className="ml-1 text-red-300">{pendientes.length}</span> : null}</>)}
+        {pestana('historial', 'Historial')}
+        <span className="ml-auto pr-1.5 text-[10.5px] text-neutral-500">{vista === 'bandeja' ? 'ordenada por Juan' : 'lo más reciente arriba'}</span>
       </div>
       {/* Radix envuelve el contenido en un div con display: table, que crece con el texto más largo;
           como bloque normal respeta el ancho de la columna y los textos se recortan con "…". */}
       <ScrollArea className="pointer-events-auto min-h-0 flex-1 pr-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
         <div className="flex flex-col gap-2 pb-1">
-          {pendientes.map((d) => (
-            <Tarjeta key={d.id} d={d} abierta={abierta === d.id} alternar={() => setAbierta(abierta === d.id ? null : d.id)} />
-          ))}
-          {!pendientes.length && (
-            <div className="rounded-xl bg-neutral-900/70 p-4 text-center text-[12px] text-neutral-400 ring-1 ring-white/10 backdrop-blur-md">
-              No hay nada pendiente. Juan te avisará cuando llegue algo.
-            </div>
+          {vista === 'bandeja' ? (
+            <>
+              {pendientes.map((d) => (
+                <Tarjeta key={d.id} d={d} abierta={abierta === d.id} alternar={() => setAbierta(abierta === d.id ? null : d.id)} />
+              ))}
+              {!pendientes.length && <Vacio>No hay nada pendiente. Juan te avisará cuando llegue algo.</Vacio>}
+            </>
+          ) : (
+            <>
+              {historial.map((d) => <EntradaHistorial key={d.id} d={d} />)}
+              {!historial.length && <Vacio>Todavía no hay decisiones resueltas, archivadas ni cerradas.</Vacio>}
+            </>
           )}
         </div>
       </ScrollArea>
