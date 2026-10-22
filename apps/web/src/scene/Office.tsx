@@ -13,6 +13,7 @@ import { Furniture } from './Furniture';
 import { Boards } from './Boards';
 import { Character } from './Character';
 import { VidaOficina } from './VidaOficina';
+import { DEMOSTRACION } from '@/net/modo';
 import { MeetingRoom } from './MeetingRoom';
 import { AreaProps } from './AreaProps';
 import { Bandejas } from './Bandejas';
@@ -91,7 +92,8 @@ export function Office() {
         <SombrasFijas />
       </Suspense>
       <Personajes />
-      <VidaOficina />
+      {/* Café y charlas al azar: solo en el guion de la Demostración (sección "Quietud por defecto"). */}
+      {DEMOSTRACION && <VidaOficina />}
     </Canvas>
   );
 }

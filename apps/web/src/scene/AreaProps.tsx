@@ -399,12 +399,16 @@ function LuzEstado() {
 
 export function AreaProps() {
   const props = useMemo(() => decoracionAreas.filter((d) => esPropArea(d.objeto)), []);
-  // Las luces de los racks parpadean suave.
+  // Luces de los racks: fijas en reposo; parpadean solo mientras Desarrollo tiene un paso en curso
+  // (con el servidor, desde la fase 11; en la Demostración, según el guion).
+  const desarrolloTrabaja = useMundo((s) =>
+    s.corridas.some((c) => c.estado === 'en_curso' && pasoDe(c, s.peticiones)?.areaId === 'desarrollo'));
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    ledVerde.emissiveIntensity = 1.2 + Math.sin(t * 3.1) * 0.6;
-    ledAzul.emissiveIntensity = 1.2 + Math.sin(t * 4.3 + 1) * 0.7;
-    ledNaranja.emissiveIntensity = 1.2 + Math.sin(t * 2.2 + 2) * 0.6;
+    const parpadeo = desarrolloTrabaja ? 1 : 0;
+    ledVerde.emissiveIntensity = 1.2 + Math.sin(t * 3.1) * 0.6 * parpadeo;
+    ledAzul.emissiveIntensity = 1.2 + Math.sin(t * 4.3 + 1) * 0.7 * parpadeo;
+    ledNaranja.emissiveIntensity = 1.2 + Math.sin(t * 2.2 + 2) * 0.6 * parpadeo;
   });
   return (
     <group>

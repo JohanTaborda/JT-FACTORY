@@ -1,6 +1,6 @@
-// Vida en la oficina: cada cierto tiempo, un empleado o especialista inactivo va a la cafetería o se
-// acerca a hablar con otro. Es solo visual: no cambia el estado de la fábrica. Quien está libre
-// es porque su área no tiene un paso de corrida para él (los figurantes se animan así).
+// Vida en la oficina, solo en el modo Demostración: cada cierto tiempo, un empleado o especialista
+// inactivo va a la cafetería o se acerca a hablar con otro. Es solo visual. Con el servidor no se
+// monta: nadie camina ni teclea sin un evento real (sección "Quietud por defecto").
 
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
