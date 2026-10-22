@@ -16,9 +16,10 @@ let iniciado = false;
 
 /** Aplica un mensaje como si llegara por WebSocket. */
 export function emitir(m: MensajeMundo) {
-  // El guion de ejemplo no mueve a quien está en una junta (en el servidor lo decide el motor).
+  // Nadie se mueve mientras está en una junta en curso; al terminarla, el servidor los devuelve.
   const mueve = m.tipo === 'personaje.mover' || m.tipo === 'personaje.ahora' || (m.tipo === 'personaje.estado' && m.estado !== 'en_junta');
-  if (mueve && useMundo.getState().personajes[m.id]?.estado === 'en_junta') return;
+  const { personajes, junta } = useMundo.getState();
+  if (mueve && personajes[m.id]?.estado === 'en_junta' && junta?.estado !== 'terminada') return;
   useMundo.getState().aplicar(m);
 }
 
@@ -64,7 +65,11 @@ export async function conectar() {
   // Sin corridas nadie trabaja: cada uno, Johan incluido, está sentado en su puesto y quieto. Solo
   // los mensajes del servidor (personaje.estado, personaje.mover) los ponen a teclear o a caminar.
   const personajes = personajesOficina().map((p) => ({ ...p, estado: 'inactivo' as const }));
-  mundo.cargarFoto({ ...foto, areas: areasOficina, personajes, conversaciones: [], junta: null });
+  mundo.cargarFoto({ ...foto, areas: areasOficina, personajes });
+  // Si hay una junta en curso, sus participantes están en la sala (sin animar el camino).
+  if (foto.junta && foto.junta.estado !== 'terminada') {
+    for (const id of ['johan', ...foto.junta.participantes]) mundo.aplicar({ tipo: 'personaje.estado', id, estado: 'en_junta' });
+  }
   abrirSocket();
 }
 
