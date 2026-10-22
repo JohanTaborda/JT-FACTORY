@@ -1,6 +1,8 @@
 // Consultas: la foto completa de la oficina (GET /api/estado), los contadores (GET /api/metricas)
 // y el historial de decisiones (GET /api/historial).
-import type { Alertas, FotoServidor, Metricas, Niveles } from '@jt/shared';
+import type { Alertas, ConsumoPlan, FotoServidor, Metricas, Niveles } from '@jt/shared';
+import { lunesDe } from '@jt/shared';
+import { calcularConsumo } from '../domain/ia/consumo';
 import { calcularNiveles } from '../domain/office/alerts';
 import { calcularMetricas, FUENTES_PENDIENTES, ritmoEntregas } from '../domain/office/metrics';
 import type { Almacen } from '../ports/almacen';
@@ -10,12 +12,23 @@ const MAX_ACTIVIDAD = 80;
 /** Decisiones del historial que van en la foto y en GET /api/historial. */
 const MAX_HISTORIAL = 200;
 
-/** Métricas y niveles con el estado guardado ahora. */
-export function estadoContadores(almacen: Almacen, ahora: string, alertas: Alertas): { metricas: Metricas; niveles: Niveles } {
+/** Consumo de la fábrica desde el lunes frente al tope semanal (Uso del plan). */
+export const consumoDeLaSemana = (almacen: Almacen, ahora: string, alertas: Alertas): ConsumoPlan =>
+  calcularConsumo(almacen.leerConsumo(lunesDe(ahora)), ahora, { tope: alertas.usoPlanTopeSemanal, pausa: alertas.usoPlanPausa });
+
+/** Métricas, niveles y consumo con el estado guardado ahora. */
+export function estadoContadores(almacen: Almacen, ahora: string, alertas: Alertas): { metricas: Metricas; niveles: Niveles; consumo: ConsumoPlan } {
   const prs = almacen.leerPrs();
   const decisiones = almacen.leerDecisiones();
-  const metricas = calcularMetricas({ prs, decisiones }, ahora);
+  const consumo = consumoDeLaSemana(almacen, ahora, alertas);
+  const metricas = calcularMetricas({ prs, decisiones, usoPlan: consumo.porcentaje }, ahora);
   const niveles = calcularNiveles({ metricas, prs, decisiones, corridas: [] }, ahora, alertas, FUENTES_PENDIENTES);
+  return { metricas, niveles, consumo };
+}
+
+/** Lo que va en metricas.actualizadas (sin el consumo, que tiene su propio mensaje). */
+export function contadores(almacen: Almacen, ahora: string, alertas: Alertas): { metricas: Metricas; niveles: Niveles } {
+  const { metricas, niveles } = estadoContadores(almacen, ahora, alertas);
   return { metricas, niveles };
 }
 
@@ -40,6 +53,8 @@ export function crearConsultas({ almacen, reloj, alertas, costos, servidor }: De
         issues: [],
         decisiones: [...almacen.leerDecisiones().filter((d) => d.estado === 'pendiente'), ...almacen.leerHistorial(MAX_HISTORIAL)],
         actividad: almacen.leerActividad(MAX_ACTIVIDAD),
+        conversaciones: almacen.leerConversacionesAbiertas().map(({ id, coordinadorId, mensajes, resumida }) => ({ id, coordinadorId, mensajes, resumida })),
+        junta: almacen.leerJuntaActiva(),
         corridas: [],
         hallazgos: [],
         peticiones: [],

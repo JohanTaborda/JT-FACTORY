@@ -1,0 +1,288 @@
+// Casos de uso de los personajes con IA (sección "Coordinadores con IA"): chat con streaming,
+// memoria al cerrar, opinión formal y juntas. Cada llamada lleva el prompt de sistema del personaje
+// (prompt base + perfil), el contexto real de la fábrica y el historial corto; su consumo se
+// registra. Si Claude rechaza el token, se marca al momento y llega la alerta.
+import type { AreaId, ConfigModelos, Junta, Memoria, Mensaje, OpinionFormal } from '@jt/shared';
+import { esquemaOpinionFormal, esquemaResumenConversacion } from '@jt/shared';
+import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
+import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
+import { memoriasDeResumen, seleccionarMemorias } from '../../domain/ia/memorias';
+import { armarSistema, caracteresDe } from '../../domain/ia/prompt';
+import { FUENTES_PENDIENTES } from '../../domain/office/metrics';
+import type { ConversacionGuardada } from '../../ports/almacen';
+import { ErrorAccesoIA, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../ports/modelo-ia';
+import { contadores } from '../consultar-metricas';
+import type { DepsOficina } from '../dependencias';
+import { crearRegistrarConsumo } from './consumo';
+import type { MonitorClaude } from './monitor-claude';
+
+/** Un personaje que conversa con IA: Juan, los coordinadores y los especialistas. */
+export interface PersonajeIA {
+  id: string;
+  nombre: string;
+  cargo: string;
+  areaId: AreaId;
+  /** Bloques <trabajo> y <conversacion> (data/prompts/perfiles/<id>.txt). */
+  perfil: string;
+}
+
+export interface DepsAsistente extends DepsOficina {
+  /** null sin CLAUDE_CODE_OAUTH_TOKEN. */
+  ia: PuertoIA | null;
+  modelos: ConfigModelos;
+  /** Prompt base de conversación (data/prompts/base-conversacion.txt). */
+  promptBase: string;
+  personajes: Record<string, PersonajeIA>;
+  monitor: MonitorClaude;
+  /** Cambió lo que se sabe del token (por ejemplo, Claude lo rechazó): revisar las alertas ya. */
+  alCambiarAcceso?: () => void;
+}
+
+/** Un error que se le puede mostrar a Johan, con su código HTTP. */
+export class ErrorAsistente extends Error {
+  constructor(mensaje: string, readonly status: number) {
+    super(mensaje);
+    this.name = 'ErrorAsistente';
+  }
+}
+
+const SISTEMA_RESUMEN = 'Resumes conversaciones de trabajo de JT Factory para la memoria de un personaje. Usa solo lo que está en el texto; no inventes.';
+const JSON_RESUMEN = 'Responde solo con un objeto JSON, sin texto antes ni después: {"resumen": "2 o 3 frases", "hechos": ["hecho clave", "…"], "importancia": 1 a 5}. Los hechos son datos o acuerdos que conviene recordar (máximo 5).';
+const JSON_OPINION = 'Responde solo con un objeto JSON, sin texto antes ni después: {"veredicto": "buena" | "dudosa" | "mala", "razones": ["…"], "riesgos": ["al menos uno"], "recomendacion": "…"}.';
+
+/** El primer objeto JSON de un texto (la respuesta puede venir entre ```json … ```). */
+function extraerJson(texto: string): unknown {
+  const inicio = texto.indexOf('{');
+  const fin = texto.lastIndexOf('}');
+  if (inicio < 0 || fin <= inicio) return null;
+  try { return JSON.parse(texto.slice(inicio, fin + 1)); } catch { return null; }
+}
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const fechaCorta = (f: string) => `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1]}`;
+
+export function crearAsistente(deps: DepsAsistente) {
+  const { almacen, publicador, reloj, alertas, nuevoId, ia, modelos, promptBase, personajes, monitor } = deps;
+  const registrar = crearRegistrarConsumo(deps);
+  const p = modelos.presupuesto;
+
+  const personaje = (id: string) => {
+    const x = personajes[id];
+    if (!x) throw new ErrorAsistente(`${id} no conversa con IA: solo Juan, los coordinadores y los especialistas.`, 404);
+    return x;
+  };
+  const nombreDe = (id?: string) => (id === 'johan' || !id ? 'Johan' : personajes[id]?.nombre ?? id);
+  const sistemaDe = (x: PersonajeIA) => armarSistema(promptBase, x.perfil, x);
+
+  /** Una llamada a Claude: comprueba que la IA esté disponible, registra el consumo y vigila el token. */
+  async function llamar(llamada: LlamadaIA, alFragmento?: (t: string) => void): Promise<RespuestaIA> {
+    const disponible = monitor.disponible();
+    if (!disponible.ok || !ia) throw new ErrorAsistente(disponible.ok ? 'La IA no está conectada.' : disponible.motivo, 503);
+    try {
+      const r = await ia.responder(llamada, alFragmento);
+      registrar(llamada, r.consumo);
+      if (monitor.acceso()?.estado !== 'ok') { monitor.marcarOk(); deps.alCambiarAcceso?.(); }
+      return r;
+    } catch (e) {
+      if (e instanceof ErrorAccesoIA) { monitor.marcarInvalido(e.message); deps.alCambiarAcceso?.(); }
+      throw e;
+    }
+  }
+
+  /** El contexto real para un personaje: métricas, lo de su área, sus memorias y las decisiones recientes. */
+  function contextoDe(x: PersonajeIA) {
+    const ahora = reloj.ahora();
+    const prs = almacen.leerPrs();
+    const decisiones = almacen.leerDecisiones();
+    return armarContexto({
+      ahora,
+      metricas: contadores(almacen, ahora, alertas).metricas,
+      pendientes: FUENTES_PENDIENTES,
+      areaId: x.areaId,
+      lineasArea: lineasDelArea(x.areaId, { prs, decisiones, ahora }),
+      memorias: seleccionarMemorias(almacen.leerMemorias(x.id), x.id, p.maxMemorias),
+      decisiones,
+    }, p);
+  }
+
+  const lineas = (mensajes: Mensaje[]) => mensajes.map((m) => `${nombreDe(m.rol === 'gerente' ? 'johan' : m.autorId)}: ${m.texto}`).join('\n');
+
+  /** Pide a Haiku un JSON que cumpla el esquema; si no cumple, reintenta una vez. */
+  async function pedirJson<T>(llamada: LlamadaIA, validar: (x: unknown) => { success: true; data: T } | { success: false; error: { message: string } }): Promise<T | null> {
+    let mensaje = llamada.mensaje;
+    for (let intento = 0; intento < 2; intento++) {
+      const r = await llamar({ ...llamada, mensaje });
+      const v = validar(extraerJson(r.texto));
+      if (v.success) return v.data;
+      mensaje = `${llamada.mensaje}\n\nTu respuesta anterior no cumplió el formato (${v.error.message.slice(0, 200)}). Responde solo con el JSON pedido.`;
+    }
+    return null;
+  }
+
+  // -------------------------------------------------------------------------------------
+  // Chat
+  // -------------------------------------------------------------------------------------
+
+  async function conversar(personajeId: string, texto: string, alFragmento?: (t: string) => void): Promise<Mensaje> {
+    const x = personaje(personajeId);
+    const disponible = monitor.disponible();
+    if (!disponible.ok) throw new ErrorAsistente(disponible.motivo, 503);
+    const ahora = reloj.ahora();
+    const c: ConversacionGuardada = almacen.leerConversacion(x.id)
+      ?? { id: `c-${nuevoId()}`, coordinadorId: x.id, mensajes: [], resumida: false, estado: 'abierta', resumidoHasta: 0, actualizada: ahora };
+    const pregunta: Mensaje = { rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: ahora };
+    c.mensajes.push(pregunta);
+
+    // Lo que salió del historial corto se resume (junto con el resumen anterior) antes de responder.
+    const { recientes, anteriores } = ventanaHistorial(c.mensajes, p);
+    if (anteriores.length > c.resumidoHasta) {
+      const nuevos = anteriores.slice(c.resumidoHasta);
+      const r = await llamar({
+        uso: 'memoria', personajeId: x.id, modelo: modelos.usos.memoria, sistema: SISTEMA_RESUMEN,
+        mensaje: `${c.resumenAnterior ? `<resumen_anterior>\n${c.resumenAnterior}\n</resumen_anterior>\n` : ''}<mensajes>\n${lineas(nuevos)}\n</mensajes>\n`
+          + `Actualiza el resumen de la conversación entre Johan y ${x.nombre} con estos mensajes, en 2 o 3 frases. Responde solo con el resumen.`,
+      });
+      c.resumenAnterior = r.texto.trim().slice(0, caracteresDe(p.historial) / 2);
+      c.resumidoHasta = anteriores.length;
+    }
+
+    const historial = formatearHistorial(c.resumenAnterior, recientes.slice(0, -1), x.nombre);
+    const mensaje = [contextoDe(x), historial, `Johan: ${pregunta.texto}`].filter(Boolean).join('\n');
+    const r = await llamar({ uso: 'conversacion', personajeId: x.id, modelo: modelos.usos.conversacion, sistema: sistemaDe(x), mensaje }, alFragmento);
+
+    const respuesta: Mensaje = { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() };
+    c.mensajes.push(respuesta);
+    c.actualizada = respuesta.fecha;
+    almacen.guardar({ conversaciones: [c] });
+    return respuesta;
+  }
+
+  /** Cierra la conversación: Haiku la resume y extrae los hechos clave, que quedan como memoria. */
+  async function cerrar(personajeId: string): Promise<{ memorias: number }> {
+    const x = personaje(personajeId);
+    const c = almacen.leerConversacion(x.id);
+    if (!c) return { memorias: 0 };
+    const cerrada: ConversacionGuardada = { ...c, estado: 'cerrada', resumida: true, actualizada: reloj.ahora() };
+    if (!c.mensajes.some((m) => m.rol === 'coordinador')) {
+      almacen.guardar({ conversaciones: [cerrada] });
+      return { memorias: 0 };
+    }
+    const fecha = reloj.ahora();
+    const texto = `${c.resumenAnterior ? `<resumen_anterior>\n${c.resumenAnterior}\n</resumen_anterior>\n` : ''}<mensajes>\n${lineas(c.mensajes.slice(c.resumidoHasta))}\n</mensajes>`;
+    const resumen = await pedirJson({
+      uso: 'memoria', personajeId: x.id, modelo: modelos.usos.memoria, sistema: SISTEMA_RESUMEN,
+      mensaje: `${texto}\nResume la conversación entre Johan y ${x.nombre} para la memoria de ${x.nombre}. ${JSON_RESUMEN}`,
+    }, (v) => esquemaResumenConversacion.safeParse(v));
+
+    // Sin un resumen válido se guarda lo que dijo Johan, tal cual: nada inventado.
+    const memorias: Memoria[] = resumen
+      ? memoriasDeResumen(resumen, x.id, fecha, () => `m-${nuevoId()}`)
+      : [{
+        id: `m-${nuevoId()}`, coordinadorId: x.id, tipo: 'resumen', importancia: 2, fecha,
+        contenido: `Conversación del ${fechaCorta(fecha)}. Johan dijo: ${c.mensajes.filter((m) => m.rol === 'gerente').map((m) => `«${m.texto}»`).join(' ').slice(0, 300)}`,
+      }];
+    almacen.guardar({ conversaciones: [cerrada], memorias });
+    return { memorias: memorias.length };
+  }
+
+  /** Opinión formal: JSON validado con Zod (al menos un riesgo); si no cumple, un reintento. */
+  async function opinion(personajeId: string, idea?: string): Promise<OpinionFormal> {
+    const x = personaje(personajeId);
+    const c = almacen.leerConversacion(x.id);
+    const sobre = idea?.trim() || [...(c?.mensajes ?? [])].reverse().find((m) => m.rol === 'gerente')?.texto;
+    if (!sobre) throw new ErrorAsistente('Escribe primero la idea que quieres que evalúe.', 400);
+    const o = await pedirJson({
+      uso: 'opinion', personajeId: x.id, modelo: modelos.usos.opinion, sistema: sistemaDe(x),
+      mensaje: `${contextoDe(x)}\n<idea>\n${sobre}\n</idea>\nJohan te pide tu opinión formal sobre esta idea, desde tu área. ${JSON_OPINION}`,
+    }, (v) => esquemaOpinionFormal.safeParse(v));
+    if (!o) throw new ErrorAsistente('La opinión no llegó en el formato esperado. Intenta de nuevo.', 502);
+    almacen.guardar({
+      memorias: [{
+        id: `m-${nuevoId()}`, coordinadorId: x.id, tipo: 'opinion', importancia: 3, fecha: reloj.ahora(),
+        contenido: `Opinión formal sobre «${sobre.slice(0, 120)}»: ${o.veredicto}. ${o.recomendacion}`,
+      }],
+    });
+    return o;
+  }
+
+  // -------------------------------------------------------------------------------------
+  // Juntas
+  // -------------------------------------------------------------------------------------
+
+  const publicarJunta = (j: Junta) => publicador.publicar({ tipo: 'junta.actualizada', junta: j });
+
+  function convocar(participantes: string[], tema?: string): Junta {
+    if (almacen.leerJuntaActiva()) throw new ErrorAsistente('Ya hay una junta en curso.', 409);
+    for (const id of participantes) personaje(id);
+    const j: Junta = { id: `j-${nuevoId()}`, participantes, estado: 'convocando', mensajes: [], inicio: reloj.ahora() };
+    if (tema?.trim()) j.tema = tema.trim();
+    almacen.guardar({ juntas: [j] });
+    publicarJunta(j);
+    for (const id of ['johan', ...participantes]) publicador.publicar({ tipo: 'personaje.estado', id, estado: 'en_junta' });
+    return j;
+  }
+
+  const juntaAbierta = (id: string) => {
+    const j = almacen.leerJunta(id);
+    if (!j || j.estado === 'terminada') throw new ErrorAsistente('La junta no existe o ya terminó.', 404);
+    return j;
+  };
+  const encabezadoJunta = (j: Junta) =>
+    `<junta>\nTema: ${j.tema ?? 'sin tema definido'}.\nParticipantes: Johan, ${j.participantes.map(nombreDe).join(', ')}.\n</junta>`;
+
+  /** Johan escribe; cada participante responde en orden, desde su área, con streaming. */
+  async function mensajeJunta(id: string, texto: string, alFragmento?: (autorId: string, t: string) => void): Promise<Junta> {
+    let j = juntaAbierta(id);
+    const disponible = monitor.disponible();
+    if (!disponible.ok) throw new ErrorAsistente(disponible.motivo, 503);
+    j = { ...j, estado: 'en_curso', mensajes: [...j.mensajes, { rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: reloj.ahora() }] };
+    almacen.guardar({ juntas: [j] });
+    publicarJunta(j);
+    for (const pid of j.participantes) {
+      const x = personaje(pid);
+      const recientes = j.mensajes.slice(-p.maxMensajes);
+      const mensaje = `${contextoDe(x)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(recientes)}\n</mensajes>\n`
+        + `Es tu turno en la junta. Responde como ${x.nombre}, desde tu área, en un párrafo corto; no repitas lo que ya dijeron.`;
+      const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x), mensaje }, (t) => alFragmento?.(x.id, t));
+      j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() }] };
+      almacen.guardar({ juntas: [j] });
+      publicarJunta(j);
+    }
+    return j;
+  }
+
+  /**
+   * Termina la junta: todos vuelven a su puesto, Juan resume las conclusiones y el resumen queda
+   * como memoria de cada participante.
+   */
+  async function terminarJunta(id: string): Promise<Junta> {
+    let j: Junta = { ...juntaAbierta(id), estado: 'terminada', fin: reloj.ahora() };
+    almacen.guardar({ juntas: [j] });
+    publicarJunta(j);
+    for (const pid of ['johan', ...j.participantes]) publicador.publicar({ tipo: 'personaje.estado', id: pid, estado: 'inactivo' });
+
+    const juan = personajes.juan;
+    if (!juan || !j.mensajes.some((m) => m.rol === 'coordinador') || !monitor.disponible().ok) return j;
+    const r = await llamar({
+      uso: 'junta', personajeId: juan.id, modelo: modelos.usos.junta, sistema: sistemaDe(juan),
+      mensaje: `${encabezadoJunta(j)}\n<mensajes>\n${lineas(j.mensajes).slice(-caracteresDe(p.historial * 2))}\n</mensajes>\n`
+        + 'La junta terminó. Resume para Johan las conclusiones y las posibles decisiones, en un párrafo.',
+    });
+    const resumen = r.texto.trim();
+    j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: juan.id, texto: resumen, fecha: reloj.ahora() }] };
+    const fecha = reloj.ahora();
+    almacen.guardar({
+      juntas: [j],
+      memorias: j.participantes.map((pid): Memoria => ({
+        id: `m-${nuevoId()}`, coordinadorId: pid, tipo: 'resumen', importancia: 3, fecha,
+        contenido: `Junta del ${fechaCorta(fecha)}${j.tema ? ` sobre «${j.tema}»` : ''}: ${resumen.slice(0, 300)}`,
+      })),
+    });
+    publicarJunta(j);
+    return j;
+  }
+
+  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta };
+}
+
+export type Asistente = ReturnType<typeof crearAsistente>;

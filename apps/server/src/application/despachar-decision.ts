@@ -2,7 +2,8 @@
 // busca el caso de uso de esa acción y lo ejecuta; las acciones de fases posteriores responden
 // con su fase (la misma tabla que usa la interfaz, en @jt/shared). Nunca se resuelve una sola.
 import { accionPendiente, type AccionDecision, type Decision } from '@jt/shared';
-import { estadoContadores } from './consultar-metricas';
+import { memoriaDeDecision } from '../domain/ia/memorias';
+import { contadores } from './consultar-metricas';
 import type { DepsOficina } from './dependencias';
 
 export type ResultadoDecision =
@@ -30,7 +31,8 @@ const CASOS: Partial<Record<AccionDecision, (d: Decision) => Efecto>> = {
   atender: () => ({ estado: 'resuelta', resultado: 'Atendida por Johan.' }),
 };
 
-export function crearDespacharDecision({ almacen, publicador, reloj, alertas }: DepsOficina) {
+export function crearDespacharDecision(deps: DepsOficina) {
+  const { almacen, publicador, reloj, alertas } = deps;
   return (id: string, opcionId: string): ResultadoDecision => {
     const d = almacen.leerDecisiones().find((x) => x.id === id);
     if (!d) return { ok: false, codigo: 'no_existe', mensaje: 'La decisión no existe.' };
@@ -47,12 +49,16 @@ export function crearDespacharDecision({ almacen, publicador, reloj, alertas }: 
 
     const ahora = reloj.ahora();
     const { estado, resultado } = caso(d);
+    const resuelta: Decision = { ...d, estado, eleccion: opcionId, resueltaEn: ahora, resultado };
+    // La decisión queda como memoria del coordinador del área afectada (sección Memoria).
+    const coordinador = deps.coordinadorDe?.(d.areaOrigenId);
     almacen.guardar({
-      decisiones: [{ ...d, estado, eleccion: opcionId, resueltaEn: ahora, resultado }],
+      decisiones: [resuelta],
+      memorias: coordinador ? [memoriaDeDecision(resuelta, coordinador, `m-${deps.nuevoId()}`)] : [],
       eventos: [{ tipo: 'decision.resuelta', payload: { id, opcionId, accion: opcion.accion, estado, resultado }, fecha: ahora }],
     });
     publicador.publicar({ tipo: 'decision.resuelta', id, estado, eleccion: opcionId, accion: opcion.accion, resultado, resueltaEn: ahora });
-    publicador.publicar({ tipo: 'metricas.actualizadas', ...estadoContadores(almacen, ahora, alertas) });
+    publicador.publicar({ tipo: 'metricas.actualizadas', ...contadores(almacen, ahora, alertas) });
     return { ok: true };
   };
 }

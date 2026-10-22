@@ -1,0 +1,109 @@
+// Adaptador de salida: Claude con el Agent SDK y el token del plan (CLAUDE_CODE_OAUTH_TOKEN).
+// Cada llamada es un chat aislado: sin herramientas, un solo turno, el prompt de sistema propio (no
+// el de Claude Code), sin leer configuración del disco (ni el CLAUDE.md ni la configuración
+// personal de Johan) y sin guardar la sesión. El modelo, el esfuerzo y el respaldo vienen de
+// data/modelos.json; de cada llamada se devuelven los tokens que reporta el SDK por modelo.
+import { createHmac } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { query, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { ErrorAccesoIA, type ConsumoModelo, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../../ports/modelo-ia';
+
+/** Errores del SDK que dicen que el token no sirve (no la red ni un límite de uso). */
+const ERRORES_DE_ACCESO = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'billing_error']);
+const PARECE_DE_ACCESO = /authenticat|oauth|invalid (api key|token|x-api-key)|401|unauthorized|token (expired|revoked)/i;
+
+/** Huella del token: identifica si cambió sin guardarlo ni mostrarlo. */
+export const huellaTokenClaude = (token: string, secreto: string) => createHmac('sha256', secreto).update(token).digest('hex').slice(0, 12);
+
+/**
+ * Entorno del proceso de Claude Code: el del servidor sin ninguna credencial ni ajuste de
+ * Anthropic (ANTHROPIC_API_KEY tendría prioridad sobre el token), con el token del plan y una
+ * carpeta de configuración propia, para no leer la de Johan.
+ */
+export function entornoAislado(base: NodeJS.ProcessEnv, token: string, carpetaConfig: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (v === undefined || k.startsWith('ANTHROPIC_') || k.startsWith('CLAUDE_')) continue;
+    env[k] = v;
+  }
+  env.CLAUDE_CODE_OAUTH_TOKEN = token;
+  env.CLAUDE_CONFIG_DIR = carpetaConfig;
+  return env;
+}
+
+/** Opciones del SDK para una llamada: el chat aislado que pide la fase 9. */
+export function opcionesDe(llamada: LlamadaIA, { env, cwd, streaming }: { env: Record<string, string>; cwd: string; streaming: boolean }): Options {
+  const { modelo, esfuerzo, respaldo } = llamada.modelo;
+  const opciones: Options = {
+    systemPrompt: llamada.sistema,
+    model: modelo,
+    effort: esfuerzo,
+    tools: [],
+    maxTurns: 1,
+    settingSources: [],
+    persistSession: false,
+    includePartialMessages: streaming,
+    cwd,
+    env,
+  };
+  const siguiente = respaldo?.find((m) => m !== modelo);
+  if (siguiente) opciones.fallbackModel = siguiente;
+  return opciones;
+}
+
+/** Tokens por modelo a partir de modelUsage del resultado. */
+export function consumoDe(modelUsage: Record<string, { inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number }>): ConsumoModelo[] {
+  return Object.entries(modelUsage).map(([modelo, u]) => ({
+    modelo, entrada: u.inputTokens, salida: u.outputTokens, cacheEscritura: u.cacheCreationInputTokens, cacheLectura: u.cacheReadInputTokens,
+  }));
+}
+
+/** Texto nuevo de un evento de streaming, si lo trae. */
+export function fragmentoDe(m: SDKMessage): string | null {
+  if (m.type !== 'stream_event' || m.parent_tool_use_id) return null;
+  const e = m.event;
+  return e.type === 'content_block_delta' && e.delta.type === 'text_delta' ? e.delta.text : null;
+}
+
+export function crearIaClaude({ token, secreto, carpeta }: { token: string; secreto: string; carpeta: string }): PuertoIA {
+  // Una carpeta vacía de trabajo y otra de configuración, solo para la fábrica.
+  const cwd = join(carpeta, 'trabajo');
+  const config = join(carpeta, 'config');
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(config, { recursive: true });
+  const env = entornoAislado(process.env, token, config);
+  const huella = huellaTokenClaude(token, secreto);
+
+  return {
+    huella: () => huella,
+
+    async responder(llamada, alFragmento): Promise<RespuestaIA> {
+      let texto = '';
+      let resultado: RespuestaIA | null = null;
+      try {
+        for await (const m of query({ prompt: llamada.mensaje, options: opcionesDe(llamada, { env, cwd, streaming: !!alFragmento }) })) {
+          const fragmento = fragmentoDe(m);
+          if (fragmento) { texto += fragmento; alFragmento?.(fragmento); }
+          if (m.type === 'assistant' && m.error && ERRORES_DE_ACCESO.has(m.error)) {
+            throw new ErrorAccesoIA(`Claude rechaza el token del plan (${m.error}).`);
+          }
+          if (m.type !== 'result') continue;
+          if (m.subtype !== 'success' || m.is_error) {
+            const detalle = m.subtype === 'success' ? m.result : m.errors.join(' · ');
+            if (PARECE_DE_ACCESO.test(detalle)) throw new ErrorAccesoIA(`Claude rechaza el token del plan: ${detalle}`);
+            throw new Error(`Claude no respondió: ${detalle || m.subtype}`);
+          }
+          resultado = { texto: m.result || texto, consumo: consumoDe(m.modelUsage) };
+        }
+      } catch (e) {
+        if (e instanceof ErrorAccesoIA) throw e;
+        const mensaje = e instanceof Error ? e.message : String(e);
+        if (PARECE_DE_ACCESO.test(mensaje)) throw new ErrorAccesoIA(`Claude rechaza el token del plan: ${mensaje}`);
+        throw e;
+      }
+      if (!resultado) throw new Error('Claude no devolvió un resultado.');
+      return resultado;
+    },
+  };
+}

@@ -3,9 +3,10 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { asc, desc, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import type { RegistroConsumo } from '../../../domain/ia/consumo';
 import type { Almacen, CambiosAlmacen } from '../../../ports/almacen';
 import * as t from './esquema';
 
@@ -23,6 +24,21 @@ export function crearAlmacenSqlite(ruta: string): Almacen & { cerrar(): void } {
     leerActividad: (limite) => db.select({ datos: t.actividad.datos }).from(t.actividad).orderBy(desc(t.actividad.orden)).limit(limite).all().map((r) => r.datos),
     leerHistorial: (limite) => db.select({ datos: t.decisiones.datos }).from(t.decisiones).where(ne(t.decisiones.estado, 'pendiente'))
       .orderBy(desc(t.decisiones.resueltaEn)).limit(limite).all().map((r) => r.datos),
+    leerConversacion: (personajeId) => db.select({ datos: t.conversaciones.datos }).from(t.conversaciones)
+      .where(and(eq(t.conversaciones.personajeId, personajeId), eq(t.conversaciones.estado, 'abierta')))
+      .orderBy(desc(t.conversaciones.actualizada)).limit(1).all()[0]?.datos ?? null,
+    leerConversacionesAbiertas: () => db.select({ datos: t.conversaciones.datos }).from(t.conversaciones)
+      .where(eq(t.conversaciones.estado, 'abierta')).all().map((r) => r.datos),
+    leerMemorias: (personajeId) => db.select({ datos: t.memorias.datos }).from(t.memorias)
+      .where(eq(t.memorias.personajeId, personajeId)).orderBy(desc(t.memorias.importancia), desc(t.memorias.fecha)).all().map((r) => r.datos),
+    leerJunta: (id) => db.select({ datos: t.juntas.datos }).from(t.juntas).where(eq(t.juntas.id, id)).all()[0]?.datos ?? null,
+    leerJuntaActiva: () => db.select({ datos: t.juntas.datos }).from(t.juntas)
+      .where(ne(t.juntas.estado, 'terminada')).orderBy(desc(t.juntas.inicio)).limit(1).all()[0]?.datos ?? null,
+    leerConsumo: (desde) => db.select().from(t.consumo).where(gte(t.consumo.fecha, desde)).orderBy(asc(t.consumo.id)).all()
+      .map(({ fecha, uso, personajeId, modelo, entrada, salida, cacheEscritura, cacheLectura }): RegistroConsumo => ({
+        fecha, uso: uso as RegistroConsumo['uso'], ...(personajeId ? { personajeId } : {}), modelo, entrada, salida, cacheEscritura, cacheLectura,
+      })),
+    leerAjuste: <T>(clave: string) => (db.select({ valor: t.ajustes.valor }).from(t.ajustes).where(eq(t.ajustes.clave, clave)).all()[0]?.valor as T | undefined) ?? null,
 
     guardar: (c: CambiosAlmacen) => {
       db.transaction((tx) => {
@@ -37,6 +53,22 @@ export function crearAlmacenSqlite(ruta: string): Almacen & { cerrar(): void } {
         }
         for (const a of c.actividad ?? []) tx.insert(t.actividad).values({ id: a.id, fecha: a.fecha, datos: a }).run();
         for (const e of c.eventos ?? []) tx.insert(t.eventos).values({ tipo: e.tipo, fecha: e.fecha, payload: e.payload }).run();
+        for (const x of c.conversaciones ?? []) {
+          const fila = { personajeId: x.coordinadorId, estado: x.estado, actualizada: x.actualizada, datos: x };
+          tx.insert(t.conversaciones).values({ id: x.id, ...fila }).onConflictDoUpdate({ target: t.conversaciones.id, set: fila }).run();
+        }
+        for (const m of c.memorias ?? []) {
+          const fila = { personajeId: m.coordinadorId, importancia: m.importancia, fecha: m.fecha, datos: m };
+          tx.insert(t.memorias).values({ id: m.id, ...fila }).onConflictDoUpdate({ target: t.memorias.id, set: fila }).run();
+        }
+        for (const j of c.juntas ?? []) {
+          const fila = { estado: j.estado, inicio: j.inicio, datos: j };
+          tx.insert(t.juntas).values({ id: j.id, ...fila }).onConflictDoUpdate({ target: t.juntas.id, set: fila }).run();
+        }
+        for (const r of c.consumo ?? []) tx.insert(t.consumo).values({ ...r, personajeId: r.personajeId ?? null }).run();
+        for (const [clave, valor] of Object.entries(c.ajustes ?? {})) {
+          tx.insert(t.ajustes).values({ clave, valor }).onConflictDoUpdate({ target: t.ajustes.clave, set: { valor } }).run();
+        }
       });
     },
 

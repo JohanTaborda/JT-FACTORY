@@ -1,6 +1,7 @@
 // Puerto de almacenamiento: guardar y leer el estado de la fábrica. Es síncrono, como SQLite:
 // cada evento se procesa entero (leer, decidir y guardar) sin mezclarse con otro.
-import type { Decision, LineaActividad, PullRequest } from '@jt/shared';
+import type { Conversacion, Decision, Junta, LineaActividad, Memoria, PullRequest } from '@jt/shared';
+import type { RegistroConsumo } from '../domain/ia/consumo';
 
 export interface EventoGuardado {
   tipo: string;                 // ej. 'github.pr', 'decision.resuelta'
@@ -8,11 +9,27 @@ export interface EventoGuardado {
   fecha: string;
 }
 
+/** Una conversación como se guarda: abierta mientras Johan habla; al cerrarla queda como memoria. */
+export interface ConversacionGuardada extends Conversacion {
+  estado: 'abierta' | 'cerrada';
+  /** Resumen de los mensajes que ya no viajan en el historial corto. */
+  resumenAnterior?: string;
+  /** Cuántos de los primeros mensajes cubre ese resumen. */
+  resumidoHasta: number;
+  actualizada: string;
+}
+
 export interface CambiosAlmacen {
   prs?: PullRequest[];
   decisiones?: Decision[];
   actividad?: LineaActividad[];
   eventos?: EventoGuardado[];
+  conversaciones?: ConversacionGuardada[];
+  memorias?: Memoria[];
+  juntas?: Junta[];
+  consumo?: RegistroConsumo[];
+  /** Ajustes del servidor por clave (por ejemplo, la última verificación de Claude). */
+  ajustes?: Record<string, unknown>;
 }
 
 export interface Almacen {
@@ -22,6 +39,16 @@ export interface Almacen {
   leerActividad(limite: number): LineaActividad[];
   /** Decisiones que salieron de la bandeja (resueltas, archivadas y cerradas), la más reciente primero. */
   leerHistorial(limite: number): Decision[];
+  /** La conversación abierta con un personaje, si hay. */
+  leerConversacion(personajeId: string): ConversacionGuardada | null;
+  leerConversacionesAbiertas(): ConversacionGuardada[];
+  leerMemorias(personajeId: string): Memoria[];
+  leerJunta(id: string): Junta | null;
+  /** La junta que no ha terminado, si hay (solo hay una a la vez). */
+  leerJuntaActiva(): Junta | null;
+  /** Las llamadas a Claude desde una fecha (Bogotá). */
+  leerConsumo(desde: string): RegistroConsumo[];
+  leerAjuste<T>(clave: string): T | null;
   /** Guarda todo en una sola transacción: o entra completo o no entra. */
   guardar(cambios: CambiosAlmacen): void;
 }

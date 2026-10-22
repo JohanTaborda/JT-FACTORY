@@ -1,5 +1,5 @@
-// Adaptador de entrada HTTP: Fastify con el inicio de sesión, la API, el WebSocket y el webhook
-// de GitHub. Todas las rutas exigen la sesión, salvo el login y el webhook (que exige su firma).
+// Adaptador de entrada HTTP: Fastify con el inicio de sesión, la API (incluido el chat con IA), el
+// WebSocket y el webhook de GitHub. Todas las rutas exigen la sesión, salvo el login y el webhook (que exige su firma).
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyRequest } from 'fastify';
@@ -9,6 +9,7 @@ import type { ResultadoSesion } from '../../../application/iniciar-sesion';
 import type { ResultadoDecision } from '../../../application/despachar-decision';
 import type { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { registrarWebhookGithub } from '../webhooks/github';
+import { registrarRutasIA, type RutasIA } from './ia';
 
 export const COOKIE = 'jt_sesion';
 const DURACION_MS = 7 * 24 * 3_600_000;
@@ -26,6 +27,8 @@ export interface DepsServidor {
   /** En producción la cookie solo viaja por HTTPS. */
   produccion: boolean;
   tiempoReal: TiempoRealWs;
+  /** Chat, opinión y juntas con IA (fase 9). */
+  ia?: RutasIA;
   ahoraMs?: () => number;
   log?: boolean;
 }
@@ -89,6 +92,8 @@ export function crearServidor(deps: DepsServidor) {
       if (r.ok) return r;
       return reply.code(r.codigo === 'no_existe' ? 404 : r.codigo === 'opcion_invalida' ? 400 : 409).send(r);
     });
+
+    if (deps.ia) registrarRutasIA(api, deps.ia, (m) => app.log.warn(m));
 
     api.get('/api/ws', { websocket: true }, (socket) => deps.tiempoReal.conectar(socket));
   });
