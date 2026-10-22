@@ -10,6 +10,7 @@ import { Terrace } from './Terrace';
 import { Area, Cafeteria } from './Area';
 import { CafeteriaSign } from './AreaSign';
 import { Furniture } from './Furniture';
+import { Pantallas } from './Pantallas';
 import { Boards } from './Boards';
 import { Character } from './Character';
 import { VidaOficina } from './VidaOficina';
@@ -86,6 +87,7 @@ export function Office() {
       <MeetingRoom />
       <Suspense fallback={null}>
         <Furniture />
+        <Pantallas />
         <Boards />
         <AreaProps />
         <Bandejas />
