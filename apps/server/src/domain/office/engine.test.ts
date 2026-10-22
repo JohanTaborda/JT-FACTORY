@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALERTAS, AHORA, decision, ids, prGuardado, prRemoto } from '../../../test/datos';
+import type { Decision } from '@jt/shared';
 import { procesarEventoGithub, revisarAlertas, type EstadoOficina } from './engine';
 
 const vacio = (): EstadoOficina => ({ prs: [], decisiones: [] });
@@ -56,19 +57,23 @@ describe('motor: PR abierto', () => {
 describe('motor: PR fusionado o cerrado', () => {
   const estado = () => ({ prs: [prGuardado()], decisiones: [decision()] });
 
-  it('fusionado: cierra la tarjeta sola y anota el hito', () => {
+  it('fusionado: la tarjeta queda cerrada (no la resolvió Johan en la bandeja), con el motivo, y anota el hito', () => {
     const c = procesarEventoGithub(estado(), { tipo: 'pr', pr: prRemoto({ estado: 'fusionado', fusionado: AHORA }) }, ctx());
     expect(c.prs[0]).toMatchObject({ estado: 'fusionado', fusionado: AHORA });
-    expect(c.decisiones[0]).toMatchObject({ id: 'd-1', estado: 'resuelta', eleccion: 'fusionado_en_github', resueltaEn: AHORA });
-    expect(c.mensajes).toContainEqual({ tipo: 'decision.resuelta', id: 'd-1', eleccion: 'fusionado_en_github', accion: 'aprobar_paso' });
+    expect(c.decisiones[0]).toMatchObject({ id: 'd-1', estado: 'cerrada', eleccion: 'fusionado_en_github', resueltaEn: AHORA, resultado: 'Fusionado en GitHub.' });
+    expect(c.mensajes).toContainEqual({
+      tipo: 'decision.resuelta', id: 'd-1', estado: 'cerrada', eleccion: 'fusionado_en_github', resultado: 'Fusionado en GitHub.', resueltaEn: AHORA,
+    });
     expect(c.actividad.map((a) => a.texto)).toEqual(['PR #7 fusionado en johan/prueba: «Agregar botón de exportar».']);
   });
 
-  it('cerrado sin fusionar: archiva la tarjeta, sin hito en Actividad', () => {
+  it('cerrado sin fusionar: la tarjeta queda cerrada con su motivo, sin hito en Actividad', () => {
     const c = procesarEventoGithub(estado(), { tipo: 'pr', pr: prRemoto({ estado: 'cerrado', cerrado: AHORA }) }, ctx());
     expect(c.prs[0]).toMatchObject({ estado: 'cerrado', cerrado: AHORA });
-    expect(c.decisiones[0]).toMatchObject({ estado: 'archivada', eleccion: 'cerrado_en_github' });
-    expect(c.mensajes).toContainEqual({ tipo: 'decision.resuelta', id: 'd-1', eleccion: 'cerrado_en_github', accion: 'archivar' });
+    expect(c.decisiones[0]).toMatchObject({ estado: 'cerrada', eleccion: 'cerrado_en_github', resultado: 'Cerrado en GitHub sin fusionar.' });
+    expect(c.mensajes).toContainEqual({
+      tipo: 'decision.resuelta', id: 'd-1', estado: 'cerrada', eleccion: 'cerrado_en_github', resultado: 'Cerrado en GitHub sin fusionar.', resueltaEn: AHORA,
+    });
     expect(c.actividad).toEqual([]);
   });
 
@@ -133,7 +138,122 @@ describe('motor: alertas periódicas', () => {
       prs: [prGuardado({ abierto: '2026-10-15T09:00' })],
       decisiones: [decision({ id: 'd-2', estado: 'archivada' }), decision({ id: 'd-3', prioridad: 'urgente' })],
     };
-    expect(revisarAlertas(estado, ctx()).decisiones).toEqual([]);
+    expect(revisarAlertas(estado, ctx()).decisiones.filter((d) => d.tipo === 'revisar_pr')).toEqual([]);
     expect(revisarAlertas({ prs: [prGuardado()], decisiones: [decision()] }, ctx()).decisiones).toEqual([]);
+  });
+});
+
+describe('motor: CI en rojo', () => {
+  it('un PR abierto cuyo CI pasa a rojo deja un hito IMPORTANTE en Actividad y un aviso', () => {
+    const estado = { prs: [prGuardado({ ci: 'pendiente' })], decisiones: [decision()] };
+    const c = procesarEventoGithub(estado, { tipo: 'ci', repo: 'johan/prueba', sha: 'aaa111', ci: 'rojo' }, ctx());
+    expect(c.actividad).toEqual([{ fecha: AHORA, areaId: 'devsecops', etiqueta: 'IMPORTANTE', texto: 'CI en rojo en el PR #7 de johan/prueba: «Agregar botón de exportar».' }]);
+    expect(c.mensajes).toContainEqual({ tipo: 'notificacion', areaId: 'devsecops', etiqueta: 'IMPORTANTE', texto: 'CI en rojo en el PR #7 de johan/prueba: «Agregar botón de exportar».' });
+  });
+
+  it('también cuando la consulta periódica trae el PR con el CI en rojo', () => {
+    const estado = { prs: [prGuardado({ ci: 'verde' })], decisiones: [decision()] };
+    const c = procesarEventoGithub(estado, { tipo: 'pr', pr: prRemoto({ ci: 'rojo', sha: 'bbb222' }) }, ctx());
+    expect(c.actividad.map((a) => a.texto)).toContain('CI en rojo en el PR #7 de johan/prueba: «Agregar botón de exportar».');
+  });
+
+  it('no repite el hito si sigue en rojo, ni lo anota en la primera sincronización ni para PRs cerrados', () => {
+    const rojo = { prs: [prGuardado({ ci: 'rojo' })], decisiones: [decision()] };
+    expect(procesarEventoGithub(rojo, { tipo: 'pr', pr: prRemoto({ ci: 'rojo', titulo: 'Otro' }) }, ctx()).actividad).toEqual([]);
+    expect(procesarEventoGithub({ prs: [], decisiones: [] }, { tipo: 'pr', pr: prRemoto({ ci: 'rojo' }) }, ctx(true)).actividad).toEqual([]);
+    const cerrado = procesarEventoGithub({ prs: [], decisiones: [] }, { tipo: 'pr', pr: prRemoto({ ci: 'rojo', estado: 'cerrado', cerrado: AHORA }) }, ctx());
+    expect(cerrado.actividad).toEqual([]);
+  });
+});
+
+describe('motor: alerta de PRs estancados', () => {
+  const viejo = (numero: number, abierto = '2026-10-15T10:00') =>
+    prGuardado({ numero, abierto, url: `https://github.com/johan/prueba/pull/${numero}`, titulo: `PR ${numero}` });
+  const alertas = (ds: Decision[]) => ds.filter((d) => d.tipo === 'alerta');
+
+  it('llega UNA alerta con los PRs que pasan el umbral, con su hito de decisión nueva', () => {
+    const c = revisarAlertas({ prs: [viejo(1), viejo(2), viejo(3, '2026-10-20T09:00')], decisiones: [] }, ctx());
+    expect(alertas(c.decisiones)).toHaveLength(1);
+    const d = alertas(c.decisiones)[0];
+    expect(d).toMatchObject({
+      tipo: 'alerta', estado: 'pendiente', prioridad: 'alta', creada: AHORA, titulo: '2 PRs llevan más de 2 días esperando',
+      alerta: { clave: 'prs_estancados', condicion: 'https://github.com/johan/prueba/pull/1\nhttps://github.com/johan/prueba/pull/2' },
+    });
+    expect(d.enlaces!.map((e) => e.url)).toEqual(['https://github.com/johan/prueba/pull/1', 'https://github.com/johan/prueba/pull/2']);
+    expect(d.opciones.map((o) => o.accion)).toEqual(['atender', 'archivar']);
+    expect(c.mensajes).toContainEqual({ tipo: 'decision.nueva', decision: d });
+    expect(c.actividad).toContainEqual({ fecha: AHORA, areaId: 'devsecops', etiqueta: 'DECISIÓN', texto: 'Llegó a la bandeja: 2 PRs llevan más de 2 días esperando' });
+  });
+
+  it('no la repite mientras está pendiente; si cambia la lista, actualiza la misma tarjeta', () => {
+    const primera = alertas(revisarAlertas({ prs: [viejo(1)], decisiones: [] }, ctx()).decisiones)[0];
+    expect(revisarAlertas({ prs: [viejo(1)], decisiones: [primera] }, ctx()).decisiones).toEqual([]);
+    const c = revisarAlertas({ prs: [viejo(1), viejo(2)], decisiones: [primera] }, ctx());
+    expect(c.decisiones).toHaveLength(1);
+    expect(c.decisiones[0]).toMatchObject({ id: primera.id, estado: 'pendiente', titulo: '2 PRs llevan más de 2 días esperando' });
+    expect(c.mensajes).toEqual([{ tipo: 'decision.actualizada', decision: c.decisiones[0] }]);
+  });
+
+  it('archivada o atendida no vuelve con los mismos PRs (ni con menos); vuelve si un PR nuevo pasa el umbral', () => {
+    const d = alertas(revisarAlertas({ prs: [viejo(1), viejo(2)], decisiones: [] }, ctx()).decisiones)[0];
+    for (const estado of ['archivada', 'resuelta'] as const) {
+      const cerrada = { ...d, estado, resueltaEn: AHORA };
+      expect(revisarAlertas({ prs: [viejo(1), viejo(2)], decisiones: [cerrada] }, ctx()).decisiones).toEqual([]);
+      expect(revisarAlertas({ prs: [viejo(1)], decisiones: [cerrada] }, ctx()).decisiones).toEqual([]);
+      const vuelve = alertas(revisarAlertas({ prs: [viejo(1), viejo(2), viejo(3)], decisiones: [cerrada] }, ctx()).decisiones);
+      expect(vuelve).toHaveLength(1);
+      expect(vuelve[0].id).not.toBe(d.id);
+      expect(vuelve[0].estado).toBe('pendiente');
+    }
+  });
+
+  it('si los PRs se fusionan o cierran en GitHub, la alerta pendiente queda cerrada con su motivo', () => {
+    const d = alertas(revisarAlertas({ prs: [viejo(1)], decisiones: [] }, ctx()).decisiones)[0];
+    const c = revisarAlertas({ prs: [{ ...viejo(1), estado: 'fusionado', fusionado: AHORA }], decisiones: [d] }, ctx());
+    const motivo = 'Ya no hay PRs estancados: se fusionaron, se cerraron o pasaron a borrador en GitHub.';
+    expect(c.decisiones).toEqual([{ ...d, estado: 'cerrada', resueltaEn: AHORA, resultado: motivo }]);
+    expect(c.mensajes).toEqual([{ tipo: 'decision.resuelta', id: d.id, estado: 'cerrada', resultado: motivo, resueltaEn: AHORA }]);
+  });
+
+  it('después de cerrada, si otro PR pasa el umbral llega una alerta nueva', () => {
+    const d = { ...alertas(revisarAlertas({ prs: [viejo(1)], decisiones: [] }, ctx()).decisiones)[0], estado: 'cerrada' as const };
+    expect(alertas(revisarAlertas({ prs: [viejo(2)], decisiones: [d] }, ctx()).decisiones)).toHaveLength(1);
+  });
+});
+
+describe('motor: alertas del token de GitHub', () => {
+  const acceso = (estado: 'ok' | 'invalido' | 'sin_acceso', cambios = {}) => ({ estado, huella: 'h1', ...cambios });
+  const revisar = (decisiones: Decision[], github: Parameters<typeof revisarAlertas>[2]) => revisarAlertas({ prs: [], decisiones }, ctx(), github);
+
+  it('token inválido: alerta urgente inmediata; no vuelve si se archiva y el token sigue igual; vuelve con otro token', () => {
+    const c = revisar([], acceso('invalido'));
+    expect(c.decisiones).toHaveLength(1);
+    const d = c.decisiones[0];
+    expect(d).toMatchObject({ tipo: 'alerta', prioridad: 'urgente', alerta: { clave: 'token_github_acceso', condicion: 'invalido:h1' } });
+    const archivada = { ...d, estado: 'archivada' as const };
+    expect(revisar([archivada], acceso('invalido')).decisiones).toEqual([]);
+    expect(revisar([archivada], acceso('invalido', { huella: 'h2' })).decisiones).toHaveLength(1);
+  });
+
+  it('cuando el token vuelve a funcionar, la alerta pendiente queda cerrada', () => {
+    const d = revisar([], acceso('invalido')).decisiones[0];
+    const c = revisar([d], acceso('ok'));
+    expect(c.decisiones[0]).toMatchObject({ id: d.id, estado: 'cerrada', resultado: 'El token de GitHub volvió a funcionar.' });
+  });
+
+  it('sin dato del token (sin GITHUB_TOKEN o antes de la primera consulta) no crea ni cierra alertas de token', () => {
+    const d = revisar([], acceso('invalido')).decisiones[0];
+    expect(revisar([d], null).decisiones).toEqual([]);
+    expect(revisar([], undefined).decisiones).toEqual([]);
+  });
+
+  it('por vencer: aviso con menos de 30 días; se cierra si el token se renueva', () => {
+    const c = revisar([], acceso('ok', { vence: '2026-11-05T10:00' }));
+    expect(c.decisiones).toHaveLength(1);
+    const d = c.decisiones[0];
+    expect(d).toMatchObject({ titulo: 'El token de GitHub vence en 16 días', alerta: { clave: 'token_github_vence' } });
+    expect(revisar([d], acceso('ok', { vence: '2026-11-05T10:00' })).decisiones).toEqual([]);
+    const renovado = revisar([d], acceso('ok', { huella: 'h2', vence: '2027-10-20T10:00' }));
+    expect(renovado.decisiones[0]).toMatchObject({ id: d.id, estado: 'cerrada', resultado: 'El token de GitHub se renovó: ya no vence pronto.' });
   });
 });
