@@ -10,6 +10,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "db:generar": "drizzle-kit generate",
+    "db:studio": "drizzle-kit studio",
     "crear-hash": "tsx scripts/crear-hash.ts"
   },
   "dependencies": {
