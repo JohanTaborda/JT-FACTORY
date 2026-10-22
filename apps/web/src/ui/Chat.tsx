@@ -1,5 +1,6 @@
-// Chat con un coordinador dentro del panel del personaje seleccionado.
-// En la Etapa A las respuestas son de ejemplo y llegan por partes, como con streaming.
+// Chat con un personaje dentro del panel del personaje seleccionado. Con el servidor responde
+// Claude por partes (streaming), con su perfil, su memoria y el estado real de la fábrica; en la
+// Demostración las respuestas son de ejemplo. Al salir del chat, la conversación queda como memoria.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Send, Sparkles } from 'lucide-react';
 import type { OpinionFormal } from '@jt/shared';
@@ -39,6 +40,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
   const conversacion = useMundo((s) => s.conversaciones[coordinadorId]);
   const opiniones = useMundo((s) => s.opiniones[coordinadorId]);
   const escribiendo = useUi((s) => !!s.escribiendo[coordinadorId]);
+  const aviso = useUi((s) => s.avisoChat[coordinadorId]);
   const [texto, setTexto] = useState('');
   const fin = useRef<HTMLDivElement>(null);
 
@@ -65,7 +67,8 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
         </Button>
         <span className="text-[11.5px] font-semibold text-neutral-200">Chat con {c?.nombre}</span>
         <Button size="xs" variant="ghost" className="ml-auto text-[10.5px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white"
-          disabled={escribiendo || !!faseDe('opinion')} onClick={() => void pedirOpinion(coordinadorId)}>
+          disabled={escribiendo || !!faseDe('opinion')} title="Evalúa lo que escribiste en el campo o, si está vacío, tu último mensaje"
+          onClick={() => { void pedirOpinion(coordinadorId, texto); setTexto(''); }}>
           <Sparkles /> Opinión formal
         </Button>
       </div>
@@ -82,6 +85,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
           </div>
         ))}
         {escribiendo && <div className="text-[11px] text-neutral-400 italic">{c?.nombre} está escribiendo…</div>}
+        {aviso && !escribiendo && <p className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] leading-snug text-amber-200 ring-1 ring-amber-400/30">{aviso}</p>}
         {!items.length && !escribiendo && <p className="py-4 text-center text-[11.5px] text-neutral-500">Escríbele a {c?.nombre}. Recordará la conversación.</p>}
         <div ref={fin} />
       </div>

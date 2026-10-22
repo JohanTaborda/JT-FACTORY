@@ -1,13 +1,14 @@
 // Barra superior: marca y estado del servidor (o la insignia Demostración), los 8 contadores y
 // los botones de cámara. Un clic en un contador abre su detalle. Un contador cuya fuente todavía
 // no está conectada muestra "—" y, al pasar el mouse, la fase en que se conecta.
-import type { ReactNode } from 'react';
-import { Clapperboard, Eye, LogOut, Scan, X } from 'lucide-react';
-import { hora } from '@jt/shared';
+import { useState, type ReactNode } from 'react';
+import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X } from 'lucide-react';
+import type { EstadoServidor } from '@jt/shared';
+import { haceCuanto, hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
-import { cerrarSesion } from '@/net/api';
+import { cerrarSesion, verificarClaude } from '@/net/api';
 import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useUi, type Contador as IdContador } from '@/store/ui';
 import { Panel } from './Panel';
@@ -63,25 +64,83 @@ const INSIGNIA = {
   mal: ['bg-red-500/15 text-red-300 ring-red-400/40', 'bg-red-400'],
 } as const;
 
+const vence = (f?: string) => (f ? `vence el ${fechaCorta(f)}` : undefined);
+const GITHUB: Record<EstadoServidor['github'], string> = {
+  revisando: 'Revisando…', ok: 'Funciona', sin_token: 'Sin token', invalido: 'Rechaza el token', sin_acceso: 'Sin acceso',
+};
+const CLAUDE: Record<NonNullable<EstadoServidor['claude']>, string> = {
+  revisando: 'Sin verificar', ok: 'Funciona', sin_token: 'Sin token', invalido: 'Rechaza el token', api_key: 'Desactivado (ANTHROPIC_API_KEY)',
+};
+
+/** El estado de una conexión dentro del detalle de la insignia. */
+function Conexion({ nombre, estado, mal, motivo, extra }: { nombre: string; estado: string; mal: boolean; motivo?: string; extra?: string }) {
+  return (
+    <div className="rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/8">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold">{nombre}</span>
+        <span className={cn('text-[11px] font-semibold', mal ? 'text-red-300' : 'text-neutral-300')}>{estado}</span>
+      </div>
+      {motivo && <p className="mt-0.5 text-[11px] leading-snug text-neutral-400">{motivo}</p>}
+      {extra && <p className="mt-0.5 text-[10.5px] text-neutral-500">{extra}</p>}
+    </div>
+  );
+}
+
 /**
- * Insignia con el estado del servidor: En línea, Sin conexión o GitHub sin acceso (el token no
- * sirve o le falta acceso), con el motivo al pasar el mouse, en lugar de fallar en silencio.
+ * Insignia con el estado del servidor: En línea, Sin conexión, GitHub sin acceso o Claude sin
+ * acceso (un token que no sirve), en lugar de fallar en silencio. Un clic abre el detalle de cada
+ * conexión y el botón "Verificar conexión" con Claude.
  */
-function EstadoServidor() {
+function EstadoServidorInsignia() {
   const conexion = useMundo((s) => s.conexion);
   const servidor = useMundo((s) => s.servidor);
-  const [tono, texto, titulo] =
-    conexion !== 'en_linea' ? ['mal', 'Sin conexión', 'El navegador no llega al servidor; reintenta cada pocos segundos.'] as const
-      : servidor.github === 'invalido' || servidor.github === 'sin_acceso' ? ['mal', 'GitHub sin acceso', servidor.motivo] as const
-      : servidor.github === 'sin_token' ? ['aviso', 'Sin GitHub', servidor.motivo] as const
-      : ['bien', 'En línea', servidor.tokenGithubVence
-        ? `El token de GitHub vence el ${fechaCorta(servidor.tokenGithubVence)} a las ${hora(servidor.tokenGithubVence)}.` : undefined] as const;
+  const [abierto, setAbierto] = useState(false);
+  const [verificando, setVerificando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const githubMal = servidor.github === 'invalido' || servidor.github === 'sin_acceso';
+  const claudeMal = servidor.claude === 'invalido' || servidor.claude === 'api_key';
+  const [tono, texto] =
+    conexion !== 'en_linea' ? ['mal', 'Sin conexión'] as const
+      : githubMal && claudeMal ? ['mal', 'GitHub y Claude sin acceso'] as const
+      : githubMal ? ['mal', 'GitHub sin acceso'] as const
+      : claudeMal ? ['mal', 'Claude sin acceso'] as const
+      : servidor.github === 'sin_token' || servidor.claude === 'sin_token' ? ['aviso', 'En línea · falta un token'] as const
+      : ['bien', 'En línea'] as const;
   const [clase, punto] = INSIGNIA[tono];
+  const verificar = async () => {
+    setVerificando(true);
+    setError(await verificarClaude());
+    setVerificando(false);
+  };
   return (
-    <span title={titulo} data-servidor={servidor.github} className={cn('ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ring-1', clase)}>
-      <span className={cn('size-1.5 rounded-full', punto, tono === 'bien' && 'animate-pulse')} />
-      {texto}
-    </span>
+    <div className="relative ml-auto">
+      <button onClick={() => setAbierto(!abierto)} data-servidor={servidor.github} data-claude={servidor.claude ?? ''} title="Ver el estado de las conexiones"
+        className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ring-1', clase)}>
+        <span className={cn('size-1.5 rounded-full', punto, tono === 'bien' && 'animate-pulse')} />
+        {texto}
+      </button>
+      {abierto && (
+        <div className="absolute top-7 left-0 z-50 w-[300px] space-y-1.5 rounded-xl bg-neutral-900/95 p-2.5 text-[12px] text-neutral-100 shadow-xl ring-1 ring-white/10 backdrop-blur-md">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Conexiones del servidor</span>
+            <button className="text-neutral-400 hover:text-white" onClick={() => setAbierto(false)} aria-label="Cerrar"><X className="size-3.5" /></button>
+          </div>
+          <Conexion nombre="Servidor" estado={conexion === 'en_linea' ? 'En línea' : 'Sin conexión'} mal={conexion !== 'en_linea'}
+            motivo={conexion === 'en_linea' ? undefined : 'El navegador no llega al servidor; reintenta cada pocos segundos.'} />
+          <Conexion nombre="GitHub" estado={GITHUB[servidor.github]} mal={githubMal} motivo={servidor.motivo}
+            extra={servidor.tokenGithubVence ? `El token ${vence(servidor.tokenGithubVence)}.` : undefined} />
+          <Conexion nombre="Claude (tu plan)" estado={servidor.claude ? CLAUDE[servidor.claude] : 'Sin dato'} mal={claudeMal} motivo={servidor.motivoClaude}
+            extra={[servidor.tokenClaudeVence && `El token ${vence(servidor.tokenClaudeVence)}`, servidor.claudeVerificado && `verificado ${haceCuanto(servidor.claudeVerificado)}`]
+              .filter(Boolean).join(' · ') || undefined} />
+          <Button size="sm" className="h-7 w-full bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90"
+            disabled={verificando || conexion !== 'en_linea' || servidor.claude === 'api_key' || servidor.claude === 'sin_token'} onClick={() => void verificar()}>
+            <RefreshCw className={cn(verificando && 'animate-spin')} /> {verificando ? 'Verificando…' : 'Verificar conexión con Claude'}
+          </Button>
+          <p className="text-[10.5px] leading-snug text-neutral-500">Hace una llamada mínima con Haiku; cuenta en el uso del plan.</p>
+          {error && <p className="text-[11px] text-amber-300">{error}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -105,7 +164,7 @@ export function Hud() {
             </>
           ) : (
             <>
-              <EstadoServidor />
+              <EstadoServidorInsignia />
               <button className={BOTON_MARCA} title="Ver la demostración (guion de la Etapa A)" onClick={() => cambiarDemostracion(true)}><Clapperboard className="size-3.5" /></button>
               <button className={BOTON_MARCA} title="Cerrar sesión" onClick={() => void cerrarSesion()}><LogOut className="size-3.5" /></button>
             </>
@@ -127,7 +186,7 @@ export function Hud() {
           titulo="Issues de Sentry abiertos sobre el umbral y usuarios afectados en 24 horas" />
         <Contador id="hallazgos" niveles={niveles} valor={m.hallazgosAbiertos} extra={m.hallazgosCriticos ? `· ${m.hallazgosCriticos} crít.` : undefined} etiqueta="Hallazgos abiertos"
           titulo="Hallazgos de Auditoría sin resolver (críticos destacados)" />
-        <Contador id="uso" niveles={niveles} valor={`${m.usoPlanSemana}%`} etiqueta="Uso del plan" titulo="Consumo de la semana frente al tope del plan" />
+        <Contador id="uso" niveles={niveles} valor={`${m.usoPlanSemana}%`} etiqueta="Uso del plan" titulo="Consumo propio de la fábrica en la semana frente a su tope (no lo que queda del plan)" />
         <Contador id="esperan" niveles={niveles} valor={m.esperanAJohan} etiqueta="Esperan a Johan" className="min-w-[84px] 2xl:min-w-[96px]"
           titulo="Decisiones pendientes: ámbar si hay alguna; rojo si alguna es urgente o lleva más de 24 h" />
       </Panel>

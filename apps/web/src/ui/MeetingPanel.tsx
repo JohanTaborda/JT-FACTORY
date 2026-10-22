@@ -1,5 +1,6 @@
-// "Junta en curso": participantes, tema y chat grupal. En la Etapa A cada coordinador
-// responde con un mensaje de ejemplo, en su turno.
+// "Junta en curso": participantes, tema y chat grupal. Con el servidor cada participante responde
+// en su turno, desde su área y por partes; al terminar, Juan resume las conclusiones. En la
+// Demostración las respuestas son de ejemplo.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { DoorOpen, Send } from 'lucide-react';
 import { hora } from '@jt/shared';
@@ -20,6 +21,7 @@ export function MeetingPanel() {
   const areas = useMundo((s) => s.areas);
   const enSala = useVisual((s) => s.enSala);
   const respondiendo = useUi((s) => !!s.escribiendo.junta);
+  const aviso = useUi((s) => s.avisoChat.junta);
   const [texto, setTexto] = useState('');
   const fin = useRef<HTMLDivElement>(null);
 
@@ -75,6 +77,7 @@ export function MeetingPanel() {
             {junta.estado === 'convocando' ? 'Esperando a que todos lleguen a la sala…' : 'Plantea el tema y cada coordinador responderá en su turno.'}
           </p>
         )}
+        {aviso && !respondiendo && <p className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] leading-snug text-amber-200 ring-1 ring-amber-400/30">{aviso}</p>}
         <div ref={fin} />
       </div>
       <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>

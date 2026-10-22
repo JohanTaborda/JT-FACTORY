@@ -3,6 +3,7 @@
 // hallazgos, uso del plan por carril o las decisiones que esperan a Johan.
 import type { ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
+import type { ConsumoPlan, UsoIA } from '@jt/shared';
 import { haceCuanto, hora, horasDesde, lunesDe, ahora } from '@jt/shared';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
@@ -21,7 +22,7 @@ const TITULO: Record<Contador, { titulo: string; descripcion: string }> = {
   entregado: { titulo: 'Entregado (semana)', descripcion: 'PRs fusionados desde el lunes. Nunca se pone en rojo: es tu ritmo.' },
   errores: { titulo: 'Errores en producción', descripcion: 'Issues de Sentry abiertos y usuarios afectados en las últimas 24 horas. Se pone en rojo si alguno supera el umbral.' },
   hallazgos: { titulo: 'Hallazgos abiertos', descripcion: 'Hallazgos de Auditoría y de Sentry sin resolver. Se pone en rojo si hay alguno crítico.' },
-  uso: { titulo: 'Uso del plan', descripcion: 'Consumo de la semana frente al tope del plan. Aviso al pasar del 80 %; al 100 % se pausan los carriles y el chat sigue funcionando.' },
+  uso: { titulo: 'Uso del plan', descripcion: 'Consumo propio de la fábrica en la semana frente a su tope. Aviso al pasar del 80 %; al 100 % se pausan los carriles y el chat sigue funcionando.' },
   esperan: { titulo: 'Esperan a Johan', descripcion: 'Decisiones pendientes en tu bandeja, en el orden de Juan. Ninguna se resuelve sola. Ámbar si hay alguna; rojo si alguna es urgente o lleva más de 24 horas.' },
 };
 
@@ -163,7 +164,79 @@ function Hallazgos() {
   );
 }
 
+const USOS: Record<UsoIA, string> = {
+  conversacion: 'Chat', junta: 'Juntas', opinion: 'Opinión formal', memoria: 'Memoria y resúmenes', bandeja: 'Textos de la bandeja', verificacion: 'Verificación de la conexión',
+};
+const miles = (n: number) => (n >= 10_000 ? `${(n / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil` : n.toLocaleString('es-CO'));
+
+/** Una fila con su barra proporcional al mayor de la lista. */
+function FilaConsumo({ nombre, tokens, maximo }: { nombre: string; tokens: number; maximo: number }) {
+  return (
+    <div className="rounded-lg bg-white/5 px-2.5 py-1.5 text-[12px] ring-1 ring-white/8">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold">{nombre}</span>
+        <span className="text-neutral-400 tabular-nums">{miles(tokens)} tokens</span>
+      </div>
+      <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
+        <div className="h-full rounded-full bg-sky-400" style={{ width: `${maximo ? (tokens / maximo) * 100 : 0}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Uso del plan con el servidor: el consumo de la fábrica por uso y por personaje. */
+function UsoReal({ consumo }: { consumo: ConsumoPlan }) {
+  const aviso = useMundo((s) => s.alertas.usoPlanAviso);
+  const personajes = useMundo((s) => s.personajes);
+  const porUso = (Object.entries(consumo.porUso) as [UsoIA, number][]).sort((a, b) => b[1] - a[1]);
+  const porPersonaje = Object.entries(consumo.porPersonaje).sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="flex items-baseline justify-between">
+          <span className="text-[28px] font-bold tabular-nums">{consumo.porcentaje.toLocaleString('es-CO')}%</span>
+          <span className="text-[11px] text-neutral-400 tabular-nums">{miles(consumo.usados)} de {miles(consumo.tope)} tokens esta semana</span>
+        </div>
+        <div className="relative mt-1 h-2.5 overflow-hidden rounded-full bg-white/10">
+          <div className={cn('h-full rounded-full', consumo.porcentaje > aviso ? 'bg-red-400' : 'bg-emerald-400')} style={{ width: `${Math.min(100, consumo.porcentaje)}%` }} />
+          <div className="absolute inset-y-0 w-0.5 bg-amber-300" style={{ left: `${aviso}%` }} title={`Aviso al ${aviso} %`} />
+        </div>
+        <p className="mt-1.5 text-[11px] leading-snug text-neutral-400">
+          Es el consumo propio de la fábrica: los tokens que reporta cada llamada (entrada, salida y escritura de caché) desde el lunes,
+          frente al tope de data/alertas.json. No es lo que te queda del plan: Claude no lo informa.
+        </p>
+        {consumo.carrilesEnPausa && (
+          <p className="mt-1.5 rounded-md bg-red-500/15 px-2 py-1 text-[11.5px] font-semibold text-red-200 ring-1 ring-red-400/30">
+            Llegó al tope: los carriles quedan en pausa (llegan en la fase 11). El chat sigue funcionando.
+          </p>
+        )}
+      </div>
+      <div className="space-y-1">
+        <h4 className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Por uso</h4>
+        {porUso.map(([u, n]) => <FilaConsumo key={u} nombre={USOS[u]} tokens={n} maximo={porUso[0][1]} />)}
+        {!porUso.length && <p className="text-[12px] text-neutral-500">Todavía no hay llamadas esta semana.</p>}
+      </div>
+      {porPersonaje.length > 0 && (
+        <div className="space-y-1">
+          <h4 className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Por personaje</h4>
+          {porPersonaje.map(([id, n]) => <FilaConsumo key={id} nombre={id === 'fabrica' ? 'La fábrica (sin personaje)' : personajes[id]?.nombre ?? id} tokens={n} maximo={porPersonaje[0][1]} />)}
+        </div>
+      )}
+      <p className="text-[11px] text-neutral-500 tabular-nums">
+        Lecturas de caché: {miles(consumo.cacheLectura)} tokens (no cuentan para el tope).
+      </p>
+    </div>
+  );
+}
+
 function Uso() {
+  const consumo = useMundo((s) => s.consumo);
+  if (consumo) return <UsoReal consumo={consumo} />;
+  return <UsoEjemplo />;
+}
+
+/** En la Demostración: el consumo de ejemplo de las corridas, por carril. */
+function UsoEjemplo() {
   const uso = useMundo((s) => s.metricas.usoPlanSemana);
   const aviso = useMundo((s) => s.alertas.usoPlanAviso);
   const corridas = useMundo((s) => s.corridas);
