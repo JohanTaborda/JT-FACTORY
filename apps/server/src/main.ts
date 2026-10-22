@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { crearConsultas } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearProcesarEventoPr } from './application/procesar-evento-pr';
-import { crearResolverDecision } from './application/resolver-decision';
+import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRevisarAlertas } from './application/revisar-alertas';
 import { crearSincronizarGithub } from './application/sincronizar-github';
 import { verificarHash } from './adapters/in/http/contrasena';
@@ -36,7 +36,7 @@ const adminHash = config.ADMIN_PASSWORD_HASH;
 
 const { app } = crearServidor({
   consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos }),
-  resolverDecision: crearResolverDecision(deps),
+  despacharDecision: crearDespacharDecision(deps),
   iniciarSesion: crearIniciarSesion({ reloj: relojReal, verificar: (c) => verificarHash(c, adminHash) }),
   procesarEventoGithub: (e) => { procesar(e); },
   secretoSesion: config.SESSION_SECRET,

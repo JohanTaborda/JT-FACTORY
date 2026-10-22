@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FotoServidor, MensajeMundo } from '@jt/shared';
-import type { ResultadoDecision } from '../../../application/resolver-decision';
+import type { ResultadoDecision } from '../../../application/despachar-decision';
 import { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
@@ -11,7 +11,7 @@ function montar(opciones: { ahoraMs?: () => number } = {}) {
   const tiempoReal = new TiempoRealWs();
   const servidor = crearServidor({
     consultas: { foto: () => FOTO, metricas: () => FOTO.metricas },
-    resolverDecision: (id, opcionId): ResultadoDecision => {
+    despacharDecision: (id, opcionId): ResultadoDecision => {
       resueltas.push([id, opcionId]);
       return opcionId === 'fusionar' ? { ok: false, codigo: 'no_disponible', fase: 11, mensaje: 'Fusiónalo en GitHub.' } : { ok: true };
     },
