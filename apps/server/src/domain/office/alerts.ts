@@ -1,7 +1,8 @@
 // Reglas de alerta sobre datos reales (sección "Reglas de alerta"): sin azar ni eventos
 // inventados. Los umbrales vienen de data/alertas.json.
-import type { Alertas, AreaId, Corrida, Decision, FuentesPendientes, Metricas, Nivel, Niveles, PullRequest } from '@jt/shared';
+import type { Alertas, Corrida, Decision, FuentesPendientes, Metricas, Nivel, Niveles, PullRequest } from '@jt/shared';
 import { horasEntre } from '@jt/shared';
+import type { DatosAlerta } from '../decisions';
 import { porRevisar } from './metrics';
 
 /** Un PR que lleva más de `prMaxDias` esperando: Juan lo sube en la bandeja. */
@@ -45,15 +46,7 @@ export function calcularNiveles({ metricas: m, prs, decisiones, corridas }: Dato
 // solo si aparece una línea que no tenía.
 // ---------------------------------------------------------------------------------------
 
-export interface AlertaCalculada {
-  clave: string;
-  condicion: string;
-  titulo: string;
-  contexto: string;
-  prioridad: Decision['prioridad'];
-  areaOrigenId: AreaId;
-  enlaces?: { texto: string; url: string }[];
-}
+export type AlertaCalculada = DatosAlerta;
 
 export const CLAVES_ALERTA = {
   prsEstancados: 'prs_estancados',

@@ -43,3 +43,43 @@ export function decisionRevisarPr(pr: PullRequest, id: string, creada: string, p
 /** La decisión "Revisar PR" más reciente de un PR, si hay. */
 export const decisionDelPr = (decisiones: Decision[], pr: Pick<PullRequest, 'url'>) =>
   decisiones.filter((d) => d.tipo === 'revisar_pr' && d.prUrl === pr.url).sort((a, b) => b.creada.localeCompare(a.creada))[0];
+
+/** Opciones de una alerta: "Ya la atendí" (resuelta) o Archivar. Ninguna vuelve sin un cambio real. */
+export const OPCIONES_ALERTA: Decision['opciones'] = [
+  { id: 'atender', texto: 'Ya la atendí', accion: 'atender' },
+  { id: 'archivar', texto: 'Archivar', accion: 'archivar' },
+];
+
+/** Datos de una alerta calculada por las reglas (domain/office/alerts.ts). */
+export interface DatosAlerta {
+  clave: string;
+  condicion: string;
+  titulo: string;
+  contexto: string;
+  prioridad: Decision['prioridad'];
+  areaOrigenId: Decision['areaOrigenId'];
+  enlaces?: Decision['enlaces'];
+}
+
+export function decisionAlerta(a: DatosAlerta, id: string, creada: string): Decision {
+  const d: Decision = {
+    id,
+    tipo: 'alerta',
+    titulo: a.titulo,
+    contexto: a.contexto,
+    areaOrigenId: a.areaOrigenId,
+    opciones: OPCIONES_ALERTA.map((o) => ({ ...o })),
+    prioridad: a.prioridad,
+    estado: 'pendiente',
+    creada,
+    alerta: { clave: a.clave, condicion: a.condicion },
+  };
+  if (a.enlaces) d.enlaces = a.enlaces.map((e) => ({ ...e }));
+  return d;
+}
+
+/** La alerta más reciente con esa clave, si hay (a la misma hora, la pendiente). */
+export const ultimaAlerta = (decisiones: Decision[], clave: string) =>
+  decisiones
+    .filter((d) => d.alerta?.clave === clave)
+    .sort((a, b) => b.creada.localeCompare(a.creada) || Number(b.estado === 'pendiente') - Number(a.estado === 'pendiente'))[0];

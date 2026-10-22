@@ -119,7 +119,7 @@ describe('motor: CI', () => {
     const estado = { prs: [prGuardado({ ci: 'pendiente' })], decisiones: [decision()] };
     const c = procesarEventoGithub(estado, { tipo: 'ci', repo: 'johan/prueba', sha: 'aaa111', ci: 'rojo' }, ctx());
     expect(c.prs).toEqual([prGuardado({ ci: 'rojo' })]);
-    expect(c.mensajes).toEqual([{ tipo: 'pr.actualizado', pr: prGuardado({ ci: 'rojo' }) }]);
+    expect(c.mensajes[0]).toEqual({ tipo: 'pr.actualizado', pr: prGuardado({ ci: 'rojo' }) });
     const otro = procesarEventoGithub(estado, { tipo: 'ci', repo: 'johan/prueba', sha: 'zzz', ci: 'rojo' }, ctx());
     expect(otro.prs).toEqual([]);
   });
@@ -129,8 +129,8 @@ describe('motor: alertas periódicas', () => {
   it('sube a prioridad alta la tarjeta de un PR que pasó los 2 días', () => {
     const estado = { prs: [prGuardado({ abierto: '2026-10-18T09:59' })], decisiones: [decision()] };
     const c = revisarAlertas(estado, ctx());
-    expect(c.decisiones).toEqual([decision({ prioridad: 'alta' })]);
-    expect(c.mensajes).toEqual([{ tipo: 'decision.actualizada', decision: decision({ prioridad: 'alta' }) }]);
+    expect(c.decisiones.filter((d) => d.tipo === 'revisar_pr')).toEqual([decision({ prioridad: 'alta' })]);
+    expect(c.mensajes).toContainEqual({ tipo: 'decision.actualizada', decision: decision({ prioridad: 'alta' }) });
   });
 
   it('no toca tarjetas a tiempo, resueltas ni de prioridad mayor', () => {
@@ -200,7 +200,7 @@ describe('motor: alerta de PRs estancados', () => {
       const cerrada = { ...d, estado, resueltaEn: AHORA };
       expect(revisarAlertas({ prs: [viejo(1), viejo(2)], decisiones: [cerrada] }, ctx()).decisiones).toEqual([]);
       expect(revisarAlertas({ prs: [viejo(1)], decisiones: [cerrada] }, ctx()).decisiones).toEqual([]);
-      const vuelve = alertas(revisarAlertas({ prs: [viejo(1), viejo(2), viejo(3)], decisiones: [cerrada] }, ctx()).decisiones);
+      const vuelve = alertas(revisarAlertas({ prs: [viejo(1), viejo(2), viejo(3)], decisiones: [cerrada] }, { ...ctx(), nuevoId: ids('n') }).decisiones);
       expect(vuelve).toHaveLength(1);
       expect(vuelve[0].id).not.toBe(d.id);
       expect(vuelve[0].estado).toBe('pendiente');
