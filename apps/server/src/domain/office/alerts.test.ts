@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Metricas } from '@jt/shared';
 import { ALERTAS, AHORA, decision, prGuardado } from '../../../test/datos';
-import { calcularNiveles, prioridadRevisarPr } from './alerts';
+import {
+  alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, alertaUsoPlan, calcularNiveles, prioridadRevisarPr, prsEstancados, vuelveAlerta,
+} from './alerts';
 import { calcularMetricas, FUENTES_PENDIENTES } from './metrics';
 
 const base = (cambios: Partial<Metricas> = {}) => ({ ...calcularMetricas({ prs: [], decisiones: [] }, AHORA), ...cambios });
@@ -47,5 +49,99 @@ describe('reglas de color de los contadores', () => {
     const conectadas = calcularNiveles(
       { metricas: base({ erroresProduccion: 3, hallazgosCriticos: 1, usoPlanSemana: 95 }), prs: [], decisiones: [], corridas: [] }, AHORA, ALERTAS, {});
     expect([conectadas.errores, conectadas.hallazgos, conectadas.uso]).toEqual(['rojo', 'rojo', 'rojo']);
+  });
+});
+
+describe('alerta de PRs estancados', () => {
+  const viejo = (numero: number, abierto: string, cambios = {}) =>
+    prGuardado({ numero, abierto, url: `https://github.com/johan/prueba/pull/${numero}`, titulo: `PR ${numero}`, ...cambios });
+
+  it('solo cuentan los PRs abiertos, sin borrador, que pasan el umbral de días; del más viejo al más nuevo', () => {
+    const prs = [
+      viejo(1, '2026-10-17T10:00'),
+      viejo(2, '2026-10-18T10:00'),                         // justo 2 días: todavía no
+      viejo(3, '2026-10-15T10:00'),
+      viejo(4, '2026-10-10T10:00', { borrador: true }),
+      viejo(5, '2026-10-10T10:00', { estado: 'fusionado' }),
+    ];
+    expect(prsEstancados(prs, AHORA, ALERTAS).map((p) => p.numero)).toEqual([3, 1]);
+  });
+
+  it('es UNA alerta que agrupa los PRs, con su enlace a GitHub cada uno', () => {
+    const a = alertaPrsEstancados([viejo(1, '2026-10-17T10:00'), viejo(3, '2026-10-15T10:00')], AHORA, ALERTAS)!;
+    expect(a).toMatchObject({ clave: 'prs_estancados', titulo: '2 PRs llevan más de 2 días esperando', prioridad: 'alta', areaOrigenId: 'devsecops' });
+    expect(a.enlaces).toEqual([
+      { texto: 'johan/prueba#3 · PR 3 · 5 días', url: 'https://github.com/johan/prueba/pull/3' },
+      { texto: 'johan/prueba#1 · PR 1 · 3 días', url: 'https://github.com/johan/prueba/pull/1' },
+    ]);
+    expect(a.condicion.split('\n').sort()).toEqual(['https://github.com/johan/prueba/pull/1', 'https://github.com/johan/prueba/pull/3']);
+  });
+
+  it('en singular con un solo PR, y sin alerta si no hay ninguno', () => {
+    expect(alertaPrsEstancados([viejo(1, '2026-10-17T10:00')], AHORA, ALERTAS)!.titulo).toBe('1 PR lleva más de 2 días esperando');
+    expect(alertaPrsEstancados([viejo(2, '2026-10-19T10:00')], AHORA, ALERTAS)).toBeNull();
+  });
+});
+
+describe('alertas del token de GitHub', () => {
+  it('token inválido (401): alerta urgente inmediata', () => {
+    const a = alertaAccesoGithub({ estado: 'invalido', huella: 'h1' })!;
+    expect(a).toMatchObject({ clave: 'token_github_acceso', prioridad: 'urgente', condicion: 'invalido:h1' });
+    expect(a.titulo).toContain('rechaza el token');
+  });
+
+  it('sin acceso (403): alerta urgente con los repositorios que no puede leer', () => {
+    const a = alertaAccesoGithub({ estado: 'sin_acceso', huella: 'h1', sinAcceso: ['johan/b', 'johan/a'] })!;
+    expect(a).toMatchObject({ clave: 'token_github_acceso', prioridad: 'urgente' });
+    expect(a.contexto).toContain('johan/a, johan/b');
+    expect(a.condicion.split('\n')).toEqual(['sin_acceso:h1:johan/a', 'sin_acceso:h1:johan/b']);
+  });
+
+  it('con el token funcionando no hay alerta de acceso', () => {
+    expect(alertaAccesoGithub({ estado: 'ok', huella: 'h1' })).toBeNull();
+  });
+
+  it('por vencer: aviso con menos de 30 días; alta con 7 días o menos', () => {
+    expect(alertaTokenPorVencer('github', { huella: 'h1', vence: '2026-11-19T10:00' }, AHORA, ALERTAS)).toBeNull();   // 30 días justos
+    const a = alertaTokenPorVencer('github', { huella: 'h1', vence: '2026-11-19T09:59' }, AHORA, ALERTAS)!;
+    expect(a).toMatchObject({ clave: 'token_github_vence', prioridad: 'media', titulo: 'El token de GitHub vence en 29 días', condicion: 'h1:2026-11-19T09:59' });
+    expect(alertaTokenPorVencer('github', { huella: 'h1', vence: '2026-10-27T10:00' }, AHORA, ALERTAS)!.prioridad).toBe('alta');
+    expect(alertaTokenPorVencer('github', { huella: 'h1', vence: '2026-10-20T20:00' }, AHORA, ALERTAS)!.titulo).toBe('El token de GitHub vence en menos de un día');
+  });
+
+  it('sin fecha de vencimiento o ya vencido no avisa (vencido, GitHub lo rechaza y salta la alerta de acceso)', () => {
+    expect(alertaTokenPorVencer('github', { huella: 'h1' }, AHORA, ALERTAS)).toBeNull();
+    expect(alertaTokenPorVencer('github', { huella: 'h1', vence: '2026-10-19T10:00' }, AHORA, ALERTAS)).toBeNull();
+  });
+});
+
+describe('reglas que reciben datos en la fase 9', () => {
+  it('token de Claude por vencer: la misma regla, con su propia clave', () => {
+    const a = alertaTokenPorVencer('claude', { huella: 'c1', vence: '2026-11-01T10:00' }, AHORA, ALERTAS)!;
+    expect(a).toMatchObject({ clave: 'token_claude_vence', titulo: 'El token del plan de Claude vence en 12 días' });
+    expect(a.contexto).toContain('claude setup-token');
+  });
+
+  it('uso del plan: nada hasta el 80 %; aviso al pasar del 80 %; pausa de los carriles al 100 %', () => {
+    const semana = '2026-10-19T00:00';
+    expect(alertaUsoPlan(80, semana, ALERTAS)).toBeNull();
+    expect(alertaUsoPlan(81, semana, ALERTAS)).toMatchObject({ clave: 'uso_plan', prioridad: 'alta', pausar: false, condicion: `${semana}:aviso` });
+    expect(alertaUsoPlan(100, semana, ALERTAS)).toMatchObject({ clave: 'uso_plan', prioridad: 'urgente', pausar: true, condicion: `${semana}:pausa` });
+    expect(alertaUsoPlan(120, semana, ALERTAS)!.titulo).toContain('carriles en pausa');
+  });
+});
+
+describe('una alerta archivada o atendida no vuelve mientras su condición no cambie', () => {
+  const nueva = (condicion: string) => ({ clave: 'x', condicion, titulo: '', contexto: '', prioridad: 'alta' as const, areaOrigenId: 'devsecops' as const });
+
+  it('misma condición o una parte de ella (un PR se fusionó): no vuelve', () => {
+    expect(vuelveAlerta({ clave: 'x', condicion: 'a\nb' }, nueva('a\nb'))).toBe(false);
+    expect(vuelveAlerta({ clave: 'x', condicion: 'a\nb' }, nueva('a'))).toBe(false);
+  });
+
+  it('algo nuevo en la condición (otro PR pasa el umbral, otro token): vuelve', () => {
+    expect(vuelveAlerta({ clave: 'x', condicion: 'a\nb' }, nueva('a\nc'))).toBe(true);
+    expect(vuelveAlerta({ clave: 'x', condicion: 'invalido:h1' }, nueva('invalido:h2'))).toBe(true);
+    expect(vuelveAlerta(undefined, nueva('a'))).toBe(true);
   });
 });

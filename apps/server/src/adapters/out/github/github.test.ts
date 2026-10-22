@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { aPrRemoto, ciDeEjecuciones } from './github';
+import { ErrorAccesoGit } from '../../../ports/git';
+import { aPrRemoto, ciDeEjecuciones, errorDeAcceso, huellaToken, venceDeEncabezado } from './github';
 
 const run = (workflow_id: number, run_number: number, status: string, conclusion: string | null) => ({ workflow_id, run_number, status, conclusion });
 
@@ -44,5 +45,35 @@ describe('PR de la API de GitHub al del motor', () => {
 
   it('un borrador se marca como tal', () => {
     expect(aPrRemoto('johan/prueba', { ...api, draft: true }).borrador).toBe(true);
+  });
+});
+
+describe('el token: vencimiento, huella y errores de acceso', () => {
+  it('lee el vencimiento del encabezado github-authentication-token-expiration, en hora de Bogotá', () => {
+    expect(venceDeEncabezado('2026-11-21 10:03:24 -0500')).toBe('2026-11-21T10:03');
+    expect(venceDeEncabezado('2026-11-21 15:03:24 UTC')).toBe('2026-11-21T10:03');
+    expect(venceDeEncabezado('2026-11-21 17:03:24 +0200')).toBe('2026-11-21T10:03');
+    expect(venceDeEncabezado(undefined)).toBeUndefined();
+    expect(venceDeEncabezado('no es una fecha')).toBeUndefined();
+  });
+
+  it('la huella identifica el token sin mostrarlo: estable, distinta por token y por secreto', () => {
+    const h = huellaToken('github_pat_123', 'secreto');
+    expect(h).toMatch(/^[0-9a-f]{12}$/);
+    expect(huellaToken('github_pat_123', 'secreto')).toBe(h);
+    expect(huellaToken('github_pat_456', 'secreto')).not.toBe(h);
+    expect(huellaToken('github_pat_123', 'otro')).not.toBe(h);
+    expect(h).not.toContain('123');
+  });
+
+  it('401 es token inválido; 403 es sin acceso, salvo el límite de consultas; lo demás no es del token', () => {
+    const error = (status: number, headers: Record<string, string> = {}, message = 'x') => Object.assign(new Error(message), { status, response: { headers } });
+    expect(errorDeAcceso(error(401))).toMatchObject({ motivo: 'invalido', status: 401 });
+    expect(errorDeAcceso(error(403))).toMatchObject({ motivo: 'sin_acceso', status: 403 });
+    expect(errorDeAcceso(error(403, { 'x-ratelimit-remaining': '0' }))).toBeNull();
+    expect(errorDeAcceso(error(403, {}, 'API rate limit exceeded'))).toBeNull();
+    expect(errorDeAcceso(error(500))).toBeNull();
+    expect(errorDeAcceso(new Error('sin red'))).toBeNull();
+    expect(errorDeAcceso(error(401))).toBeInstanceOf(ErrorAccesoGit);
   });
 });

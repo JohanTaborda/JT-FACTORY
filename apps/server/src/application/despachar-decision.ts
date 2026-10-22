@@ -1,0 +1,58 @@
+// Caso de uso: Johan elige una opción de una tarjeta (POST /api/decisiones/:id). El despachador
+// busca el caso de uso de esa acción y lo ejecuta; las acciones de fases posteriores responden
+// con su fase (la misma tabla que usa la interfaz, en @jt/shared). Nunca se resuelve una sola.
+import { accionPendiente, type AccionDecision, type Decision } from '@jt/shared';
+import { estadoContadores } from './consultar-metricas';
+import type { DepsOficina } from './dependencias';
+
+export type ResultadoDecision =
+  | { ok: true }
+  | { ok: false; codigo: 'no_existe' | 'ya_resuelta' | 'opcion_invalida'; mensaje: string }
+  | { ok: false; codigo: 'no_disponible'; mensaje: string; fase: number };
+
+/** Lo que deja un caso de uso: cómo queda la decisión y qué pasó, para el historial. */
+interface Efecto {
+  estado: 'resuelta' | 'archivada';
+  resultado: string;
+}
+
+/** Casos de uso de las acciones conectadas en esta fase. */
+const CASOS: Partial<Record<AccionDecision, (d: Decision) => Efecto>> = {
+  // Archivar quita la tarjeta y deja de contar en Esperan a Johan. Un PR vuelve con commits
+  // nuevos; una alerta, solo si cambia su condición.
+  archivar: (d) => ({
+    estado: 'archivada',
+    resultado: d.tipo === 'revisar_pr' ? 'Archivada por Johan: vuelve si el PR recibe commits nuevos.'
+      : d.tipo === 'alerta' ? 'Archivada por Johan: vuelve solo si cambia su condición.'
+      : 'Archivada por Johan.',
+  }),
+  // "Ya la atendí": Johan la resolvió por fuera (por ejemplo, revisó los PRs en GitHub).
+  atender: () => ({ estado: 'resuelta', resultado: 'Atendida por Johan.' }),
+};
+
+export function crearDespacharDecision({ almacen, publicador, reloj, alertas }: DepsOficina) {
+  return (id: string, opcionId: string): ResultadoDecision => {
+    const d = almacen.leerDecisiones().find((x) => x.id === id);
+    if (!d) return { ok: false, codigo: 'no_existe', mensaje: 'La decisión no existe.' };
+    if (d.estado !== 'pendiente') return { ok: false, codigo: 'ya_resuelta', mensaje: 'La decisión ya salió de la bandeja.' };
+    const opcion = d.opciones.find((o) => o.id === opcionId);
+    if (!opcion) return { ok: false, codigo: 'opcion_invalida', mensaje: 'La opción no existe en esta decisión.' };
+
+    const pendiente = accionPendiente(d.tipo, opcion.accion);
+    const caso = CASOS[opcion.accion];
+    if (pendiente || !caso) {
+      const { fase, motivo } = pendiente ?? { fase: 11, motivo: 'Esta acción todavía no está conectada.' };
+      return { ok: false, codigo: 'no_disponible', fase, mensaje: motivo };
+    }
+
+    const ahora = reloj.ahora();
+    const { estado, resultado } = caso(d);
+    almacen.guardar({
+      decisiones: [{ ...d, estado, eleccion: opcionId, resueltaEn: ahora, resultado }],
+      eventos: [{ tipo: 'decision.resuelta', payload: { id, opcionId, accion: opcion.accion, estado, resultado }, fecha: ahora }],
+    });
+    publicador.publicar({ tipo: 'decision.resuelta', id, estado, eleccion: opcionId, accion: opcion.accion, resultado, resueltaEn: ahora });
+    publicador.publicar({ tipo: 'metricas.actualizadas', ...estadoContadores(almacen, ahora, alertas) });
+    return { ok: true };
+  };
+}

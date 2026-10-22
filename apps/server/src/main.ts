@@ -3,8 +3,9 @@
 import { randomUUID } from 'node:crypto';
 import { crearConsultas } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
+import { crearMonitorGithub } from './application/monitor-github';
 import { crearProcesarEventoPr } from './application/procesar-evento-pr';
-import { crearResolverDecision } from './application/resolver-decision';
+import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRevisarAlertas } from './application/revisar-alertas';
 import { crearSincronizarGithub } from './application/sincronizar-github';
 import { verificarHash } from './adapters/in/http/contrasena';
@@ -32,11 +33,12 @@ const almacen = crearAlmacenSqlite(config.DATABASE_PATH);
 const tiempoReal = new TiempoRealWs();
 const deps = { almacen, publicador: tiempoReal, reloj: relojReal, alertas: config.alertas, nuevoId: randomUUID };
 const procesar = crearProcesarEventoPr(deps);
+const monitor = crearMonitorGithub({ publicador: tiempoReal, tieneToken: !!config.GITHUB_TOKEN });
 const adminHash = config.ADMIN_PASSWORD_HASH;
 
 const { app } = crearServidor({
-  consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos }),
-  resolverDecision: crearResolverDecision(deps),
+  consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos, servidor: monitor.servidor }),
+  despacharDecision: crearDespacharDecision(deps),
   iniciarSesion: crearIniciarSesion({ reloj: relojReal, verificar: (c) => verificarHash(c, adminHash) }),
   procesarEventoGithub: (e) => { procesar(e); },
   secretoSesion: config.SESSION_SECRET,
@@ -46,10 +48,12 @@ const { app } = crearServidor({
   log: true,
 });
 
-const revisarAlertas = crearRevisarAlertas(deps);
+const revisarAlertas = crearRevisarAlertas(deps, monitor);
 const detener = config.GITHUB_TOKEN
   ? iniciarScheduler({
-    sincronizar: crearSincronizarGithub({ git: crearGitGithub(config.GITHUB_TOKEN), almacen, reloj: relojReal, procesar }),
+    sincronizar: crearSincronizarGithub({
+      git: crearGitGithub(config.GITHUB_TOKEN, config.SESSION_SECRET), almacen, reloj: relojReal, procesar, monitor,
+    }),
     revisarAlertas,
     avisar: (m) => app.log.warn(m),
   })

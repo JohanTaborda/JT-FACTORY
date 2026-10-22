@@ -58,7 +58,10 @@ export type TipoDecision =
 export type AccionDecision =
   | 'aprobar_paso' | 'pedir_cambios' | 'cancelar_corrida'
   | 'abrir_correccion' | 'descartar_hallazgo' | 'responder_brief'
-  | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar';
+  | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar'
+  | 'atender';                    // "ya lo atendí": cierra una alerta que Johan resolvió por fuera
+
+export type EstadoDecision = 'pendiente' | 'resuelta' | 'archivada' | 'cerrada';
 
 export interface Decision {
   id: string;
@@ -71,10 +74,15 @@ export interface Decision {
   prUrl?: string;                 // enlace directo cuando es un PR
   opciones: { id: string; texto: string; accion: AccionDecision }[];
   prioridad: 'baja' | 'media' | 'alta' | 'urgente';
-  estado: 'pendiente' | 'resuelta' | 'archivada';   // nunca se resuelve sola
+  // resuelta o archivada: por Johan. cerrada: su condición desapareció por un evento
+  // real (PR fusionado o cerrado, token que vuelve a funcionar). Nunca por tiempo.
+  estado: EstadoDecision;
   creada: string;
   resueltaEn?: string;
   eleccion?: string;
+  enlaces?: { texto: string; url: string }[];       // por ejemplo, la lista de PRs estancados
+  alerta?: { clave: string; condicion: string };     // para no repetir una alerta archivada
+  resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 
 export interface Mensaje { rol: 'gerente' | 'coordinador'; autorId?: string; texto: string; fecha: string }

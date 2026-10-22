@@ -1,9 +1,12 @@
 // Motor de la oficina: traduce los eventos reales en estado (sección "Motor de la oficina").
 // Es puro: recibe el estado y un evento, y devuelve los cambios que hay que guardar y enviar.
-// En la fase 7 solo escucha GitHub; los carriles y Sentry llegan en sus fases.
+// Escucha GitHub (PRs y CI) y revisa las reglas de alerta; los carriles y Sentry llegan en sus fases.
 import type { Alertas, Decision, EstadoCi, LineaActividad, MensajeMundo, PullRequest } from '@jt/shared';
-import { decisionDelPr, decisionRevisarPr, masUrgente } from '../decisions';
-import { prioridadRevisarPr } from './alerts';
+import { decisionAlerta, decisionDelPr, decisionRevisarPr, masUrgente, ultimaAlerta } from '../decisions';
+import {
+  alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, CLAVES_ALERTA, prioridadRevisarPr, vuelveAlerta,
+  type AccesoGithub, type AlertaCalculada,
+} from './alerts';
 
 /** Un PR tal como lo trae GitHub (consulta o webhook), con fechas ya en hora de Bogotá. */
 export interface PrRemoto {
@@ -52,7 +55,7 @@ const sinCambios = (): Cambios => ({ prs: [], decisiones: [], mensajes: [], acti
 const mismoPr = (a: Pick<PullRequest, 'repo' | 'numero'>) => (b: Pick<PullRequest, 'repo' | 'numero'>) => a.repo === b.repo && a.numero === b.numero;
 
 export function procesarEventoGithub(estado: EstadoOficina, evento: EventoGithub, ctx: Contexto): Cambios {
-  return evento.tipo === 'pr' ? procesarPr(estado, evento.pr, ctx) : procesarCi(estado, evento);
+  return evento.tipo === 'pr' ? procesarPr(estado, evento.pr, ctx) : procesarCi(estado, evento, ctx);
 }
 
 function procesarPr(estado: EstadoOficina, remoto: PrRemoto, ctx: Contexto): Cambios {
@@ -70,6 +73,7 @@ function procesarPr(estado: EstadoOficina, remoto: PrRemoto, ctx: Contexto): Cam
   if (pr.estado === 'abierto' && previo?.estado !== 'abierto') hito = `PR #${pr.numero} abierto en ${pr.repo}: «${pr.titulo}».`;
   if (pr.estado === 'fusionado' && previo?.estado !== 'fusionado') hito = `PR #${pr.numero} fusionado en ${pr.repo}: «${pr.titulo}».`;
   if (hito && !ctx.inicial) c.actividad.push({ fecha: ctx.ahora, areaId: 'devsecops', texto: hito });
+  ciEnRojo(c, pr, previo, ctx);
 
   if (pr.estado === 'abierto') {
     // La tarjeta llega si no hay una pendiente y el PR es nuevo para la bandeja: no tenía tarjeta,
@@ -84,26 +88,40 @@ function procesarPr(estado: EstadoOficina, remoto: PrRemoto, ctx: Contexto): Cam
       if (!ctx.inicial) c.actividad.push({ fecha: ctx.ahora, areaId: nueva.areaOrigenId, texto: `Llegó a la bandeja: ${nueva.titulo}`, etiqueta: 'DECISIÓN' });
     }
   } else if (decision?.estado === 'pendiente') {
-    // Fusionado o cerrado en GitHub: la tarjeta se cierra sola, porque Johan ya decidió allá.
+    // Fusionado o cerrado en GitHub: su condición desapareció por un evento real, así que la
+    // tarjeta queda cerrada (resuelta y archivada son solo elecciones de Johan en la bandeja).
     const fusionado = pr.estado === 'fusionado';
     const eleccion = fusionado ? 'fusionado_en_github' : 'cerrado_en_github';
-    c.decisiones.push({ ...decision, estado: fusionado ? 'resuelta' : 'archivada', eleccion, resueltaEn: ctx.ahora });
-    c.mensajes.push({ tipo: 'decision.resuelta', id: decision.id, eleccion, accion: fusionado ? 'aprobar_paso' : 'archivar' });
+    const resultado = fusionado ? 'Fusionado en GitHub.' : 'Cerrado en GitHub sin fusionar.';
+    c.decisiones.push({ ...decision, estado: 'cerrada', eleccion, resueltaEn: ctx.ahora, resultado });
+    c.mensajes.push({ tipo: 'decision.resuelta', id: decision.id, estado: 'cerrada', eleccion, resultado, resueltaEn: ctx.ahora });
   }
 
   if (hito && !ctx.inicial) c.mensajes.push({ tipo: 'notificacion', areaId: 'devsecops', texto: hito });
   return c;
 }
 
-function procesarCi(estado: EstadoOficina, evento: Extract<EventoGithub, { tipo: 'ci' }>): Cambios {
+function procesarCi(estado: EstadoOficina, evento: Extract<EventoGithub, { tipo: 'ci' }>, ctx: Contexto): Cambios {
   const c = sinCambios();
   for (const p of estado.prs) {
     if (p.repo !== evento.repo || p.sha !== evento.sha || p.estado !== 'abierto' || p.ci === evento.ci) continue;
     const pr = { ...p, ci: evento.ci };
     c.prs.push(pr);
     c.mensajes.push({ tipo: 'pr.actualizado', pr });
+    ciEnRojo(c, pr, p, ctx);
   }
   return c;
+}
+
+/**
+ * El CI de un PR abierto pasa a rojo: hito IMPORTANTE en Actividad y aviso. La marca roja de su
+ * tarjeta la pone la interfaz con el PR. En la fase 11, además, la corrida vuelve a Desarrollo.
+ */
+function ciEnRojo(c: Cambios, pr: PullRequest, previo: PullRequest | undefined, ctx: Contexto) {
+  if (ctx.inicial || pr.estado !== 'abierto' || pr.ci !== 'rojo' || previo?.ci === 'rojo') return;
+  const texto = `CI en rojo en el PR #${pr.numero} de ${pr.repo}: «${pr.titulo}».`;
+  c.actividad.push({ fecha: ctx.ahora, areaId: 'devsecops', etiqueta: 'IMPORTANTE', texto });
+  c.mensajes.push({ tipo: 'notificacion', areaId: 'devsecops', etiqueta: 'IMPORTANTE', texto });
 }
 
 /**
@@ -122,9 +140,21 @@ function aPullRequest(r: PrRemoto, previo?: PullRequest): PullRequest {
   return pr;
 }
 
-/** Revisión periódica: sube a prioridad alta las tarjetas de PRs que pasaron el umbral de días. */
-export function revisarAlertas(estado: EstadoOficina, ctx: Contexto): Cambios {
+/**
+ * Revisión periódica (cada minuto y después de cada consulta a GitHub): sube a prioridad alta las
+ * tarjetas de PRs que pasaron el umbral de días y concilia las alertas de la bandeja. `github` es
+ * lo que se sabe del token; sin ese dato (sin token o antes de la primera consulta) no se tocan
+ * sus alertas.
+ */
+export function revisarAlertas(estado: EstadoOficina, ctx: Contexto, github?: AccesoGithub | null): Cambios {
   const c = sinCambios();
+  conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.prsEstancados, alertaPrsEstancados(estado.prs, ctx.ahora, ctx.alertas), ctx,
+    'Ya no hay PRs estancados: se fusionaron, se cerraron o pasaron a borrador en GitHub.');
+  if (github) {
+    conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.accesoGithub, alertaAccesoGithub(github), ctx, 'El token de GitHub volvió a funcionar.');
+    conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.venceGithub, alertaTokenPorVencer('github', github, ctx.ahora, ctx.alertas), ctx,
+      'El token de GitHub se renovó: ya no vence pronto.');
+  }
   for (const d of estado.decisiones) {
     if (d.tipo !== 'revisar_pr' || d.estado !== 'pendiente') continue;
     const pr = estado.prs.find((p) => p.url === d.prUrl);
@@ -136,4 +166,33 @@ export function revisarAlertas(estado: EstadoOficina, ctx: Contexto): Cambios {
     c.mensajes.push({ tipo: 'decision.actualizada', decision });
   }
   return c;
+}
+
+/**
+ * Lleva una alerta de la bandeja al estado que dicen las reglas:
+ * - Sin alerta previa, o la última quedó cerrada: llega una nueva.
+ * - La última fue archivada o atendida: vuelve solo si la condición trae algo nuevo.
+ * - Está pendiente: se actualiza si cambió (por ejemplo, otro PR en la lista).
+ * - La condición desapareció por un evento real: la pendiente queda cerrada, con el motivo.
+ */
+function conciliarAlerta(c: Cambios, decisiones: Decision[], clave: string, alerta: AlertaCalculada | null, ctx: Contexto, motivoCierre: string) {
+  const ultima = ultimaAlerta(decisiones, clave);
+  if (!alerta) {
+    if (ultima?.estado !== 'pendiente') return;
+    c.decisiones.push({ ...ultima, estado: 'cerrada', resueltaEn: ctx.ahora, resultado: motivoCierre });
+    c.mensajes.push({ tipo: 'decision.resuelta', id: ultima.id, estado: 'cerrada', resultado: motivoCierre, resueltaEn: ctx.ahora });
+    return;
+  }
+  if (ultima?.estado === 'pendiente') {
+    const actual = decisionAlerta(alerta, ultima.id, ultima.creada);
+    if (JSON.stringify(actual) === JSON.stringify(ultima)) return;
+    c.decisiones.push(actual);
+    c.mensajes.push({ tipo: 'decision.actualizada', decision: actual });
+    return;
+  }
+  if (ultima && ultima.estado !== 'cerrada' && !vuelveAlerta(ultima.alerta, alerta)) return;
+  const nueva = decisionAlerta(alerta, ctx.nuevoId(), ctx.ahora);
+  c.decisiones.push(nueva);
+  c.mensajes.push({ tipo: 'decision.nueva', decision: nueva });
+  c.actividad.push({ fecha: ctx.ahora, areaId: nueva.areaOrigenId, texto: `Llegó a la bandeja: ${nueva.titulo}`, etiqueta: 'DECISIÓN' });
 }

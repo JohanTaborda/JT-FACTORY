@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ALERTAS, ids, prRemoto } from '../../test/datos';
 import { AlmacenMemoria, GitFalso, PublicadorMemoria, RelojFijo } from '../../test/dobles';
+import { ErrorAccesoGit } from '../ports/git';
+import { crearMonitorGithub } from './monitor-github';
 import { crearProcesarEventoPr } from './procesar-evento-pr';
 import { crearSincronizarGithub } from './sincronizar-github';
 
@@ -10,7 +12,8 @@ function montar() {
   const reloj = new RelojFijo();
   const git = new GitFalso();
   const procesar = crearProcesarEventoPr({ almacen, publicador, reloj, alertas: ALERTAS, nuevoId: ids() });
-  return { almacen, publicador, git, sincronizar: crearSincronizarGithub({ git, almacen, reloj, procesar }) };
+  const monitor = crearMonitorGithub({ publicador, tieneToken: true });
+  return { almacen, publicador, git, monitor, sincronizar: crearSincronizarGithub({ git, almacen, reloj, procesar, monitor }) };
 }
 
 describe('caso de uso: sincronizar con GitHub (la consulta cada 5 minutos)', () => {
@@ -44,5 +47,44 @@ describe('caso de uso: sincronizar con GitHub (la consulta cada 5 minutos)', () 
     const r = await sincronizar();
     expect(r.errores).toEqual(['johan/roto: sin acceso a johan/roto']);
     expect(almacen.prs).toHaveLength(1);
+  });
+});
+
+describe('caso de uso: sincronizar con GitHub · el token', () => {
+  it('token que funciona: acceso "ok" con su huella y su vencimiento', async () => {
+    const { git, monitor, sincronizar } = montar();
+    git.repos = ['johan/prueba'];
+    git.vence = '2026-11-05T10:00';
+    await sincronizar();
+    expect(monitor.acceso()).toEqual({ estado: 'ok', huella: 'h1', vence: '2026-11-05T10:00' });
+    expect(monitor.servidor()).toMatchObject({ github: 'ok', tokenGithubVence: '2026-11-05T10:00' });
+  });
+
+  it('token inválido (401): no falla en silencio, queda "invalido" y lo dice el error', async () => {
+    const { git, monitor, sincronizar, publicador } = montar();
+    git.falloRepos = new ErrorAccesoGit('invalido', 401, 'GitHub rechaza el token (401).');
+    expect(await sincronizar()).toEqual({ repos: 0, prs: 0, errores: ['GitHub rechaza el token (401).'] });
+    expect(monitor.acceso()).toEqual({ estado: 'invalido', huella: 'h1' });
+    expect(publicador.ultimo('servidor.estado')!.servidor.github).toBe('invalido');
+  });
+
+  it('un repositorio con 403: "sin_acceso" con la lista, y los demás se leen igual', async () => {
+    const { almacen, git, monitor, sincronizar } = montar();
+    git.repos = ['johan/cerrado', 'johan/prueba'];
+    git.sinAcceso.add('johan/cerrado');
+    git.prs['johan/prueba'] = [prRemoto()];
+    const r = await sincronizar();
+    expect(r.errores).toEqual(['johan/cerrado: GitHub no deja leer johan/cerrado (403).']);
+    expect(almacen.prs).toHaveLength(1);
+    expect(monitor.acceso()).toEqual({ estado: 'sin_acceso', huella: 'h1', sinAcceso: ['johan/cerrado'] });
+  });
+
+  it('un error de red no cambia lo que se sabe del token', async () => {
+    const { git, monitor, sincronizar } = montar();
+    git.repos = ['johan/prueba'];
+    await sincronizar();
+    git.falloRepos = new Error('sin red');
+    await expect(sincronizar()).rejects.toThrow('sin red');
+    expect(monitor.acceso()).toEqual({ estado: 'ok', huella: 'h1' });
   });
 });

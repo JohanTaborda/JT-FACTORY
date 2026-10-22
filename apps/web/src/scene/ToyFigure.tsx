@@ -10,6 +10,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Apariencia } from '@jt/shared';
+import { DEMOSTRACION } from '@/net/modo';
 
 export type Postura = 'de_pie' | 'sentado' | 'caminando';
 export type Gesto = 'ninguno' | 'escribiendo' | 'hablando' | 'cafe' | 'esperando';
@@ -140,8 +141,8 @@ export function ToyFigure({ apariencia: a, control }: { apariencia: Apariencia; 
       o.pI = o.pD = -Math.PI / 2;
       o.y = ALTURA_SENTADO;
       o.bI = o.bD = -0.45;
-    } else {
-      // Quieto: giros ocasionales de cabeza.
+    } else if (DEMOSTRACION) {
+      // Quieto de pie en el guion: giros ocasionales de cabeza. Con el servidor, solo respira.
       o.cY = 0.45 * Math.sin(t * 0.5) * Math.max(0, Math.sin(t * 0.21));
     }
 

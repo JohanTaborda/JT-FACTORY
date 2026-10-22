@@ -9,6 +9,7 @@ La especificación completa está en [`docs/oficina-factory.md`](docs/oficina-fa
 - **Etapa A (diseño):** terminada (`v0.6.0`). Escena, figuras, animaciones e interfaz.
 - **Etapa B (servicio):** en curso.
   - **Fase 7:** servidor, motor de la oficina e inicio de sesión. La barra superior y la bandeja leen tus PRs reales de GitHub.
+  - **Fase 8:** bandeja de decisiones real. Cada acción ejecuta su caso de uso (las de fases futuras se ven deshabilitadas con su fase), Juan ordena la bandeja por reglas y el Historial guarda lo resuelto, archivado y cerrado. Alertas de PRs estancados, CI en rojo y token de GitHub (por vencer, inválido o sin acceso). Fuera del modo Demostración la oficina está quieta: nadie camina ni teclea sin un evento real, y las pantallas de los puestos se encienden solo con trabajo.
 
 ## Requisitos
 

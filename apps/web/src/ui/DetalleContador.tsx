@@ -200,8 +200,9 @@ function Uso() {
 
 function Esperan() {
   const decisiones = useMundo((s) => s.decisiones);
+  const hallazgos = useMundo((s) => s.hallazgos);
   const maxHoras = useMundo((s) => s.alertas.decisionMaxHoras);
-  const lista = ordenarDecisiones(decisiones);
+  const lista = ordenarDecisiones(decisiones, hallazgos);
   if (!lista.length) return <Vacio texto="No hay nada pendiente." />;
   return (
     <div className="space-y-1.5">

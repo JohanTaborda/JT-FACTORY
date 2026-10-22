@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import type { AccionDecision, Decision, TipoDecision } from '@jt/shared';
+import { ALERTAS, AHORA, decision, ids, prRemoto } from '../../test/datos';
+import { AlmacenMemoria, PublicadorMemoria, RelojFijo } from '../../test/dobles';
+import { crearDespacharDecision } from './despachar-decision';
+import { crearProcesarEventoPr } from './procesar-evento-pr';
+
+function montar(decisiones: Decision[] = []) {
+  const almacen = new AlmacenMemoria();
+  const publicador = new PublicadorMemoria();
+  const deps = { almacen, publicador, reloj: new RelojFijo(), alertas: ALERTAS, nuevoId: ids() };
+  const procesar = crearProcesarEventoPr(deps);
+  procesar({ tipo: 'pr', pr: prRemoto() });
+  almacen.guardar({ decisiones });
+  publicador.mensajes = [];
+  return { almacen, publicador, procesar, despachar: crearDespacharDecision(deps) };
+}
+
+const alerta = (cambios: Partial<Decision> = {}) => decision({
+  id: 'a-1', tipo: 'alerta', titulo: '2 PRs llevan más de 2 días esperando', prUrl: undefined,
+  opciones: [{ id: 'atender', texto: 'Ya la atendí', accion: 'atender' }, { id: 'archivar', texto: 'Archivar', accion: 'archivar' }],
+  alerta: { clave: 'prs_estancados', condicion: 'a\nb' },
+  ...cambios,
+});
+
+describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () => {
+  it('Archivar un PR: quita la tarjeta, deja de contar en Esperan a Johan y queda en el historial con su resultado', () => {
+    const { almacen, publicador, despachar } = montar();
+    expect(despachar('d-1', 'archivar')).toEqual({ ok: true });
+    const resultado = 'Archivada por Johan: vuelve si el PR recibe commits nuevos.';
+    expect(almacen.decisiones.find((d) => d.id === 'd-1')).toMatchObject({ estado: 'archivada', eleccion: 'archivar', resueltaEn: AHORA, resultado });
+    expect(publicador.tipos()).toEqual(['decision.resuelta', 'metricas.actualizadas']);
+    expect(publicador.mensajes[0]).toEqual({
+      tipo: 'decision.resuelta', id: 'd-1', estado: 'archivada', eleccion: 'archivar', accion: 'archivar', resultado, resueltaEn: AHORA,
+    });
+    expect(publicador.ultimo('metricas.actualizadas')!.metricas).toMatchObject({ esperanAJohan: 0, prsPorRevisar: 1 });
+    expect(almacen.eventos.at(-1)).toMatchObject({
+      tipo: 'decision.resuelta', fecha: AHORA, payload: { id: 'd-1', opcionId: 'archivar', accion: 'archivar', estado: 'archivada', resultado },
+    });
+  });
+
+  it('la tarjeta archivada vuelve si el PR recibe commits nuevos', () => {
+    const { almacen, despachar, procesar } = montar();
+    despachar('d-1', 'archivar');
+    procesar({ tipo: 'pr', pr: prRemoto({ sha: 'nuevo' }) });
+    expect(almacen.decisiones.filter((d) => d.estado === 'pendiente')).toHaveLength(1);
+  });
+
+  it('Atender una alerta la deja resuelta, con la acción ejecutada', () => {
+    const { almacen, publicador, despachar } = montar([alerta()]);
+    expect(despachar('a-1', 'atender')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((d) => d.id === 'a-1')).toMatchObject({
+      estado: 'resuelta', eleccion: 'atender', resueltaEn: AHORA, resultado: 'Atendida por Johan.',
+    });
+    expect(publicador.mensajes[0]).toMatchObject({ tipo: 'decision.resuelta', id: 'a-1', estado: 'resuelta', accion: 'atender' });
+  });
+
+  it('Archivar una alerta: vuelve solo si cambia su condición', () => {
+    const { almacen, despachar } = montar([alerta()]);
+    despachar('a-1', 'archivar');
+    expect(almacen.decisiones.find((d) => d.id === 'a-1')).toMatchObject({
+      estado: 'archivada', resultado: 'Archivada por Johan: vuelve solo si cambia su condición.',
+    });
+  });
+
+  it('Fusionar no está disponible hasta la fase 11: el token es de solo lectura y se fusiona en GitHub', () => {
+    const { almacen, publicador, despachar } = montar();
+    expect(despachar('d-1', 'fusionar')).toEqual({
+      ok: false, codigo: 'no_disponible', fase: 11, mensaje: 'Fusiónalo en GitHub: el token de esta fase es de solo lectura.',
+    });
+    expect(almacen.decisiones.find((d) => d.id === 'd-1')!.estado).toBe('pendiente');
+    expect(publicador.mensajes).toEqual([]);
+  });
+
+  it('las acciones de fases futuras responden con su fase y nunca tocan la decisión', () => {
+    const casos: [TipoDecision, AccionDecision, number][] = [
+      ['preguntas_brief', 'responder_brief', 11], ['preguntas_brief', 'seguir_con_supuestos', 11],
+      ['aprobar_spec', 'aprobar_paso', 11], ['aprobar_spec', 'pedir_cambios', 11],
+      ['revisar_pr', 'pedir_cambios', 11], ['revisar_pr', 'cancelar_corrida', 11],
+      ['reintentos_agotados', 'cancelar_corrida', 11], ['propuesta', 'crear_peticion', 11],
+      ['hallazgo', 'abrir_correccion', 12], ['hallazgo', 'descartar_hallazgo', 12],
+    ];
+    for (const [tipo, accion, fase] of casos) {
+      const { almacen, despachar } = montar([decision({ id: 'x', tipo, opciones: [{ id: 'o', texto: 'O', accion }] })]);
+      expect(despachar('x', 'o'), `${tipo} · ${accion}`).toMatchObject({ ok: false, codigo: 'no_disponible', fase });
+      expect(almacen.decisiones.find((d) => d.id === 'x')!.estado).toBe('pendiente');
+    }
+  });
+
+  it('rechaza decisiones que no existen, ya resueltas, cerradas u opciones inválidas', () => {
+    const { despachar } = montar([decision({ id: 'cerrada', estado: 'cerrada' })]);
+    expect(despachar('nada', 'archivar')).toMatchObject({ ok: false, codigo: 'no_existe' });
+    expect(despachar('d-1', 'inventada')).toMatchObject({ ok: false, codigo: 'opcion_invalida' });
+    expect(despachar('cerrada', 'archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+    despachar('d-1', 'archivar');
+    expect(despachar('d-1', 'archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+  });
+});

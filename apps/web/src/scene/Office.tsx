@@ -10,9 +10,11 @@ import { Terrace } from './Terrace';
 import { Area, Cafeteria } from './Area';
 import { CafeteriaSign } from './AreaSign';
 import { Furniture } from './Furniture';
+import { Pantallas } from './Pantallas';
 import { Boards } from './Boards';
 import { Character } from './Character';
 import { VidaOficina } from './VidaOficina';
+import { DEMOSTRACION } from '@/net/modo';
 import { MeetingRoom } from './MeetingRoom';
 import { AreaProps } from './AreaProps';
 import { Bandejas } from './Bandejas';
@@ -85,13 +87,15 @@ export function Office() {
       <MeetingRoom />
       <Suspense fallback={null}>
         <Furniture />
+        <Pantallas />
         <Boards />
         <AreaProps />
         <Bandejas />
         <SombrasFijas />
       </Suspense>
       <Personajes />
-      <VidaOficina />
+      {/* Café y charlas al azar: solo en el guion de la Demostración (sección "Quietud por defecto"). */}
+      {DEMOSTRACION && <VidaOficina />}
     </Canvas>
   );
 }

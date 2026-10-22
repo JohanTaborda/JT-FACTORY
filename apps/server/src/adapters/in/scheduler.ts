@@ -1,5 +1,6 @@
 // Adaptador de entrada: la consulta a GitHub cada 5 minutos (en el PC es la única fuente; el
-// webhook se activa en la fase 10) y la revisión de alertas cada minuto.
+// webhook se activa en la fase 10) y la revisión de alertas cada minuto y justo después de cada
+// consulta, para que la alerta de un token inválido llegue al arrancar.
 import type { ResultadoSincronizacion } from '../../application/sincronizar-github';
 
 const CADA_CONSULTA_MS = 5 * 60_000;
@@ -11,6 +12,9 @@ export function iniciarScheduler({ sincronizar, revisarAlertas, avisar = () => {
   avisar?: (mensaje: string) => void;
 }) {
   let corriendo = false;
+  const alertas = () => {
+    try { revisarAlertas(); } catch (e) { avisar(`Alertas: ${e instanceof Error ? e.message : String(e)}`); }
+  };
   const consultar = async () => {
     if (corriendo) return;
     corriendo = true;
@@ -22,9 +26,7 @@ export function iniciarScheduler({ sincronizar, revisarAlertas, avisar = () => {
     } finally {
       corriendo = false;
     }
-  };
-  const alertas = () => {
-    try { revisarAlertas(); } catch (e) { avisar(`Alertas: ${e instanceof Error ? e.message : String(e)}`); }
+    alertas();
   };
 
   const primera = setTimeout(consultar, 0);

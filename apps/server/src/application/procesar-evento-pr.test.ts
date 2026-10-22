@@ -32,7 +32,7 @@ describe('caso de uso: procesar un evento de PR', () => {
     const { almacen, publicador, procesar } = montar();
     procesar({ tipo: 'pr', pr: prRemoto() });
     procesar({ tipo: 'pr', pr: prRemoto({ estado: 'fusionado', fusionado: AHORA }) });
-    expect(almacen.decisiones[0]).toMatchObject({ estado: 'resuelta', eleccion: 'fusionado_en_github' });
+    expect(almacen.decisiones[0]).toMatchObject({ estado: 'cerrada', eleccion: 'fusionado_en_github', resultado: 'Fusionado en GitHub.' });
     expect(publicador.ultimo('metricas.actualizadas')!.metricas).toMatchObject({ prsPorRevisar: 0, entregadoSemana: 1, esperanAJohan: 0 });
   });
 

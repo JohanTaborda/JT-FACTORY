@@ -4,7 +4,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useGLTF } from '@react-three/drei';
-import { Box3, BufferGeometry, Color, InstancedMesh, Material, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three';
+import { Box3, BufferGeometry, Color, Float32BufferAttribute, InstancedMesh, Material, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three';
 import type { ModeloMueble } from '@jt/shared';
 import { cafeteria, decoracionAreas, DESK_OFFSET, esPropArea, frente, grad, lateral, muebles, puestos } from '@/plano';
 
@@ -42,7 +42,11 @@ export const ALTO_ESCRITORIO = CATALOGO.desk.alto;
 /** Archivo GLB de cada modelo (algunos reutilizan el mismo con otro tamaño). */
 const archivo = (m: ModeloMueble) => (m === 'deskGrande' ? 'desk' : m);
 
-export interface Colocacion { modelo: ModeloMueble; x: number; z: number; y: number; rotY: number }
+export interface Colocacion {
+  modelo: ModeloMueble; x: number; z: number; y: number; rotY: number;
+  /** Puesto al que pertenece un monitor o un portátil: su pantalla se enciende según quién lo ocupa. */
+  puestoId?: string;
+}
 
 /** Muebles del kit usados como decoración: los de cada área (layout.json) y los de las zonas comunes. */
 const muebleDecoracion = () => [
@@ -62,16 +66,16 @@ export function colocaciones(): Colocacion[] {
     lista.push({ modelo: grande ? 'deskGrande' : 'desk', x: dx, z: dz, y: 0, rotY: p.rotY });
     lista.push({ modelo: 'chairDesk', x: p.pos[0] - fx * 0.12, z: p.pos[1] - fz * 0.12, y: 0, rotY: p.rotY });
     if (p.id === 'ger-johan') {
-      lista.push({ modelo: 'laptop', x: dx, z: dz, y: ALTO_ESCRITORIO, rotY: p.rotY + Math.PI });
+      lista.push({ modelo: 'laptop', x: dx, z: dz, y: ALTO_ESCRITORIO, rotY: p.rotY + Math.PI, puestoId: p.id });
     } else {
       if (doble) {
         // Monitores dobles, un poco girados hacia quien trabaja.
         const [lx, lz] = lateral(p.rotY);
         for (const l of [-1, 1]) {
-          lista.push({ modelo: 'computerScreen', x: dx + fx * 0.16 + lx * l * 0.33, z: dz + fz * 0.16 + lz * l * 0.33, y: ALTO_ESCRITORIO, rotY: p.rotY + Math.PI + l * 0.22 });
+          lista.push({ modelo: 'computerScreen', x: dx + fx * 0.16 + lx * l * 0.33, z: dz + fz * 0.16 + lz * l * 0.33, y: ALTO_ESCRITORIO, rotY: p.rotY + Math.PI + l * 0.22, puestoId: p.id });
         }
       } else {
-        lista.push({ modelo: 'computerScreen', x: dx + fx * 0.16, z: dz + fz * 0.16, y: ALTO_ESCRITORIO, rotY: p.rotY + Math.PI });
+        lista.push({ modelo: 'computerScreen', x: dx + fx * 0.16, z: dz + fz * 0.16, y: ALTO_ESCRITORIO, rotY: p.rotY + Math.PI, puestoId: p.id });
       }
       lista.push({ modelo: 'computerKeyboard', x: dx - fx * 0.14, z: dz - fz * 0.14, y: ALTO_ESCRITORIO, rotY: p.rotY + Math.PI });
     }
@@ -118,6 +122,59 @@ function prepararPiezas(escena: Object3D, modelo: ModeloMueble): Pieza[] {
     .multiply(new Matrix4().makeTranslation(-centro.x, -caja.min.y, -centro.z));
   piezas.forEach((p) => p.geometry.applyMatrix4(ajuste));
   return piezas;
+}
+
+/** Separación de la pantalla sobre el modelo, para que no parpadee con su cara (metros). */
+const SOBRE_PANTALLA = 0.003;
+
+/**
+ * La pantalla de un monitor o un portátil del kit, relativa al modelo: es su pieza plana más grande
+ * que mira hacia el frente (no hacia arriba, como el teclado del portátil). Devuelve esa cara con
+ * UV de 0 a 1, en las coordenadas del mueble ya preparado (escala, giro y centro), así se coloca con
+ * la misma posición y el mismo giro que el mueble, sin coordenadas escritas a mano.
+ */
+export function geometriaPantalla(escena: Object3D, modelo: ModeloMueble): BufferGeometry | null {
+  let mejor: { vertices: Vector3[]; triangulos: number[]; normal: Vector3; area: number } | null = null;
+  for (const { geometry: g } of prepararPiezas(escena, modelo)) {
+    const pos = g.getAttribute('position');
+    const indice = g.getIndex();
+    const total = indice ? indice.count : pos.count;
+    const fin = Math.min(total, g.drawRange.start + g.drawRange.count);
+    const ids: number[] = [];
+    for (let i = g.drawRange.start; i < fin; i++) ids.push(indice ? indice.getX(i) : i);
+    const normal = new Vector3();
+    let area = 0;
+    let plana = ids.length >= 3;
+    for (let k = 0; k + 2 < ids.length && plana; k += 3) {
+      const [a, b, c] = [ids[k], ids[k + 1], ids[k + 2]].map((j) => new Vector3().fromBufferAttribute(pos, j));
+      const n = b.clone().sub(a).cross(c.clone().sub(a));
+      area += n.length() / 2;
+      n.normalize();
+      if (!k) normal.copy(n);
+      else if (n.dot(normal) < 0.98) plana = false;
+    }
+    if (!plana || Math.abs(normal.y) > 0.6 || (mejor && area <= mejor.area)) continue;
+    const unicos = [...new Set(ids)];
+    mejor = {
+      vertices: unicos.map((j) => new Vector3().fromBufferAttribute(pos, j)),
+      triangulos: ids.map((j) => unicos.indexOf(j)),
+      normal,
+      area,
+    };
+  }
+  if (!mejor) return null;
+  // Ejes de la cara vista de frente: derecha (horizontal) y arriba.
+  const derecha = new Vector3(0, 1, 0).cross(mejor.normal).normalize();
+  const arriba = mejor.normal.clone().cross(derecha).normalize();
+  const us = mejor.vertices.map((v) => v.dot(derecha));
+  const vs = mejor.vertices.map((v) => v.dot(arriba));
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(mejor.vertices.flatMap((v) => v.clone().addScaledVector(mejor!.normal, SOBRE_PANTALLA).toArray()), 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(mejor.vertices.flatMap((_, i) => [(us[i] - u0) / (u1 - u0), (vs[i] - v0) / (v1 - v0)]), 2));
+  geo.setIndex(mejor.triangulos);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function Modelo({ modelo, lista }: { modelo: ModeloMueble; lista: Colocacion[] }) {

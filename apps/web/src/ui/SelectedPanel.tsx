@@ -171,7 +171,7 @@ function Historial({ areaId }: { areaId: AreaId }) {
       {resueltas.map((d) => (
         <div key={d.id} className="rounded-lg bg-white/5 px-2 py-1.5 ring-1 ring-white/8">
           <span className="font-semibold">{d.titulo}</span>
-          <span className="text-neutral-400"> → {d.opciones.find((o) => o.id === d.eleccion)?.texto}</span>
+          <span className="text-neutral-400"> → {d.opciones.find((o) => o.id === d.eleccion)?.texto ?? d.resultado}</span>
         </div>
       ))}
       {lineas.map((l) => (

@@ -5,15 +5,16 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('consulta periódica', () => {
-  it('sincroniza al arrancar y cada 5 minutos; revisa alertas cada minuto', async () => {
+  it('sincroniza al arrancar y cada 5 minutos; revisa alertas cada minuto y justo después de cada consulta', async () => {
     const sincronizar = vi.fn(async () => ({ repos: 1, prs: 0, errores: [] }));
     const revisarAlertas = vi.fn();
     const detener = iniciarScheduler({ sincronizar, revisarAlertas });
     await vi.advanceTimersByTimeAsync(0);
     expect(sincronizar).toHaveBeenCalledTimes(1);
+    expect(revisarAlertas).toHaveBeenCalledTimes(1);       // la alerta de un token inválido llega al arrancar
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(sincronizar).toHaveBeenCalledTimes(2);
-    expect(revisarAlertas).toHaveBeenCalledTimes(5);
+    expect(revisarAlertas).toHaveBeenCalledTimes(1 + 5 + 1);
     detener();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(sincronizar).toHaveBeenCalledTimes(2);

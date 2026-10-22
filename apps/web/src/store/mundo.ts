@@ -4,7 +4,7 @@
 
 import { create } from 'zustand';
 import type {
-  Alertas, Area, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, FuentesPendientes, Hallazgo, IssueSentry,
+  Alertas, Area, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, EstadoServidor, FuentesPendientes, Hallazgo, IssueSentry,
   Junta, LineaActividad, MensajeMundo, Metricas, Niveles, OpinionFormal, Personaje, Peticion, PullRequest, SemanaEntregas,
 } from '@jt/shared';
 import { ahora } from '@jt/shared';
@@ -15,6 +15,8 @@ export type PersonajeMundo = Personaje | Coordinador;
 
 /** Foto completa de la oficina: GET /api/estado más el elenco de data/ (o la foto de ejemplo en Demostración). */
 export interface FotoMundo {
+  /** Conexiones del servidor (GitHub), para la insignia. Sin él (Demostración), todo está bien. */
+  servidor?: EstadoServidor;
   metricas: Metricas;
   /** Color de cada contador según el servidor. Sin él (Demostración), el navegador aplica las reglas. */
   niveles?: Niveles;
@@ -51,6 +53,8 @@ interface MundoState {
   cargado: boolean;
   /** Estado de la conexión con el servidor (insignia de la barra superior). */
   conexion: 'en_linea' | 'sin_conexion';
+  /** Lo que el servidor sabe de sus conexiones: por ejemplo, si GitHub rechaza el token. */
+  servidor: EstadoServidor;
   /** Sesión con el servidor: mientras sea "requerida" se muestra el inicio de sesión. */
   sesion: 'revisando' | 'requerida' | 'activa';
   metricas: Metricas;
@@ -170,6 +174,7 @@ export const useMundo = create<MundoState>()((set, get) => {
   return {
     cargado: false,
     conexion: 'sin_conexion',
+    servidor: { github: 'ok' },
     sesion: 'revisando',
     metricas: METRICAS_VACIAS,
     niveles: null,
@@ -199,6 +204,7 @@ export const useMundo = create<MundoState>()((set, get) => {
     cargarFoto: (foto) => set({
       cargado: true,
       conexion: 'en_linea',
+      servidor: foto.servidor ?? { github: 'ok' },
       sesion: 'activa',
       metricas: foto.metricas,
       niveles: foto.niveles ?? null,
@@ -284,11 +290,16 @@ export const useMundo = create<MundoState>()((set, get) => {
         case 'decision.resuelta': {
           const d = s.decisiones.find((x) => x.id === m.id);
           if (!d) return;
-          const estado = m.accion === 'archivar' ? 'archivada' : 'resuelta';
-          // La elección queda en el Historial del área; Actividad muestra solo sus resultados (hitos).
-          set({ decisiones: s.decisiones.map((x) => (x.id === m.id ? { ...x, estado, eleccion: m.eleccion, resueltaEn: ahora() } : x)) });
+          // La elección queda en el Historial; Actividad muestra solo sus resultados (hitos).
+          const resuelta: Decision = { ...d, estado: m.estado, resueltaEn: m.resueltaEn };
+          if (m.eleccion) resuelta.eleccion = m.eleccion;
+          if (m.resultado) resuelta.resultado = m.resultado;
+          set({ decisiones: s.decisiones.map((x) => (x.id === m.id ? resuelta : x)) });
           break;
         }
+        case 'servidor.estado':
+          set({ servidor: m.servidor });
+          break;
         case 'junta.actualizada':
           set({ junta: m.junta });
           break;
@@ -365,9 +376,20 @@ export const useMundo = create<MundoState>()((set, get) => {
   };
 });
 
-/** Decisiones pendientes en el orden de Juan: prioridad y, dentro de ella, la que más lleva esperando. */
+/**
+ * Decisiones pendientes en el orden de Juan (la misma regla del servidor, domain/decisions.ts):
+ * primero las urgentes, después las de un hallazgo crítico, después alta, media y baja. Dentro de
+ * cada grupo, la que más lleva esperando.
+ */
 const PESO: Record<Decision['prioridad'], number> = { urgente: 0, alta: 1, media: 2, baja: 3 };
-export const ordenarDecisiones = (ds: Decision[]) =>
-  ds.filter((d) => d.estado === 'pendiente').sort((a, b) => PESO[a.prioridad] - PESO[b.prioridad] || a.creada.localeCompare(b.creada));
+export function ordenarDecisiones(ds: Decision[], hallazgos: Pick<Hallazgo, 'id' | 'severidad'>[] = []) {
+  const criticos = new Set(hallazgos.filter((h) => h.severidad === 'critica').map((h) => h.id));
+  const grupo = (d: Decision) => (d.prioridad === 'urgente' ? 0 : d.hallazgoId && criticos.has(d.hallazgoId) ? 1 : 1 + PESO[d.prioridad]);
+  return ds.filter((d) => d.estado === 'pendiente').sort((a, b) => grupo(a) - grupo(b) || a.creada.localeCompare(b.creada));
+}
+
+/** Historial global: lo que salió de la bandeja (resuelto, archivado o cerrado), lo más reciente primero. */
+export const historialDecisiones = (ds: Decision[]) =>
+  ds.filter((d) => d.estado !== 'pendiente').sort((a, b) => (b.resueltaEn ?? '').localeCompare(a.resueltaEn ?? ''));
 
 export const esCoordinador = (p: PersonajeMundo | undefined): p is Coordinador => !!p && 'modeloIA' in p;
