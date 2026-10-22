@@ -48,7 +48,8 @@ export interface Personaje {
 
 export interface Coordinador extends Personaje {
   perfil: string;                 // bloques <trabajo> y <conversacion>
-  modeloIA: string;               // nombre del modelo de Claude a usar en el chat
+  modeloIA: string;               // modelo del chat; sale de data/modelos.json
+  esfuerzoIA: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
 
 export type TipoDecision =

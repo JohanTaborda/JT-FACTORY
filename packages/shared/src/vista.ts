@@ -3,7 +3,8 @@
 // configuración de alertas y costos. En la Etapa A los produce la fuente de ejemplo; en la
 // Etapa B, el servidor.
 
-import type { AreaId, CarrilId, Corrida, Decision, EstadoDecision, EstadoPersonaje, Hallazgo, Junta, Metricas, Peticion, AccionDecision } from './modelo';
+import type { ConsumoPlan } from './ia';
+import type { AreaId, CarrilId, Conversacion, Corrida, Decision, EstadoDecision, EstadoPersonaje, Hallazgo, Junta, Metricas, Peticion, AccionDecision } from './modelo';
 
 export type EtiquetaActividad = 'IMPORTANTE' | 'CRÍTICO' | 'MENOR' | 'DECISIÓN';
 
@@ -63,6 +64,8 @@ export interface Alertas {
   decisionMaxHoras: number;
   usoPlanAviso: number;
   usoPlanPausa: number;
+  /** Tope semanal de tokens de la fábrica (entrada, salida y escritura de caché). */
+  usoPlanTopeSemanal: number;
   reintentosMax: number;
   sentryUmbralUsuarios: number;
   tokenAvisoDias: number;
@@ -99,6 +102,8 @@ export type MensajeMundo =
   | { tipo: 'hallazgo.actualizado'; hallazgo: Hallazgo }
   | { tipo: 'metricas.actualizadas'; metricas: Metricas; niveles?: Niveles }
   | { tipo: 'servidor.estado'; servidor: EstadoServidor }
+  /** Cambió el consumo del plan (después de cada llamada a Claude). */
+  | { tipo: 'consumo.actualizado'; consumo: ConsumoPlan }
   | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad }
   | { tipo: 'junta.actualizada'; junta: Junta }
   | { tipo: 'peticion.actualizada'; peticion: Peticion };
@@ -131,11 +136,29 @@ export interface EstadoServidor {
   motivo?: string;
   /** Vencimiento del token de GitHub (Bogotá), según la respuesta de GitHub. */
   tokenGithubVence?: string;
+  /**
+   * Claude (el token del plan):
+   * - revisando: todavía no se ha comprobado.
+   * - sin_token: falta CLAUDE_CODE_OAUTH_TOKEN.
+   * - invalido: Claude rechaza el token.
+   * - api_key: ANTHROPIC_API_KEY está en el entorno; tendría prioridad, así que la IA no se usa.
+   */
+  claude?: 'revisando' | 'ok' | 'sin_token' | 'invalido' | 'api_key';
+  motivoClaude?: string;
+  /** Vencimiento del token de Claude: CLAUDE_TOKEN_FECHA + 1 año. */
+  tokenClaudeVence?: string;
+  /** Última verificación de la conexión con Claude. */
+  claudeVerificado?: string;
 }
 
 /** Foto completa que devuelve GET /api/estado. Las áreas y los personajes salen de data/. */
 export interface FotoServidor {
   servidor: EstadoServidor;
+  consumo: ConsumoPlan;
+  /** Conversaciones abiertas, por personaje (las cerradas viven como memoria). */
+  conversaciones: Conversacion[];
+  /** La junta en curso, si hay. */
+  junta: Junta | null;
   metricas: Metricas;
   niveles: Niveles;
   pendientes: FuentesPendientes;
