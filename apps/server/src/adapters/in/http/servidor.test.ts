@@ -10,7 +10,7 @@ function montar(opciones: { ahoraMs?: () => number } = {}) {
   const resueltas: [string, string][] = [];
   const tiempoReal = new TiempoRealWs();
   const servidor = crearServidor({
-    consultas: { foto: () => FOTO, metricas: () => FOTO.metricas },
+    consultas: { foto: () => FOTO, metricas: () => FOTO.metricas, historial: () => ({ decisiones: [] }) },
     despacharDecision: (id, opcionId): ResultadoDecision => {
       resueltas.push([id, opcionId]);
       return opcionId === 'fusionar' ? { ok: false, codigo: 'no_disponible', fase: 11, mensaje: 'Fusiónalo en GitHub.' } : { ok: true };
@@ -42,7 +42,7 @@ describe('sesión', () => {
     await s.app.ready();
     const protegidas = s.rutas.filter((r) => !RUTAS_PUBLICAS.has(`${r.metodo} ${r.url}`) && r.metodo !== 'HEAD');
     expect(protegidas.map((r) => `${r.metodo} ${r.url}`)).toEqual(expect.arrayContaining([
-      'GET /api/estado', 'GET /api/metricas', 'POST /api/decisiones/:id', 'GET /api/ws', 'GET /api/sesion', 'POST /api/logout',
+      'GET /api/estado', 'GET /api/metricas', 'GET /api/historial', 'POST /api/decisiones/:id', 'GET /api/ws', 'GET /api/sesion', 'POST /api/logout',
     ]));
     for (const r of protegidas) {
       const res = await s.app.inject({ method: r.metodo as 'GET', url: r.url.replace(':id', 'd-1'), payload: r.metodo === 'POST' ? {} : undefined });
@@ -95,6 +95,14 @@ describe('rutas con sesión', () => {
     expect(no.json()).toMatchObject({ codigo: 'no_disponible', fase: 11 });
     expect((await s.app.inject({ method: 'POST', url: '/api/decisiones/d-1', headers: { cookie }, payload: {} })).statusCode).toBe(400);
     expect(s.resueltas).toEqual([['d-1', 'archivar'], ['d-1', 'fusionar']]);
+  });
+
+  it('GET /api/historial devuelve las decisiones que salieron de la bandeja', async () => {
+    const s = (abierto = montar());
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'GET', url: '/api/historial', headers: { cookie } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ decisiones: [] });
   });
 
   it('el WebSocket con sesión recibe lo que se publica', async () => {

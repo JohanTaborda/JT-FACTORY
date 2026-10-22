@@ -18,6 +18,10 @@ export class AlmacenMemoria implements Almacen {
   leerPrs() { return structuredClone(this.prs); }
   leerDecisiones() { return structuredClone(this.decisiones); }
   leerActividad(limite: number) { return structuredClone(this.actividad.slice(0, limite)); }
+  leerHistorial(limite: number) {
+    return structuredClone(this.decisiones.filter((d) => d.estado !== 'pendiente')
+      .sort((a, b) => (b.resueltaEn ?? '').localeCompare(a.resueltaEn ?? '')).slice(0, limite));
+  }
   guardar(c: CambiosAlmacen) {
     this.guardados++;
     for (const pr of c.prs ?? []) this.prs = [pr, ...this.prs.filter((p) => p.repo !== pr.repo || p.numero !== pr.numero)];

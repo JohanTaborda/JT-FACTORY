@@ -1,12 +1,17 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ALERTAS, AHORA, decision, ids, prGuardado, prRemoto } from '../../../../test/datos';
 import { PublicadorMemoria, RelojFijo } from '../../../../test/dobles';
 import { crearProcesarEventoPr } from '../../../application/procesar-evento-pr';
 import { crearAlmacenSqlite } from './almacen';
 
+const MIGRACIONES = join(dirname(fileURLToPath(import.meta.url)), 'migraciones');
 const abiertos: { cerrar: () => void }[] = [];
 const temporales: string[] = [];
 afterEach(() => {
@@ -47,6 +52,48 @@ describe('almacén SQLite', () => {
     a.guardar({ actividad: [repetida] });
     expect(() => a.guardar({ prs: [prGuardado()], actividad: [repetida] })).toThrow();
     expect(a.leerPrs()).toEqual([]);
+  });
+
+  it('el historial trae las resueltas, archivadas y cerradas, de la más reciente a la más vieja, con límite', () => {
+    const a = abrir();
+    a.guardar({ decisiones: [
+      decision({ id: 'pendiente' }),
+      decision({ id: 'resuelta', estado: 'resuelta', resueltaEn: '2026-10-20T09:00', resultado: 'Atendida por Johan.' }),
+      decision({ id: 'archivada', estado: 'archivada', resueltaEn: '2026-10-20T09:30' }),
+      decision({ id: 'cerrada', estado: 'cerrada', resueltaEn: '2026-10-19T09:00', resultado: 'Fusionado en GitHub.' }),
+    ] });
+    expect(a.leerHistorial(10).map((d) => d.id)).toEqual(['archivada', 'resuelta', 'cerrada']);
+    expect(a.leerHistorial(2).map((d) => d.id)).toEqual(['archivada', 'resuelta']);
+    expect(a.leerHistorial(10)[1].resultado).toBe('Atendida por Johan.');
+  });
+
+  it('la migración pasa a "cerrada" las tarjetas que la fase 7 cerró por GitHub, con su motivo', () => {
+    // Base de la fase 7: solo la primera migración, con tarjetas cerradas por GitHub.
+    const dir = mkdtempSync(join(tmpdir(), 'jt-migracion-'));
+    temporales.push(dir);
+    const ruta = join(dir, 'fabrica.db');
+    const fase7 = join(dir, 'migraciones');
+    mkdirSync(join(fase7, 'meta'), { recursive: true });
+    copyFileSync(join(MIGRACIONES, '0000_inicial.sql'), join(fase7, '0000_inicial.sql'));
+    const journal = JSON.parse(readFileSync(join(MIGRACIONES, 'meta', '_journal.json'), 'utf8'));
+    writeFileSync(join(fase7, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: journal.entries.slice(0, 1) }));
+    const sqlite = new Database(ruta);
+    migrate(drizzle(sqlite), { migrationsFolder: fase7 });
+    const viejas = [
+      decision({ id: 'fusionado', estado: 'resuelta', eleccion: 'fusionado_en_github', resueltaEn: '2026-10-19T09:00' }),
+      decision({ id: 'cerrado', estado: 'archivada', eleccion: 'cerrado_en_github', resueltaEn: '2026-10-19T10:00' }),
+      decision({ id: 'archivada', estado: 'archivada', eleccion: 'archivar', resueltaEn: '2026-10-19T11:00' }),
+    ];
+    const insertar = sqlite.prepare('INSERT INTO decisiones (id, estado, creada, datos) VALUES (?, ?, ?, ?)');
+    for (const d of viejas) insertar.run(d.id, d.estado, d.creada, JSON.stringify(d));
+    sqlite.close();
+
+    const a = abrir(ruta);
+    const porId = Object.fromEntries(a.leerHistorial(10).map((d) => [d.id, d]));
+    expect(porId.fusionado).toMatchObject({ estado: 'cerrada', resultado: 'Fusionado en GitHub.' });
+    expect(porId.cerrado).toMatchObject({ estado: 'cerrada', resultado: 'Cerrado en GitHub sin fusionar.' });
+    expect(porId.archivada).toMatchObject({ estado: 'archivada', eleccion: 'archivar' });
+    expect(a.leerHistorial(10).map((d) => d.id)).toEqual(['archivada', 'cerrado', 'fusionado']);
   });
 
   it('los datos sobreviven a un reinicio y el motor funciona sobre SQLite', () => {

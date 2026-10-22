@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Costos } from '@jt/shared';
-import { ALERTAS, AHORA, ids, prRemoto } from '../../test/datos';
+import { ALERTAS, AHORA, decision, ids, prRemoto } from '../../test/datos';
 import { AlmacenMemoria, PublicadorMemoria, RelojFijo } from '../../test/dobles';
 import { crearConsultas } from './consultar-metricas';
 import { crearProcesarEventoPr } from './procesar-evento-pr';
@@ -25,5 +25,22 @@ describe('caso de uso: consultar la foto y las métricas', () => {
     // Nada inventado: sin corridas, hallazgos, issues ni peticiones hasta sus fases.
     expect([foto.corridas, foto.hallazgos, foto.issues, foto.peticiones, foto.repos]).toEqual([[], [], [], [], []]);
     expect(foto.ahora).toEqual({});
+  });
+});
+
+describe('caso de uso: consultar el historial', () => {
+  it('la foto trae las pendientes y el historial; historial() trae solo las que salieron de la bandeja, la más reciente primero', () => {
+    const almacen = new AlmacenMemoria();
+    almacen.guardar({ decisiones: [
+      decision({ id: 'pendiente' }),
+      decision({ id: 'vieja', estado: 'archivada', resueltaEn: '2026-10-19T09:00', resultado: 'Archivada por Johan.' }),
+      decision({ id: 'nueva', estado: 'cerrada', resueltaEn: '2026-10-20T09:00', resultado: 'Fusionado en GitHub.' }),
+    ] });
+    const consultas = crearConsultas({ almacen, reloj: new RelojFijo(), alertas: ALERTAS, costos: COSTOS });
+    expect(consultas.foto().decisiones.map((d) => d.id).sort()).toEqual(['nueva', 'pendiente', 'vieja']);
+    expect(consultas.historial().decisiones.map((d) => [d.id, d.estado, d.resultado])).toEqual([
+      ['nueva', 'cerrada', 'Fusionado en GitHub.'],
+      ['vieja', 'archivada', 'Archivada por Johan.'],
+    ]);
   });
 });
