@@ -57,15 +57,30 @@ function InsigniaDemostracion() {
 
 const BOTON_MARCA = 'grid size-6 shrink-0 place-items-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white';
 
-/** Insignia con el estado del servidor: En línea o Sin conexión. */
+const INSIGNIA = {
+  bien: ['bg-emerald-500/15 text-emerald-300 ring-emerald-400/40', 'bg-emerald-400'],
+  aviso: ['bg-amber-500/15 text-amber-300 ring-amber-400/40', 'bg-amber-400'],
+  mal: ['bg-red-500/15 text-red-300 ring-red-400/40', 'bg-red-400'],
+} as const;
+
+/**
+ * Insignia con el estado del servidor: En línea, Sin conexión o GitHub sin acceso (el token no
+ * sirve o le falta acceso), con el motivo al pasar el mouse, en lugar de fallar en silencio.
+ */
 function EstadoServidor() {
   const conexion = useMundo((s) => s.conexion);
-  const enLinea = conexion === 'en_linea';
+  const servidor = useMundo((s) => s.servidor);
+  const [tono, texto, titulo] =
+    conexion !== 'en_linea' ? ['mal', 'Sin conexión', 'El navegador no llega al servidor; reintenta cada pocos segundos.'] as const
+      : servidor.github === 'invalido' || servidor.github === 'sin_acceso' ? ['mal', 'GitHub sin acceso', servidor.motivo] as const
+      : servidor.github === 'sin_token' ? ['aviso', 'Sin GitHub', servidor.motivo] as const
+      : ['bien', 'En línea', servidor.tokenGithubVence
+        ? `El token de GitHub vence el ${fechaCorta(servidor.tokenGithubVence)} a las ${hora(servidor.tokenGithubVence)}.` : undefined] as const;
+  const [clase, punto] = INSIGNIA[tono];
   return (
-    <span className={cn('ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold ring-1',
-      enLinea ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-400/40' : 'bg-red-500/15 text-red-300 ring-red-400/40')}>
-      <span className={cn('size-1.5 rounded-full', enLinea ? 'animate-pulse bg-emerald-400' : 'bg-red-400')} />
-      {enLinea ? 'En línea' : 'Sin conexión'}
+    <span title={titulo} data-servidor={servidor.github} className={cn('ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ring-1', clase)}>
+      <span className={cn('size-1.5 rounded-full', punto, tono === 'bien' && 'animate-pulse')} />
+      {texto}
     </span>
   );
 }
