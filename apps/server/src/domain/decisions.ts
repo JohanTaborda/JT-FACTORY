@@ -1,11 +1,17 @@
 // Tipos de decisión, sus opciones y el orden de Juan (sección "Bandeja de decisiones").
-import type { Decision, PullRequest } from '@jt/shared';
+import type { Decision, Hallazgo, PullRequest } from '@jt/shared';
 
 const PESO: Record<Decision['prioridad'], number> = { urgente: 0, alta: 1, media: 2, baja: 3 };
 
-/** Decisiones pendientes en el orden de Juan: prioridad y, dentro de ella, la que más lleva esperando. */
-export const ordenarDecisiones = (ds: Decision[]) =>
-  ds.filter((d) => d.estado === 'pendiente').sort((a, b) => PESO[a.prioridad] - PESO[b.prioridad] || a.creada.localeCompare(b.creada));
+/**
+ * Decisiones pendientes en el orden de Juan: primero las urgentes, después las de un hallazgo
+ * crítico, después alta, media y baja. Dentro de cada grupo, la que más lleva esperando.
+ */
+export function ordenarDecisiones(ds: Decision[], hallazgos: Pick<Hallazgo, 'id' | 'severidad'>[] = []) {
+  const criticos = new Set(hallazgos.filter((h) => h.severidad === 'critica').map((h) => h.id));
+  const grupo = (d: Decision) => (d.prioridad === 'urgente' ? 0 : d.hallazgoId && criticos.has(d.hallazgoId) ? 1 : 1 + PESO[d.prioridad]);
+  return ds.filter((d) => d.estado === 'pendiente').sort((a, b) => grupo(a) - grupo(b) || a.creada.localeCompare(b.creada));
+}
 
 /** ¿`a` es más urgente que `b`? */
 export const masUrgente = (a: Decision['prioridad'], b: Decision['prioridad']) => PESO[a] < PESO[b];
