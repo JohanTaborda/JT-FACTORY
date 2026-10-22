@@ -17,7 +17,7 @@ describe('caso de uso: consultar la foto y las métricas', () => {
     expect(foto.servidor).toEqual({ github: 'invalido', motivo: 'GitHub rechaza el token (401).' });
     expect(foto.metricas).toMatchObject({ fecha: AHORA, prsPorRevisar: 1, esperanAJohan: 1 });
     expect(foto.niveles.esperan).toBe('ambar');
-    expect(foto.pendientes).toEqual({ curso: 11, uso: 9, errores: 12, hallazgos: 12 });
+    expect(foto.pendientes).toEqual({ curso: 11, errores: 12, hallazgos: 12 });
     expect(foto.prs).toHaveLength(1);
     expect(foto.decisiones).toHaveLength(1);
     expect(foto.actividad).toHaveLength(2);

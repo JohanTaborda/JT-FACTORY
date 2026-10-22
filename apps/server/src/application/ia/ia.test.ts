@@ -1,0 +1,329 @@
+import { describe, expect, it } from 'vitest';
+import type { ConfigModelos } from '@jt/shared';
+import { ALERTAS, AHORA, ids, prRemoto } from '../../../test/datos';
+import { AlmacenMemoria, IaFalsa, PublicadorMemoria, RelojFijo } from '../../../test/dobles';
+import { ErrorAccesoIA } from '../../ports/modelo-ia';
+import { crearDespacharDecision } from '../despachar-decision';
+import { crearProcesarEventoPr } from '../procesar-evento-pr';
+import { crearRevisarAlertas } from '../revisar-alertas';
+import { crearMonitorGithub } from '../monitor-github';
+import { crearAsistente } from './asistente';
+import { crearMonitorClaude } from './monitor-claude';
+
+const MODELOS: ConfigModelos = {
+  usos: {
+    conversacion: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium', respaldo: ['claude-haiku-5-5'] },
+    junta: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    opinion: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    memoria: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
+    bandeja: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
+    verificacion: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
+  },
+  presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
+};
+
+const PERSONAJES = {
+  mariana: { id: 'mariana', nombre: 'Mariana', cargo: 'Coordinadora de RevOps', areaId: 'revops' as const, perfil: '<trabajo>\nCargo: RevOps.\n</trabajo>\n<conversacion>\nTono: enérgica.\n</conversacion>' },
+  luisa: { id: 'luisa', nombre: 'Luisa', cargo: 'Coordinadora de DevSecOps', areaId: 'devsecops' as const, perfil: '<trabajo>\nCargo: DevSecOps.\n</trabajo>\n<conversacion>\nTono: calmada.\n</conversacion>' },
+  brayan: { id: 'brayan', nombre: 'Brayan', cargo: 'Coordinador de Calidad', areaId: 'qa' as const, perfil: '<trabajo>\nCargo: QA.\n</trabajo>\n<conversacion>\nTono: exigente.\n</conversacion>' },
+  juan: { id: 'juan', nombre: 'Juan', cargo: 'Asistente de Gerencia', areaId: 'gerencia' as const, perfil: '<trabajo>\nCargo: Asistente.\n</trabajo>\n<conversacion>\nTono: ordenado.\n</conversacion>' },
+};
+const BASE = 'Trabajas en JT Factory. Eres {{nombre}}, {{cargo}}.\nReglas: 1 o 2 párrafos.';
+const COORDINADORES = { gerencia: 'juan', devsecops: 'luisa', revops: 'mariana', qa: 'brayan' };
+
+/** Un servidor sobre un almacén: montarlo otra vez con el mismo almacén es reiniciarlo. */
+function montar(opciones: { almacen?: AlmacenMemoria; ia?: IaFalsa | null; reloj?: RelojFijo; alertas?: typeof ALERTAS; entorno?: { apiKey?: boolean; tokenFecha?: string } } = {}) {
+  const almacen = opciones.almacen ?? new AlmacenMemoria();
+  const publicador = new PublicadorMemoria();
+  const reloj = opciones.reloj ?? new RelojFijo();
+  const ia = opciones.ia === undefined ? new IaFalsa() : opciones.ia;
+  const alertas = opciones.alertas ?? ALERTAS;
+  const deps = { almacen, publicador, reloj, alertas, nuevoId: ids('x' + Math.random().toString(36).slice(2, 6)), coordinadorDe: (a: string) => COORDINADORES[a as keyof typeof COORDINADORES] ?? null };
+  const github = crearMonitorGithub({ publicador, tieneToken: false });
+  const monitor = crearMonitorClaude({
+    almacen, publicador, reloj, alertas, ia, modelos: MODELOS, estado: github.estado,
+    apiKey: !!opciones.entorno?.apiKey, tokenFecha: opciones.entorno?.tokenFecha ?? '2026-10-20',
+  });
+  const revisar = crearRevisarAlertas(deps, github, monitor);
+  const asistente = crearAsistente({ ...deps, ia, modelos: MODELOS, promptBase: BASE, personajes: PERSONAJES, monitor, alCambiarAcceso: revisar });
+  return { almacen, publicador, reloj, ia: ia as IaFalsa, monitor, revisar, asistente, deps, procesar: crearProcesarEventoPr(deps), despachar: crearDespacharDecision(deps) };
+}
+
+const fragmentos = () => {
+  const partes: string[] = [];
+  return { partes, alFragmento: (t: string) => partes.push(t) };
+};
+
+describe('chat con un personaje', () => {
+  it('responde con streaming, con su prompt de sistema (base + perfil) y el modelo de data/modelos.json', async () => {
+    const s = montar();
+    s.ia.respuestas = ['Hola Johan, aquí Mariana. Vamos con todo.'];
+    const f = fragmentos();
+    const r = await s.asistente.conversar('mariana', '¿Cómo vamos?', f.alFragmento);
+    expect(r.texto).toBe('Hola Johan, aquí Mariana. Vamos con todo.');
+    expect(f.partes.join('')).toBe(r.texto);
+    expect(f.partes.length).toBeGreaterThan(1);
+    const l = s.ia.llamadas[0];
+    expect(l).toMatchObject({ uso: 'conversacion', personajeId: 'mariana', modelo: MODELOS.usos.conversacion });
+    expect(l.sistema).toContain('Eres Mariana, Coordinadora de RevOps.');
+    expect(l.sistema).toContain('Tono: enérgica.');
+    expect(l.mensaje).toContain('<fabrica>');
+    expect(l.mensaje.trimEnd().endsWith('Johan: ¿Cómo vamos?')).toBe(true);
+    const c = s.almacen.leerConversacion('mariana')!;
+    expect(c.mensajes.map((m) => [m.rol, m.texto])).toEqual([['gerente', '¿Cómo vamos?'], ['coordinador', r.texto]]);
+  });
+
+  it('Luisa recibe el número real de PRs por revisar, y "sin dato" para errores en producción', async () => {
+    const s = montar();
+    s.procesar({ tipo: 'pr', pr: prRemoto() });
+    s.procesar({ tipo: 'pr', pr: prRemoto({ numero: 8, url: 'https://github.com/johan/prueba/pull/8' }) });
+    await s.asistente.conversar('luisa', '¿Cuántos PRs tengo por revisar?');
+    const m = s.ia.llamadas[0].mensaje;
+    expect(m).toContain('PRs por revisar: 2.');
+    expect(m).toContain('Errores en producción: sin dato (Sentry se conecta en la fase 12).');
+    expect(m).toContain('- PR #7 en johan/prueba');
+  });
+
+  it('el historial corto lleva los últimos 6 mensajes; lo anterior viaja como resumen hecho con Haiku', async () => {
+    const s = montar();
+    for (let i = 0; i < 3; i++) await s.asistente.conversar('mariana', `pregunta ${i}`);
+    expect(s.ia.llamadas.every((l) => l.uso === 'conversacion')).toBe(true);   // 6 mensajes: caben todos
+    // Con la 4.ª pregunta son 7: el primero sale de la ventana y se resume antes de responder.
+    s.ia.respuestas = ['Resumen: hablaron de la pregunta 0.', 'Respuesta 3'];
+    await s.asistente.conversar('mariana', 'pregunta 3');
+    const [resumen, chat] = s.ia.llamadas.slice(-2);
+    expect(resumen).toMatchObject({ uso: 'memoria', modelo: MODELOS.usos.memoria, personajeId: 'mariana' });
+    expect(resumen.mensaje).toContain('pregunta 0');
+    expect(chat.mensaje).toContain('<resumen_anterior>\nResumen: hablaron de la pregunta 0.');
+    expect((chat.mensaje.match(/^(Johan|Mariana): /gm) ?? []).length).toBe(6);
+    expect(chat.mensaje).not.toContain('Johan: pregunta 0');
+    // La siguiente pregunta resume solo lo nuevo que salió, junto con el resumen anterior.
+    s.ia.respuestas = ['Resumen: preguntas 0 y 1.', 'Respuesta 4'];
+    await s.asistente.conversar('mariana', 'pregunta 4');
+    const nuevo = s.ia.llamadas.at(-2)!;
+    expect(nuevo.mensaje).toContain('Resumen: hablaron de la pregunta 0.');
+    expect(nuevo.mensaje).toContain('pregunta 1');
+  });
+
+  it('solo conversan los personajes con perfil (no los figurantes ni Johan)', async () => {
+    const s = montar();
+    await expect(s.asistente.conversar('tester-1', 'hola')).rejects.toThrow('no conversa');
+    expect(s.ia.llamadas).toEqual([]);
+  });
+});
+
+describe('memoria', () => {
+  it('al cerrar, Haiku resume la conversación y extrae hechos; tras reiniciar, Mariana los recuerda', async () => {
+    const almacen = new AlmacenMemoria();
+    const s = montar({ almacen });
+    await s.asistente.conversar('mariana', 'Quiero lanzar la campaña de Delta en noviembre.');
+    s.ia.respuestas = [JSON.stringify({ resumen: 'Johan quiere lanzar la campaña de Delta en noviembre.', hechos: ['Campaña de Delta en noviembre'], importancia: 4 })];
+    const r = await s.asistente.cerrar('mariana');
+    expect(r).toEqual({ memorias: 2 });
+    expect(s.ia.llamadas.at(-1)).toMatchObject({ uso: 'memoria', modelo: MODELOS.usos.memoria });
+    expect(almacen.leerConversacion('mariana')).toBeNull();
+
+    // Otro día, otro proceso: las memorias viven en el almacén.
+    const otro = montar({ almacen, reloj: new RelojFijo('2026-10-21T09:00') });
+    await otro.asistente.conversar('mariana', '¿Te acuerdas de lo que hablamos?');
+    const m = otro.ia.llamadas[0].mensaje;
+    expect(m).toContain('<memorias>\n- 20 oct: Johan quiere lanzar la campaña de Delta en noviembre.');
+    expect(m).toContain('Campaña de Delta en noviembre');
+    expect(m).not.toContain('Quiero lanzar la campaña');          // la conversación vieja no viaja como historial
+  });
+
+  it('si el resumen no cumple el formato, reintenta una vez; si vuelve a fallar, guarda lo dicho sin inventar', async () => {
+    const s = montar();
+    await s.asistente.conversar('mariana', 'Revisa el presupuesto de la campaña.');
+    s.ia.respuestas = ['esto no es JSON', 'tampoco'];
+    const r = await s.asistente.cerrar('mariana');
+    expect(r).toEqual({ memorias: 1 });
+    expect(s.almacen.memorias[0]).toMatchObject({ tipo: 'resumen', coordinadorId: 'mariana' });
+    expect(s.almacen.memorias[0].contenido).toContain('Revisa el presupuesto de la campaña.');
+  });
+
+  it('cerrar sin conversación abierta no llama a Claude', async () => {
+    const s = montar();
+    expect(await s.asistente.cerrar('mariana')).toEqual({ memorias: 0 });
+    expect(s.ia.llamadas).toEqual([]);
+  });
+
+  it('las decisiones de Johan quedan como memoria del coordinador del área afectada', () => {
+    const s = montar();
+    s.procesar({ tipo: 'pr', pr: prRemoto() });
+    const d = s.almacen.decisiones[0];
+    expect(s.despachar(d.id, 'archivar')).toEqual({ ok: true });
+    expect(s.almacen.memorias).toEqual([expect.objectContaining({ coordinadorId: 'luisa', tipo: 'decision' })]);
+    expect(s.almacen.memorias[0].contenido).toContain('Johan eligió «Archivar»');
+  });
+});
+
+describe('opinión formal', () => {
+  const valida = { veredicto: 'dudosa', razones: ['El equipo está ocupado.'], riesgos: ['Retrasar el lanzamiento.'], recomendacion: 'Esperar una semana.' };
+
+  it('responde JSON validado con Zod, con al menos un riesgo, y queda como memoria', async () => {
+    const s = montar();
+    s.ia.respuestas = ['Claro:\n```json\n' + JSON.stringify(valida) + '\n```'];
+    const o = await s.asistente.opinion('mariana', 'Lanzar el chat con IA este mes');
+    expect(o).toEqual(valida);
+    expect(s.ia.llamadas[0]).toMatchObject({ uso: 'opinion', modelo: MODELOS.usos.opinion });
+    expect(s.ia.llamadas[0].mensaje).toContain('Lanzar el chat con IA este mes');
+    expect(s.almacen.memorias[0]).toMatchObject({ tipo: 'opinion', coordinadorId: 'mariana' });
+  });
+
+  it('si no cumple (por ejemplo, sin riesgos), reintenta una vez; si vuelve a fallar, lo dice', async () => {
+    const s = montar();
+    s.ia.respuestas = [JSON.stringify({ ...valida, riesgos: [] }), JSON.stringify(valida)];
+    expect(await s.asistente.opinion('mariana', 'Idea')).toEqual(valida);
+    expect(s.ia.llamadas).toHaveLength(2);
+    expect(s.ia.llamadas[1].mensaje).toContain('no cumplió el formato');
+
+    const t = montar();
+    t.ia.respuestas = ['nada', 'nada'];
+    await expect(t.asistente.opinion('mariana', 'Idea')).rejects.toThrow('no llegó en el formato');
+  });
+
+  it('sin idea explícita evalúa el último mensaje de Johan en la conversación', async () => {
+    const s = montar();
+    await s.asistente.conversar('mariana', 'Subir el precio del plan Pro.');
+    s.ia.respuestas = [JSON.stringify(valida)];
+    await s.asistente.opinion('mariana');
+    expect(s.ia.llamadas.at(-1)!.mensaje).toContain('Subir el precio del plan Pro.');
+  });
+});
+
+describe('junta con IA', () => {
+  it('convocar: Johan y los participantes van a la sala (en_junta); la junta se guarda', () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa', 'brayan'], 'Lanzamiento de Delta');
+    expect(j).toMatchObject({ estado: 'convocando', participantes: ['mariana', 'luisa', 'brayan'], tema: 'Lanzamiento de Delta' });
+    expect(s.almacen.leerJuntaActiva()!.id).toBe(j.id);
+    const movidos = s.publicador.mensajes.filter((m) => m.tipo === 'personaje.estado').map((m) => m.tipo === 'personaje.estado' && `${m.id}:${m.estado}`);
+    expect(movidos).toEqual(['johan:en_junta', 'mariana:en_junta', 'luisa:en_junta', 'brayan:en_junta']);
+    expect(() => s.asistente.convocar(['juan'])).toThrow('Ya hay una junta');
+  });
+
+  it('cada participante responde en orden, desde su área (su perfil y su contexto), con streaming', async () => {
+    const s = montar();
+    s.procesar({ tipo: 'pr', pr: prRemoto() });
+    const j = s.asistente.convocar(['mariana', 'luisa', 'brayan'], 'Lanzamiento');
+    s.ia.respuestas = ['Mariana opina.', 'Luisa opina.', 'Brayan opina.'];
+    const turnos: string[] = [];
+    await s.asistente.mensajeJunta(j.id, '¿Lanzamos el viernes?', (autorId, t) => { if (!turnos.includes(autorId)) turnos.push(autorId); void t; });
+    expect(turnos).toEqual(['mariana', 'luisa', 'brayan']);
+    expect(s.ia.llamadas.map((l) => [l.uso, l.personajeId])).toEqual([['junta', 'mariana'], ['junta', 'luisa'], ['junta', 'brayan']]);
+    expect(s.ia.llamadas[1].sistema).toContain('Eres Luisa');
+    expect(s.ia.llamadas[1].mensaje).toContain('PRs por revisar: 1.');
+    expect(s.ia.llamadas[1].mensaje).toContain('Mariana: Mariana opina.');      // oye lo que dijeron antes
+    const guardada = s.almacen.leerJunta(j.id)!;
+    expect(guardada.mensajes.map((m) => m.autorId)).toEqual(['johan', 'mariana', 'luisa', 'brayan']);
+  });
+
+  it('terminar: vuelven a su puesto, Juan resume las conclusiones y queda como memoria de los participantes', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Lanzamiento');
+    await s.asistente.mensajeJunta(j.id, '¿Lanzamos?');
+    s.publicador.mensajes = [];
+    s.ia.respuestas = ['Conclusión: lanzar el lunes con pruebas completas.'];
+    await s.asistente.terminarJunta(j.id);
+    const estados = s.publicador.mensajes.filter((m) => m.tipo === 'personaje.estado').map((m) => m.tipo === 'personaje.estado' && `${m.id}:${m.estado}`);
+    expect(estados).toEqual(['johan:inactivo', 'mariana:inactivo', 'luisa:inactivo']);
+    const terminada = s.almacen.leerJunta(j.id)!;
+    expect(terminada).toMatchObject({ estado: 'terminada', fin: AHORA });
+    expect(terminada.mensajes.at(-1)).toMatchObject({ autorId: 'juan', texto: 'Conclusión: lanzar el lunes con pruebas completas.' });
+    expect(s.ia.llamadas.at(-1)!.personajeId).toBe('juan');
+    expect(s.almacen.memorias.map((m) => m.coordinadorId).sort()).toEqual(['luisa', 'mariana']);
+    expect(s.almacen.leerJuntaActiva()).toBeNull();
+  });
+});
+
+describe('uso del plan', () => {
+  it('cada llamada suma su consumo (entrada + salida + escritura de caché) y se publica, con la lectura aparte', async () => {
+    const s = montar();
+    await s.asistente.conversar('mariana', 'Hola');
+    expect(s.almacen.consumo).toEqual([{
+      fecha: AHORA, uso: 'conversacion', personajeId: 'mariana', modelo: 'claude-sonnet-5-5', entrada: 1000, salida: 200, cacheEscritura: 100, cacheLectura: 3000,
+    }]);
+    const c = s.publicador.ultimo('consumo.actualizado')!.consumo;
+    expect(c).toMatchObject({ usados: 1300, cacheLectura: 3000, porUso: { conversacion: 1300 }, porPersonaje: { mariana: 1300 } });
+    expect(s.publicador.ultimo('metricas.actualizadas')!.metricas.usoPlanSemana).toBe(c.porcentaje);
+  });
+
+  it('con un tope bajo llega el aviso del 80 %; al 100 % quedan en pausa los carriles y el chat sigue', async () => {
+    const s = montar({ alertas: { ...ALERTAS, usoPlanTopeSemanal: 1500 } });
+    await s.asistente.conversar('mariana', 'Hola');                       // 1300 de 1500: 86,7 %
+    s.revisar();
+    expect(s.almacen.decisiones.find((d) => d.alerta?.clave === 'uso_plan')).toMatchObject({ prioridad: 'alta', estado: 'pendiente' });
+    await s.asistente.conversar('mariana', '¿Sigues ahí?');               // pasa del 100 %
+    expect(s.publicador.ultimo('consumo.actualizado')!.consumo.carrilesEnPausa).toBe(true);
+    s.revisar();
+    expect(s.almacen.decisiones.find((d) => d.alerta?.clave === 'uso_plan' && d.estado === 'pendiente')!.titulo).toContain('carriles en pausa');
+    await expect(s.asistente.conversar('mariana', 'Otra más')).resolves.toBeTruthy();
+  });
+});
+
+describe('token de Claude', () => {
+  it('si Claude rechaza el token: alerta inmediata e insignia "Claude sin acceso", en vez de fallar en silencio', async () => {
+    const s = montar();
+    s.ia.respuestas = [new ErrorAccesoIA('Claude rechaza el token del plan (authentication_failed).')];
+    await expect(s.asistente.conversar('mariana', 'Hola')).rejects.toThrow('Claude rechaza el token');
+    expect(s.monitor.servidor()).toMatchObject({ claude: 'invalido' });
+    expect(s.publicador.ultimo('servidor.estado')!.servidor).toMatchObject({ claude: 'invalido' });
+    expect(s.almacen.decisiones.find((d) => d.alerta?.clave === 'token_claude_acceso')).toMatchObject({ prioridad: 'urgente', estado: 'pendiente' });
+  });
+
+  it('con ANTHROPIC_API_KEY en el entorno no usa la IA: alerta clara e insignia', async () => {
+    const s = montar({ entorno: { apiKey: true } });
+    expect(s.monitor.servidor()).toMatchObject({ claude: 'api_key' });
+    await expect(s.asistente.conversar('mariana', 'Hola')).rejects.toThrow('ANTHROPIC_API_KEY');
+    expect(s.ia.llamadas).toEqual([]);
+    s.revisar();
+    expect(s.almacen.decisiones.find((d) => d.alerta?.clave === 'token_claude_acceso')!.titulo).toContain('ANTHROPIC_API_KEY');
+  });
+
+  it('sin token no hay IA: el chat lo dice y no se llama a Claude', async () => {
+    const s = montar({ ia: null });
+    expect(s.monitor.servidor()).toMatchObject({ claude: 'sin_token' });
+    await expect(s.asistente.conversar('mariana', 'Hola')).rejects.toThrow('CLAUDE_CODE_OAUTH_TOKEN');
+  });
+
+  it('vence un año después de CLAUDE_TOKEN_FECHA: aviso 30 días antes', () => {
+    const s = montar({ entorno: { tokenFecha: '2025-11-05' } });
+    expect(s.monitor.servidor()).toMatchObject({ tokenClaudeVence: '2026-11-05T00:00' });
+    s.revisar();
+    expect(s.almacen.decisiones.find((d) => d.alerta?.clave === 'token_claude_vence')!.titulo).toBe('El token del plan de Claude vence en 15 días');
+  });
+
+  it('verifica al arrancar solo si la última verificación tiene más de 12 horas (o cambió el token)', async () => {
+    const almacen = new AlmacenMemoria();
+    const s = montar({ almacen });
+    expect(await s.monitor.alArrancar()).toBe(true);                     // nunca se había verificado
+    expect(s.ia.llamadas).toEqual([expect.objectContaining({ uso: 'verificacion', modelo: MODELOS.usos.verificacion })]);
+    expect(s.monitor.servidor()).toMatchObject({ claude: 'ok', claudeVerificado: AHORA });
+
+    const reinicio = montar({ almacen, reloj: new RelojFijo('2026-10-20T21:59') });
+    expect(await reinicio.monitor.alArrancar()).toBe(false);             // 11 h 59 min después: no gasta
+    expect(reinicio.ia.llamadas).toEqual([]);
+    expect(reinicio.monitor.servidor()).toMatchObject({ claude: 'ok', claudeVerificado: AHORA });
+
+    const otroDia = montar({ almacen, reloj: new RelojFijo('2026-10-20T22:01') });
+    expect(await otroDia.monitor.alArrancar()).toBe(true);
+
+    const otroToken = montar({ almacen, reloj: new RelojFijo('2026-10-20T22:02') });
+    otroToken.ia.huellaToken = 'c2';
+    expect(await otroToken.monitor.alArrancar()).toBe(true);
+  });
+
+  it('"Verificar conexión" siempre llama; un token inválido queda guardado y no se vuelve a probar al reiniciar', async () => {
+    const almacen = new AlmacenMemoria();
+    const s = montar({ almacen });
+    s.ia.respuestas = [new ErrorAccesoIA('rechazado')];
+    expect(await s.monitor.verificar()).toMatchObject({ claude: 'invalido' });
+    const reinicio = montar({ almacen, reloj: new RelojFijo('2026-10-20T11:00') });
+    await reinicio.monitor.alArrancar();
+    expect(reinicio.ia.llamadas).toEqual([]);
+    expect(reinicio.monitor.servidor()).toMatchObject({ claude: 'invalido' });
+    reinicio.revisar();
+    expect(almacen.decisiones.find((d) => d.alerta?.clave === 'token_claude_acceso')).toBeTruthy();
+  });
+});
