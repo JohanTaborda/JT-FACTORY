@@ -2,6 +2,69 @@
 
 Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 12 cierra en `v1.0.0`.
 
+## [v0.8.0] · 2026-10-22 · Fase 8: bandeja de decisiones real
+
+### feat
+- **server:** despachador de acciones (`application/despachar-decision.ts`).
+  - Cada acción de una tarjeta ejecuta su caso de uso. Hoy funcionan *Archivar* y *Ya la atendí*.
+  - Las de fases posteriores responden con su fase: 11 para fusionar, corridas y peticiones; 12 para hallazgos.
+  - El servidor y la interfaz usan la misma tabla (`accionPendiente`, en `@jt/shared`).
+  - Nunca se resuelve una decisión sola.
+- **server:** orden de Juan por reglas: urgentes, después las de un hallazgo crítico, después alta, media y baja. Dentro de cada grupo, la que más lleva esperando.
+- **server:** historial global en SQLite.
+  - Guarda las decisiones resueltas, archivadas y cerradas, con la acción, la fecha y el resultado.
+  - Se consulta en `GET /api/historial` y también va en la foto.
+- **alerts:** una sola alerta de PRs estancados, con la lista de PRs y "Ver en GitHub" por PR.
+- **alerts:** alertas del token de GitHub.
+  - Por vencer, con menos de 30 días. La fecha sale del encabezado `github-authentication-token-expiration`.
+  - Inválido (401) o sin acceso (403): alerta urgente inmediata.
+- **alerts:** reglas de uso del plan (aviso al pasar del 80 %, pausa al 100 %) y token de Claude por vencer. Están probadas y reciben datos en la fase 9.
+- **engine:** CI en rojo en un PR: hito IMPORTANTE en Actividad.
+- **engine:** una alerta archivada o atendida no vuelve mientras su condición no traiga algo nuevo, también después de reiniciar el servidor.
+- **engine:** estado "cerrada" cuando la condición de una decisión desaparece por un evento real. Pasa con una alerta resuelta en GitHub, con un token que vuelve a funcionar y con un PR fusionado o cerrado en GitHub. El historial dice por qué.
+- **github:** la insignia del servidor dice si GitHub rechaza el token o le falta acceso, en lugar de fallar en silencio. El token se identifica por una huella HMAC; nunca se guarda.
+- **shared:** acción `atender`, estado `cerrada`, campos `enlaces`, `alerta` y `resultado` en la decisión, y mensaje `servidor.estado`. `decision.resuelta` ahora incluye estado, resultado y fecha.
+- **web:** pestañas Bandeja | Historial en la columna izquierda.
+  - La alerta muestra su lista de PRs.
+  - La tarjeta de un PR con el CI en rojo lleva una marca roja.
+  - Los botones de fases futuras se ven deshabilitados con su fase.
+- **web:** la insignia del servidor puede decir En línea, Sin conexión, GitHub sin acceso o Sin GitHub, con el motivo o el vencimiento del token al pasar el mouse.
+- **web:** quietud por defecto fuera del modo Demostración.
+  - No hay café, charlas ni giros de cabeza.
+  - Todos empiezan sentados y sin teclear; solo los mensajes del servidor los mueven.
+  - Las luces de los racks parpadean solo mientras Desarrollo tiene un paso en curso.
+- **web:** pantallas de los puestos.
+  - Se encienden solo cuando quien está en el puesto teclea, con una ilustración animada por área y sin texto legible.
+  - El PC de Johan muestra la bandeja mientras hay decisiones esperando.
+  - Hay una textura por área, que se redibuja a 4 cuadros por segundo y solo si está encendida.
+  - El plano sale de la cara del monitor del Furniture Kit, sin coordenadas a mano.
+
+### test
+- Vitest: 128 pruebas (79 en la v0.7.0).
+  - El orden de Juan, las reglas de alerta con reloj fijo, el motor, el despachador y el historial.
+  - La migración de SQLite y el token de GitHub: vencimiento, huella, 401 y 403.
+  - La consulta periódica y el reinicio del servidor sobre el mismo almacén.
+
+### ci
+- GitHub Actions en cada pull request hacia `develop` o `main`. Ninguno de los dos checks usa secretos ni el `.env`.
+  - `pruebas`: instalación con `--frozen-lockfile`, chequeo de tipos, Vitest y build de la web.
+  - `titulo-pr`: el título del PR debe cumplir Conventional Commits.
+- Concurrencia por PR con `cancel-in-progress` y tiempo máximo por job (15 y 5 minutos). Las acciones están fijadas a un commit exacto.
+
+### build
+- Node 24 fijado con `.nvmrc` y `engines` en el `package.json` de la raíz.
+- Migración `0001_historial` de SQLite.
+  - Suma la columna `resuelta_en`.
+  - Pasa a "cerrada" las tarjetas que la fase 7 cerró por GitHub.
+
+### docs
+- El documento detalla la fase 8, la quietud por defecto y las pantallas de los puestos.
+- El documento suma la acción atender, el estado cerrada y `servidor.estado`.
+- El README describe el CI y la fase 8.
+
+### chore
+- Versión 0.8.0 en los `package.json` del monorepo.
+
 ## [v0.7.0] · 2026-10-21 · Fase 7: servidor y motor de la oficina
 
 ### feat
