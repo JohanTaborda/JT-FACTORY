@@ -3,7 +3,7 @@
 // configuración de alertas y costos. En la Etapa A los produce la fuente de ejemplo; en la
 // Etapa B, el servidor.
 
-import type { AreaId, CarrilId, Corrida, Decision, EstadoPersonaje, Hallazgo, Junta, Metricas, Peticion, AccionDecision } from './modelo';
+import type { AreaId, CarrilId, Corrida, Decision, EstadoDecision, EstadoPersonaje, Hallazgo, Junta, Metricas, Peticion, AccionDecision } from './modelo';
 
 export type EtiquetaActividad = 'IMPORTANTE' | 'CRÍTICO' | 'MENOR' | 'DECISIÓN';
 
@@ -90,10 +90,15 @@ export type MensajeMundo =
   | { tipo: 'decision.nueva'; decision: Decision }
   /** Cambió una decisión pendiente, por ejemplo Juan la subió de prioridad. */
   | { tipo: 'decision.actualizada'; decision: Decision }
-  | { tipo: 'decision.resuelta'; id: string; eleccion: string; accion: AccionDecision }
+  /**
+   * La decisión salió de la bandeja: resuelta o archivada por Johan (con la opción y la acción
+   * ejecutada) o cerrada porque su condición desapareció por un evento real (sin acción).
+   */
+  | { tipo: 'decision.resuelta'; id: string; estado: Exclude<EstadoDecision, 'pendiente'>; eleccion?: string; accion?: AccionDecision; resultado?: string; resueltaEn: string }
   | { tipo: 'hallazgo.nuevo'; hallazgo: Hallazgo }
   | { tipo: 'hallazgo.actualizado'; hallazgo: Hallazgo }
   | { tipo: 'metricas.actualizadas'; metricas: Metricas; niveles?: Niveles }
+  | { tipo: 'servidor.estado'; servidor: EstadoServidor }
   | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad }
   | { tipo: 'junta.actualizada'; junta: Junta }
   | { tipo: 'peticion.actualizada'; peticion: Peticion };
@@ -114,8 +119,23 @@ export type Niveles = Record<ContadorId, Nivel>;
  */
 export type FuentesPendientes = Partial<Record<ContadorId, number>>;
 
+/**
+ * Estado de las conexiones del servidor (por ahora GitHub), para la insignia de la barra superior.
+ * - revisando: todavía no termina la primera consulta.
+ * - sin_token: falta GITHUB_TOKEN en el .env.
+ * - invalido: GitHub rechaza el token (401).
+ * - sin_acceso: el token funciona, pero no puede leer algo que necesita (403).
+ */
+export interface EstadoServidor {
+  github: 'revisando' | 'ok' | 'sin_token' | 'invalido' | 'sin_acceso';
+  motivo?: string;
+  /** Vencimiento del token de GitHub (Bogotá), según la respuesta de GitHub. */
+  tokenGithubVence?: string;
+}
+
 /** Foto completa que devuelve GET /api/estado. Las áreas y los personajes salen de data/. */
 export interface FotoServidor {
+  servidor: EstadoServidor;
   metricas: Metricas;
   niveles: Niveles;
   pendientes: FuentesPendientes;
@@ -124,6 +144,7 @@ export interface FotoServidor {
   ritmo: SemanaEntregas[];
   prs: PullRequest[];
   issues: IssueSentry[];
+  /** Las pendientes y las últimas del historial (resueltas, archivadas y cerradas). */
   decisiones: Decision[];
   actividad: LineaActividad[];
   corridas: Corrida[];
