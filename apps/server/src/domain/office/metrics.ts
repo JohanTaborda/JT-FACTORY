@@ -1,20 +1,22 @@
 // Contadores de la barra superior, calculados con datos reales (sección "Interfaz de usuario").
-// En la fase 7 solo hay GitHub y la bandeja; el resto de fuentes se conecta después.
+// GitHub, la bandeja y el uso del plan; el resto de fuentes se conecta después.
 import type { Decision, FuentesPendientes, Metricas, PullRequest, SemanaEntregas } from '@jt/shared';
 import { horasEntre, lunesDe } from '@jt/shared';
 
 /** Contadores sin fuente todavía, con la fase en que se conectan: muestran "—". */
-export const FUENTES_PENDIENTES: FuentesPendientes = { curso: 11, uso: 9, errores: 12, hallazgos: 12 };
+export const FUENTES_PENDIENTES: FuentesPendientes = { curso: 11, errores: 12, hallazgos: 12 };
 
 export interface DatosMetricas {
   prs: PullRequest[];
   decisiones: Decision[];
+  /** Porcentaje del consumo de la semana frente al tope (ver domain/ia/consumo.ts). */
+  usoPlan?: number;
 }
 
 /** PRs que esperan revisión: abiertos y sin borradores, sin importar el CI. */
 export const porRevisar = (prs: PullRequest[]) => prs.filter((p) => p.estado === 'abierto' && !p.borrador);
 
-export function calcularMetricas({ prs, decisiones }: DatosMetricas, ahora: string): Metricas {
+export function calcularMetricas({ prs, decisiones, usoPlan = 0 }: DatosMetricas, ahora: string): Metricas {
   const abiertos = porRevisar(prs);
   const lunes = lunesDe(ahora);
   return {
@@ -28,7 +30,7 @@ export function calcularMetricas({ prs, decisiones }: DatosMetricas, ahora: stri
     usuariosAfectados24h: 0,
     hallazgosAbiertos: 0,
     hallazgosCriticos: 0,
-    usoPlanSemana: 0,
+    usoPlanSemana: usoPlan,
     esperanAJohan: decisiones.filter((d) => d.estado === 'pendiente').length,
   };
 }
