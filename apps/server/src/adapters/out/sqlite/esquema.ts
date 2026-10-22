@@ -13,6 +13,8 @@ export const decisiones = sqliteTable('decisiones', {
   id: text('id').primaryKey(),
   estado: text('estado').notNull(),
   creada: text('creada').notNull(),
+  /** Cuándo salió de la bandeja (resuelta, archivada o cerrada): ordena el historial. */
+  resueltaEn: text('resuelta_en'),
   datos: text('datos', { mode: 'json' }).$type<Decision>().notNull(),
 });
 

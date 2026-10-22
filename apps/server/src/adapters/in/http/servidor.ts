@@ -3,7 +3,7 @@
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyRequest } from 'fastify';
-import { esquemaLogin, esquemaResolverDecision, type FotoServidor } from '@jt/shared';
+import { esquemaLogin, esquemaResolverDecision, type Decision, type FotoServidor } from '@jt/shared';
 import type { EventoGithub } from '../../../domain/office/engine';
 import type { ResultadoSesion } from '../../../application/iniciar-sesion';
 import type { ResultadoDecision } from '../../../application/despachar-decision';
@@ -17,7 +17,7 @@ const DURACION_MS = 7 * 24 * 3_600_000;
 export const RUTAS_PUBLICAS = new Set(['POST /api/login', 'POST /api/webhooks/github']);
 
 export interface DepsServidor {
-  consultas: { foto: () => FotoServidor; metricas: () => unknown };
+  consultas: { foto: () => FotoServidor; metricas: () => unknown; historial: () => { decisiones: Decision[] } };
   despacharDecision: (id: string, opcionId: string) => ResultadoDecision;
   iniciarSesion: (contrasena: string) => ResultadoSesion;
   procesarEventoGithub: (evento: EventoGithub) => void;
@@ -80,6 +80,7 @@ export function crearServidor(deps: DepsServidor) {
     api.get('/api/sesion', async () => ({ ok: true }));
     api.get('/api/estado', async () => deps.consultas.foto());
     api.get('/api/metricas', async () => deps.consultas.metricas());
+    api.get('/api/historial', async () => deps.consultas.historial());
 
     api.post<{ Params: { id: string } }>('/api/decisiones/:id', async (req, reply) => {
       const cuerpo = esquemaResolverDecision.safeParse(req.body);
