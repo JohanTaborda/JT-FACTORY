@@ -38,8 +38,13 @@ describe('métricas de la barra superior', () => {
     expect(calcularMetricas({ prs: [], decisiones }, AHORA).esperanAJohan).toBe(2);
   });
 
-  it('marca las fuentes que se conectan en fases posteriores', () => {
-    expect(FUENTES_PENDIENTES).toEqual({ curso: 11, uso: 9, errores: 12, hallazgos: 12 });
+  it('marca las fuentes que se conectan en fases posteriores (Uso del plan ya está conectado)', () => {
+    expect(FUENTES_PENDIENTES).toEqual({ curso: 11, errores: 12, hallazgos: 12 });
+  });
+
+  it('Uso del plan: el porcentaje del consumo de la semana', () => {
+    expect(calcularMetricas({ prs: [], decisiones: [], usoPlan: 42.5 }, AHORA).usoPlanSemana).toBe(42.5);
+    expect(calcularMetricas({ prs: [], decisiones: [] }, AHORA).usoPlanSemana).toBe(0);
   });
 });
 
