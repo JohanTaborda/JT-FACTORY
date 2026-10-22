@@ -135,10 +135,12 @@ export const decisionesMock: Decision[] = [
     ],
   }),
   decision({
-    id: 'd-alerta-pr-28', tipo: 'alerta', titulo: 'El PR #28 lleva 3 días esperando',
-    contexto: 'Recordatorio de reservas por correo (app-reservas, corrida #7). Juan lo sube porque pasa de 2 días sin revisar.',
-    areaOrigenId: 'gerencia', corridaId: 'c-7', prUrl: 'https://github.com/jtaborda/app-reservas/pull/28', prioridad: 'alta', creada: haceHoras(2),
-    opciones: [{ id: 'archivar', texto: 'Archivar', accion: 'archivar' }],
+    id: 'd-alerta-pr-28', tipo: 'alerta', titulo: '1 PR lleva más de 2 días esperando',
+    contexto: 'El más antiguo es jtaborda/app-reservas#28, con 3 días.',
+    areaOrigenId: 'devsecops', prioridad: 'alta', creada: haceHoras(2),
+    enlaces: [{ texto: 'jtaborda/app-reservas#28 · Recordatorio de reservas por correo · 3 días', url: 'https://github.com/jtaborda/app-reservas/pull/28' }],
+    alerta: { clave: 'prs_estancados', condicion: 'https://github.com/jtaborda/app-reservas/pull/28' },
+    opciones: [{ id: 'atender', texto: 'Ya la atendí', accion: 'atender' }, { id: 'archivar', texto: 'Archivar', accion: 'archivar' }],
   }),
   decision({
     id: 'd-reintentos-10', tipo: 'reintentos_agotados', titulo: 'La corrida #10 falló 3 veces en Diseño de datos',

@@ -9,6 +9,7 @@ La especificación completa está en [`docs/oficina-factory.md`](docs/oficina-fa
 - **Etapa A (diseño):** terminada (`v0.6.0`). Escena, figuras, animaciones e interfaz.
 - **Etapa B (servicio):** en curso.
   - **Fase 7:** servidor, motor de la oficina e inicio de sesión. La barra superior y la bandeja leen tus PRs reales de GitHub.
+  - **Fase 8:** bandeja de decisiones real. Cada acción ejecuta su caso de uso (las de fases futuras se ven deshabilitadas con su fase), Juan ordena la bandeja por reglas y el Historial guarda lo resuelto, archivado y cerrado. Alertas de PRs estancados, CI en rojo y token de GitHub (por vencer, inválido o sin acceso). Fuera del modo Demostración la oficina está quieta: nadie camina ni teclea sin un evento real, y las pantallas de los puestos se encienden solo con trabajo.
 
 ## Requisitos
 
@@ -64,6 +65,11 @@ pnpm typecheck     # revisa los tipos de todo el monorepo
 pnpm build         # compila el frontend en apps/web/dist
 pnpm --filter server db:generar   # genera una migración nueva si cambia el esquema de SQLite
 ```
+
+**CI:** en cada pull request hacia `develop` o `main`, GitHub Actions corre dos checks:
+
+- `pruebas`: instalación, chequeo de tipos, Vitest y build de la web (`.github/workflows/ci.yml`).
+- `titulo-pr`: el título del PR debe cumplir Conventional Commits (`.github/workflows/titulo-pr.yml`).
 
 ## Estructura
 

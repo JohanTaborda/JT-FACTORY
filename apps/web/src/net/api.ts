@@ -3,7 +3,7 @@
 // las muestra deshabilitadas con su fase). En modo Demostración se resuelven en el navegador con
 // los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
-import type { ArchivoAdjunto, Brief, CarrilId, Corrida, Decision, Junta, Peticion } from '@jt/shared';
+import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Corrida, Decision, Junta, Peticion } from '@jt/shared';
 import { ahora } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
@@ -98,7 +98,7 @@ function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: str
     if (peticion) useUi.getState().abrirBrief(peticion.id);
     return;
   }
-  emitir({ tipo: 'decision.resuelta', id, eleccion: opcionId, accion: o.accion });
+  emitir({ tipo: 'decision.resuelta', id, eleccion: opcionId, accion: o.accion, ...efectoEjemplo(d, o.accion), resueltaEn: ahora() });
   liberarEspera(id, emitir);
   // Las corridas del guion siguen su propio recorrido con la decisión tomada.
   if (corrida && corridasGuiadas.has(corrida.id)) return;
@@ -111,9 +111,28 @@ function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: str
     case 'pedir_cambios': if (corrida) pedirCambios(d, corrida, instruccion); break;
     case 'cancelar_corrida': if (corrida) cancelarCorrida(corrida); break;
     case 'archivar':
+    case 'atender':
     case 'crear_peticion':
       break;
   }
+}
+
+/** Cómo queda una decisión de ejemplo y qué pasó, para el Historial (como lo dice el servidor). */
+function efectoEjemplo(d: Decision, accion: AccionDecision): { estado: 'resuelta' | 'archivada'; resultado: string } {
+  if (accion === 'archivar') return { estado: 'archivada', resultado: 'Archivada por Johan.' };
+  const texto: Record<AccionDecision, string> = {
+    aprobar_paso: d.tipo === 'revisar_pr' ? 'PR fusionado.' : 'Paso aprobado: la corrida sigue.',
+    pedir_cambios: 'Cambios pedidos: la corrida vuelve a un paso anterior.',
+    cancelar_corrida: 'Corrida cancelada.',
+    abrir_correccion: 'Corrección abierta.',
+    descartar_hallazgo: 'Hallazgo descartado.',
+    responder_brief: 'Preguntas respondidas: el brief sale hacia el área.',
+    seguir_con_supuestos: 'El brief sale con los supuestos de Juan.',
+    crear_peticion: 'Petición creada.',
+    atender: 'Atendida por Johan.',
+    archivar: 'Archivada por Johan.',
+  };
+  return { estado: 'resuelta', resultado: texto[accion] };
 }
 
 function aprobarPaso(d: Decision, c: Corrida) {
@@ -286,7 +305,7 @@ function cerrarDecisionDelBrief(peticionId: string, accion: 'responder_brief' | 
   const d = decisionDelBrief(peticionId);
   const o = d?.opciones.find((x) => x.accion === accion);
   if (!d || !o) return;
-  emitir({ tipo: 'decision.resuelta', id: d.id, eleccion: o.id, accion });
+  emitir({ tipo: 'decision.resuelta', id: d.id, eleccion: o.id, accion, ...efectoEjemplo(d, accion), resueltaEn: ahora() });
   liberarEspera(d.id, emitir);
 }
 

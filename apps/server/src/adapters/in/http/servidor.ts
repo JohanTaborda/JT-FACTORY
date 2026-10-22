@@ -3,10 +3,10 @@
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyRequest } from 'fastify';
-import { esquemaLogin, esquemaResolverDecision, type FotoServidor } from '@jt/shared';
+import { esquemaLogin, esquemaResolverDecision, type Decision, type FotoServidor } from '@jt/shared';
 import type { EventoGithub } from '../../../domain/office/engine';
 import type { ResultadoSesion } from '../../../application/iniciar-sesion';
-import type { ResultadoDecision } from '../../../application/resolver-decision';
+import type { ResultadoDecision } from '../../../application/despachar-decision';
 import type { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { registrarWebhookGithub } from '../webhooks/github';
 
@@ -17,8 +17,8 @@ const DURACION_MS = 7 * 24 * 3_600_000;
 export const RUTAS_PUBLICAS = new Set(['POST /api/login', 'POST /api/webhooks/github']);
 
 export interface DepsServidor {
-  consultas: { foto: () => FotoServidor; metricas: () => unknown };
-  resolverDecision: (id: string, opcionId: string) => ResultadoDecision;
+  consultas: { foto: () => FotoServidor; metricas: () => unknown; historial: () => { decisiones: Decision[] } };
+  despacharDecision: (id: string, opcionId: string) => ResultadoDecision;
   iniciarSesion: (contrasena: string) => ResultadoSesion;
   procesarEventoGithub: (evento: EventoGithub) => void;
   secretoSesion: string;
@@ -80,11 +80,12 @@ export function crearServidor(deps: DepsServidor) {
     api.get('/api/sesion', async () => ({ ok: true }));
     api.get('/api/estado', async () => deps.consultas.foto());
     api.get('/api/metricas', async () => deps.consultas.metricas());
+    api.get('/api/historial', async () => deps.consultas.historial());
 
     api.post<{ Params: { id: string } }>('/api/decisiones/:id', async (req, reply) => {
       const cuerpo = esquemaResolverDecision.safeParse(req.body);
       if (!cuerpo.success) return reply.code(400).send({ error: 'Falta la opción elegida.' });
-      const r = deps.resolverDecision(req.params.id, cuerpo.data.opcionId);
+      const r = deps.despacharDecision(req.params.id, cuerpo.data.opcionId);
       if (r.ok) return r;
       return reply.code(r.codigo === 'no_existe' ? 404 : r.codigo === 'opcion_invalida' ? 400 : 409).send(r);
     });
