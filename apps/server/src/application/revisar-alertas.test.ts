@@ -29,6 +29,7 @@ describe('caso de uso: revisar las alertas', () => {
     const almacen = new AlmacenMemoria();
     const s = arrancar(almacen);
     s.procesar({ tipo: 'pr', pr: prRemoto({ abierto: '2026-10-20T10:00' }) });
+    s.revisar();
 
     s.publicador.mensajes = [];
     s.revisar();

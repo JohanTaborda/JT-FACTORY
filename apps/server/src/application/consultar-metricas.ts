@@ -19,7 +19,7 @@ export function estadoContadores(almacen: Almacen, ahora: string, alertas: Alert
   return { metricas, niveles };
 }
 
-export function crearConsultas({ almacen, reloj, alertas, costos }: DepsConsultas) {
+export function crearConsultas({ almacen, reloj, alertas, costos, servidor }: DepsConsultas) {
   return {
     metricas: () => ({ ...estadoContadores(almacen, reloj.ahora(), alertas), pendientes: FUENTES_PENDIENTES }),
 
@@ -30,6 +30,7 @@ export function crearConsultas({ almacen, reloj, alertas, costos }: DepsConsulta
       const ahora = reloj.ahora();
       const prs = almacen.leerPrs();
       return {
+        servidor: servidor(),
         ...estadoContadores(almacen, ahora, alertas),
         pendientes: FUENTES_PENDIENTES,
         alertas,
