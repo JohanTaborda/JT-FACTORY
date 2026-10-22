@@ -96,6 +96,37 @@ describe('almacén SQLite', () => {
     expect(a.leerHistorial(10).map((d) => d.id)).toEqual(['archivada', 'cerrado', 'fusionado']);
   });
 
+  it('guarda la conversación abierta de un personaje y la deja de leer al cerrarla', () => {
+    const a = abrir();
+    const c = { id: 'c-1', coordinadorId: 'mariana', mensajes: [{ rol: 'gerente' as const, texto: 'Hola', fecha: AHORA }], resumida: false, estado: 'abierta' as const, resumidoHasta: 0, actualizada: AHORA };
+    a.guardar({ conversaciones: [c] });
+    expect(a.leerConversacion('mariana')).toEqual(c);
+    expect(a.leerConversacionesAbiertas()).toHaveLength(1);
+    a.guardar({ conversaciones: [{ ...c, estado: 'cerrada', resumida: true }] });
+    expect(a.leerConversacion('mariana')).toBeNull();
+    expect(a.leerConversacionesAbiertas()).toEqual([]);
+  });
+
+  it('memorias por personaje; juntas con la activa aparte; consumo desde una fecha; ajustes por clave', () => {
+    const a = abrir();
+    const m = (id: string, coordinadorId: string) => ({ id, coordinadorId, tipo: 'hecho' as const, contenido: id, importancia: 3, fecha: AHORA });
+    a.guardar({ memorias: [m('m1', 'mariana'), m('m2', 'luisa')] });
+    expect(a.leerMemorias('mariana').map((x) => x.id)).toEqual(['m1']);
+    const j = { id: 'j-1', participantes: ['mariana'], estado: 'en_curso' as const, mensajes: [], inicio: AHORA };
+    a.guardar({ juntas: [j] });
+    expect(a.leerJuntaActiva()).toEqual(j);
+    a.guardar({ juntas: [{ ...j, estado: 'terminada', fin: AHORA }] });
+    expect(a.leerJuntaActiva()).toBeNull();
+    expect(a.leerJunta('j-1')!.estado).toBe('terminada');
+    const r = { uso: 'conversacion' as const, modelo: 'claude-sonnet-5-5', entrada: 1, salida: 2, cacheEscritura: 3, cacheLectura: 4 };
+    a.guardar({ consumo: [{ ...r, fecha: '2026-10-18T10:00', personajeId: 'mariana' }, { ...r, fecha: AHORA }] });
+    expect(a.leerConsumo('2026-10-19T00:00')).toEqual([{ ...r, fecha: AHORA }]);
+    expect(a.leerAjuste('x')).toBeNull();
+    a.guardar({ ajustes: { x: { fecha: AHORA, estado: 'ok' } } });
+    a.guardar({ ajustes: { x: { fecha: AHORA, estado: 'invalido' } } });
+    expect(a.leerAjuste('x')).toEqual({ fecha: AHORA, estado: 'invalido' });
+  });
+
   it('los datos sobreviven a un reinicio y el motor funciona sobre SQLite', () => {
     const dir = mkdtempSync(join(tmpdir(), 'jt-almacen-'));
     temporales.push(dir);

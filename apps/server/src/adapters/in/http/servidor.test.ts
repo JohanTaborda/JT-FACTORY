@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FotoServidor, MensajeMundo } from '@jt/shared';
 import type { ResultadoDecision } from '../../../application/despachar-decision';
+import { ErrorAsistente } from '../../../application/ia/asistente';
 import { TiempoRealWs } from '../../out/ws/tiempo-real';
+import type { RutasIA } from './ia';
 import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
@@ -113,5 +115,81 @@ describe('rutas con sesión', () => {
     s.tiempoReal.publicar({ tipo: 'notificacion', areaId: 'devsecops', texto: 'hola' });
     expect(await llega).toEqual({ tipo: 'notificacion', areaId: 'devsecops', texto: 'hola' });
     ws.terminate();
+  });
+});
+
+describe('rutas de IA', () => {
+  function conIa() {
+    const ia: RutasIA = {
+      async conversar(id, texto, alFragmento) {
+        if (id === 'nadie') throw new ErrorAsistente('nadie no conversa con IA.', 404);
+        for (const t of ['Hola ', 'Johan']) alFragmento?.(t);
+        return { rol: 'coordinador', autorId: id, texto: `Hola Johan (${texto})`, fecha: '2026-10-20T10:00' };
+      },
+      cerrar: async () => ({ memorias: 2 }),
+      opinion: async () => ({ veredicto: 'buena', razones: ['r'], riesgos: ['x'], recomendacion: 'y' }),
+      convocar: (participantes) => ({ id: 'j-1', participantes, estado: 'convocando', mensajes: [], inicio: '2026-10-20T10:00' }),
+      async mensajeJunta(_id, _t, alFragmento) {
+        alFragmento?.('mariana', 'Yo '); alFragmento?.('mariana', 'opino'); alFragmento?.('luisa', 'Yo también');
+        return { id: 'j-1', participantes: ['mariana', 'luisa'], estado: 'en_curso', mensajes: [], inicio: '2026-10-20T10:00' };
+      },
+      terminarJunta: async () => ({ id: 'j-1', participantes: [], estado: 'terminada', mensajes: [], inicio: '2026-10-20T10:00' }),
+      verificarClaude: async () => ({ github: 'ok', claude: 'ok' }),
+    };
+    const servidor = crearServidor({
+      consultas: { foto: () => FOTO, metricas: () => FOTO.metricas, historial: () => ({ decisiones: [] }) },
+      despacharDecision: () => ({ ok: true }),
+      iniciarSesion: (c) => (c === 'correcta' ? { ok: true } : { ok: false, motivo: 'incorrecta' }),
+      procesarEventoGithub: () => {},
+      secretoSesion: 'un-secreto-de-sesion-de-prueba-de-32-caracteres',
+      secretoWebhook: '',
+      produccion: false,
+      tiempoReal: new TiempoRealWs(),
+      ia,
+    });
+    return { ...servidor, resueltas: [], tiempoReal: new TiempoRealWs() } as ReturnType<typeof montar>;
+  }
+  const eventos = (cuerpo: string) => cuerpo.split('\n\n').filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, '')));
+
+  it('todas exigen la sesión', async () => {
+    const s = (abierto = conIa());
+    for (const url of ['/api/chat/mariana', '/api/chat/mariana/opinion', '/api/chat/mariana/cerrar', '/api/juntas', '/api/juntas/j-1/mensajes', '/api/juntas/j-1/terminar', '/api/servidor/verificar-claude']) {
+      expect((await s.app.inject({ method: 'POST', url, payload: {} })).statusCode, url).toBe(401);
+    }
+  });
+
+  it('el chat responde por partes (SSE) y termina con el mensaje completo', async () => {
+    const s = (abierto = conIa());
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'POST', url: '/api/chat/mariana', headers: { cookie }, payload: { texto: '¿Cómo vamos?' } });
+    expect(r.headers['content-type']).toContain('text/event-stream');
+    expect(eventos(r.body)).toEqual([
+      { tipo: 'fragmento', texto: 'Hola ' }, { tipo: 'fragmento', texto: 'Johan' },
+      { tipo: 'fin', mensaje: { rol: 'coordinador', autorId: 'mariana', texto: 'Hola Johan (¿Cómo vamos?)', fecha: '2026-10-20T10:00' } },
+    ]);
+    const malo = await s.app.inject({ method: 'POST', url: '/api/chat/nadie', headers: { cookie }, payload: { texto: 'hola' } });
+    expect(eventos(malo.body)).toEqual([{ tipo: 'error', mensaje: 'nadie no conversa con IA.' }]);
+    expect((await s.app.inject({ method: 'POST', url: '/api/chat/mariana', headers: { cookie }, payload: { texto: '' } })).statusCode).toBe(400);
+  });
+
+  it('la junta avisa de quién es cada turno y entrega sus partes', async () => {
+    const s = (abierto = conIa());
+    const cookie = await entrar(s);
+    expect((await s.app.inject({ method: 'POST', url: '/api/juntas', headers: { cookie }, payload: { participantes: ['mariana', 'luisa'], tema: 'Delta' } })).json())
+      .toMatchObject({ junta: { id: 'j-1', participantes: ['mariana', 'luisa'] } });
+    const r = await s.app.inject({ method: 'POST', url: '/api/juntas/j-1/mensajes', headers: { cookie }, payload: { texto: '¿Lanzamos?' } });
+    expect(eventos(r.body)).toEqual([
+      { tipo: 'turno', autorId: 'mariana' }, { tipo: 'fragmento', autorId: 'mariana', texto: 'Yo ' }, { tipo: 'fragmento', autorId: 'mariana', texto: 'opino' },
+      { tipo: 'turno', autorId: 'luisa' }, { tipo: 'fragmento', autorId: 'luisa', texto: 'Yo también' }, { tipo: 'fin' },
+    ]);
+    expect((await s.app.inject({ method: 'POST', url: '/api/juntas', headers: { cookie }, payload: { participantes: [] } })).statusCode).toBe(400);
+  });
+
+  it('opinión, cerrar y verificar la conexión responden JSON', async () => {
+    const s = (abierto = conIa());
+    const cookie = await entrar(s);
+    expect((await s.app.inject({ method: 'POST', url: '/api/chat/mariana/opinion', headers: { cookie }, payload: { idea: 'X' } })).json()).toMatchObject({ opinion: { veredicto: 'buena' } });
+    expect((await s.app.inject({ method: 'POST', url: '/api/chat/mariana/cerrar', headers: { cookie } })).json()).toEqual({ memorias: 2 });
+    expect((await s.app.inject({ method: 'POST', url: '/api/servidor/verificar-claude', headers: { cookie } })).json()).toEqual({ servidor: { github: 'ok', claude: 'ok' } });
   });
 });
