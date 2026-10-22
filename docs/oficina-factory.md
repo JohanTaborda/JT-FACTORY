@@ -272,7 +272,8 @@ interface Personaje {
 
 interface Coordinador extends Personaje {
   perfil: string;                 // bloques <trabajo> y <conversacion>
-  modeloIA: string;               // nombre del modelo de Claude a usar en el chat
+  modeloIA: string;               // modelo del chat; sale de data/modelos.json
+  esfuerzoIA: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
 
 type TipoDecision =
@@ -380,7 +381,10 @@ interface PasoCarril {
   id: string;
   areaId: AreaId;
   agenteId: string;               // coordinador o especialista que ejecuta el paso
-  modelo: 'haiku' | 'sonnet' | 'opus';
+  modelo: string;                 // identificador exacto, p. ej. 'claude-sonnet-5-5'
+  esfuerzo: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  escalaA?: { modelo: string; esfuerzo: 'low' | 'medium' | 'high' | 'xhigh' | 'max' };
+  respaldo?: string[];            // cadena de fallbackModel si el modelo llega a su límite
   herramientas: string[];         // herramientas permitidas en este paso
   requiereAprobacion: boolean;    // la corrida se detiene hasta que Johan apruebe
   obligatorio: boolean;           // false = paso opcional que Juan puede sumar o quitar
@@ -547,15 +551,30 @@ Valida esta respuesta con Zod antes de usarla. Si no cumple el formato, reintent
 
 ### Modelos y consumo
 
-Todo pasa por tu plan Max, así que no hay precio por token: lo que se gasta es el límite de uso del plan, el mismo que usas en Claude Code. Por eso cada tarea usa el modelo más pequeño que la haga bien.
+Todo pasa por tu plan Max, así que no hay precio por token: lo que se gasta es el límite de uso del plan, el mismo que usas en Claude Code. Por eso el modelo y el esfuerzo se eligen por paso, no por área: más capacidad donde un error cuesta caro y menos donde el trabajo es simple. El esfuerzo es la opción effort del Agent SDK (low, medium, high, xhigh o max).
 
-| Uso | Modelo | Motivo |
-| --- | --- | --- |
-| Conversaciones y opiniones formales con coordinadores y especialistas | Sonnet | Es lo que más usas; necesita criterio y buen tono |
-| Brief de cada petición (Juan) | Sonnet | Un buen brief ahorra vueltas y errores en todos los pasos siguientes |
-| Resúmenes de memoria y textos cortos de la bandeja | Haiku | Volumen alto, poca complejidad |
-| Specs, implementación, pruebas y revisión de seguridad en los carriles | Sonnet | Trabajo real sobre código; el modelo se fija por paso en cada carril |
-| Diseño o arquitectura muy difíciles | Opus, solo si lo apruebas | Consume mucho más del límite; nunca va por defecto |
+| Uso | Modelo | Esfuerzo | Motivo |
+| --- | --- | --- | --- |
+| Conversaciones, juntas y opinión formal | Sonnet 5.5 | Medio | Es lo que más usas; necesita criterio y buen tono |
+| Resúmenes de memoria y textos cortos de la bandeja | Haiku 5.5 | Bajo | Volumen alto, poca complejidad |
+| Gerencia: brief de Juan | Sonnet 5.5 | Alto | Una llamada por petición que define la calidad de todo lo demás |
+| Producto y Diseño: spec (Tiffanni) y diseño (Carolina) | Sonnet 5.5 | Medio | Criterio de producto con costo moderado |
+| Desarrollo: implementación (Camila, Johnatan, Andrés) | Sonnet 5.5; Opus 5.5 si escala | Alto (Opus: medio) | Es el paso más largo y el que más consume; Opus solo cuando hace falta |
+| Desarrollo: revisión de Asley | Sonnet 5.5 | Alto | Revisa arquitectura y calidad del código |
+| Calidad: pruebas desde los criterios y suite (Brayan) | Sonnet 5.5 | Medio | Convertir criterios en pruebas es trabajo preciso pero acotado |
+| DevSecOps: revisión de seguridad (Samuel) | Opus 5.5 | Alto | Un error de seguridad cuesta caro; poco volumen |
+| DevSecOps: abrir el PR y su resumen (Luisa) | Sonnet 5.5 | Bajo | Trabajo mecánico |
+| Auditoría: revisión semanal (Martín) | Opus 5.5 | Medio | Una vez por semana, de noche: mucho valor, poca frecuencia |
+| Auditoría: clasificar errores de Sentry | Sonnet 5.5 | Medio | Severidad y usuarios afectados |
+| RevOps: validar demanda (Jimena) y campaña (Mariana) | Sonnet 5.5 | Medio | Búsqueda y criterio de mercado |
+| RevOps: métricas (Sebastián) y voz del cliente (Juan José) | Sonnet 5.5 | Bajo | Aportes consultivos cortos |
+| Administración: costos (Emanuel) y carga (Luz Dary) | Haiku 5.5 | Medio | Cálculos y revisiones simples |
+| Administración: revisión legal (María Elena) | Sonnet 5.5 | Medio | Los matices legales piden más que Haiku |
+
+- **Escalamiento en Desarrollo:** un paso de implementación pasa a Opus 5.5 con esfuerzo medio cuando falla 2 veces seguidas (antes de llegar a reintentos agotados), o cuando Juan marca la corrida como compleja (arquitectura o cambio grande) y tú lo apruebas. Fuera de esos casos, nunca va Opus por defecto en Desarrollo.
+- **Respaldo:** si un modelo llega a su límite, el paso sigue con el siguiente de su cadena (fallbackModel): de Opus a Sonnet y de Sonnet a Haiku solo en tareas cortas. El cambio queda registrado en la corrida.
+- **Nombres exactos:** la configuración usa los identificadores completos (claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5), no alias, para que una versión nueva no cambie el comportamiento sin que lo decidas.
+- **Sin tocar código:** las conversaciones se configuran en data/modelos.json y los pasos en data/carriles.json. Cambiar un modelo o un esfuerzo es editar el archivo y reiniciar.
 
 El consumo depende más de cuánto contexto envías que del modelo. Estos son los objetivos para cada mensaje de chat:
 
@@ -751,7 +770,7 @@ Cada área tiene objetos propios de su trabajo, para reconocerla de un vistazo s
 
 ### Quietud por defecto
 
-- Nadie camina sin un evento real. Solo hay dos motivos para moverse: llevar el trabajo terminado de una corrida al punto de entrega del área siguiente (y volver a su puesto), o ir a la sala de juntas cuando tú la convocas. Sin trabajo, cada personaje está sentado en su puesto, quieto y sin teclear.
+- Nadie camina sin un evento real. Solo hay dos motivos para moverse: llevar el trabajo terminado de una corrida al punto de entrega del área siguiente (y volver a su puesto), o ir a la sala de juntas cuando tú la convocas. Sin trabajo, cada personaje está sentado en su puesto, quieto y sin teclear. Hablar también es un evento real: mientras conversas con un personaje, o en una junta mientras responde, muestra la animación de hablar sin levantarse de su puesto (o de su silla en la sala).
 - Teclear también es una señal real: solo teclea quien tiene un paso en curso en una corrida, o un figurante cuya área lo tiene. No hay caminatas al azar, café ni charlas; esas animaciones solo existen en el modo Demostración.
 
 ### Pantallas de los puestos
@@ -949,7 +968,8 @@ oficina-factory/
 │   ├── areas.json
 │   ├── personajes.json
 │   ├── layout.json               # Plano, puestos y puntos de paso
-│   ├── carriles.json             # Pasos, modelos y topes de cada carril
+│   ├── carriles.json             # Pasos, modelos, esfuerzo, escalamiento y topes de cada carril
+│   ├── modelos.json              # Modelo y esfuerzo de conversaciones, juntas, memoria y bandeja
 │   ├── alertas.json              # Umbrales de las reglas de alerta
 │   └── costos.json               # Costos fijos mensuales que anota Johan (servidor, Sentry y otros)
 └── apps/server/.env              # Tokens de Claude, GitHub y Sentry (no se sube a Git)
@@ -1089,7 +1109,7 @@ Los agentes trabajan con desarrollo guiado por especificaciones (SDD): nada se p
 
 Si el brief de Juan tiene preguntas que cambian el resultado, la corrida espera tus respuestas antes del segundo paso (ver El brief de Juan).
 
-Cada carril tiene un tope semanal y un modelo por paso: Sonnet en todos los pasos, incluido el brief de Juan; Haiku queda para tareas de fondo como los resúmenes de memoria. Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Valores iniciales sugeridos: 3 corridas por semana de Nueva función, 5 de Ajuste, 5 de Corrección, 5 de Investigar y 2 de Campaña.
+Cada carril tiene un tope semanal y un modelo y un esfuerzo por paso, según la tabla de Modelos y consumo (por ejemplo, Sonnet 5.5 alto en Desarrollo con escalamiento a Opus 5.5, y Opus 5.5 alto en la revisión de seguridad). Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Valores iniciales sugeridos: 3 corridas por semana de Nueva función, 5 de Ajuste, 5 de Corrección, 5 de Investigar y 2 de Campaña.
 
 ### Pasos obligatorios y opcionales
 
@@ -1155,7 +1175,7 @@ En el código de la propia fábrica, TDD entra en la Etapa B: el motor de la ofi
 | --- | --- | --- | --- |
 | Redactor de briefs | Juan | `Read`, `Grep` y `Glob`, solo para entender los adjuntos y el repositorio; no escribe archivos | Sonnet |
 | Personaje conversacional | Juan, los 7 coordinadores y los 10 especialistas, en el chat y en las juntas | Ninguna | Sonnet |
-| Agente de trabajo | Quien ejecuta un paso de un carril | Solo las del paso: leer y escribir archivos, ejecutar comandos y pruebas, git o búsqueda web | El que fije el paso (Sonnet por defecto) |
+| Agente de trabajo | Quien ejecuta un paso de un carril | Solo las del paso: leer y escribir archivos, ejecutar comandos y pruebas, git o búsqueda web | El modelo y el esfuerzo que fije el paso (ver Modelos y consumo) |
 
 Un mismo personaje puede ser coordinador en el chat y agente en un carril: son dos llamadas distintas con el mismo perfil. En el chat no tiene herramientas; en el carril tiene solo las de su paso, definidas con `allowedTools` del Agent SDK. Por ejemplo, Jimena puede buscar en la web pero no escribir archivos.
 
@@ -1181,7 +1201,7 @@ Todo lo que pides pasa primero por Juan. Él no se limita a reenviarlo: lo convi
 ### Cómo funciona
 
 1. Escribes la petición en "Pedirle algo", con adjuntos o repositorio si aplica.
-2. Juan elige el carril y el área, ajusta la ruta con los pasos opcionales (ver Pasos obligatorios y opcionales) y arma el brief con Sonnet. Solo puede leer los adjuntos y el repositorio para entender el contexto.
+2. Juan elige el carril y el área, ajusta la ruta con los pasos opcionales (ver Pasos obligatorios y opcionales) y arma el brief con Sonnet 5.5 y esfuerzo alto. Solo puede leer los adjuntos y el repositorio para entender el contexto.
 3. Si falta algo que cambia el resultado (quién lo usará, qué datos maneja, una fecha límite), te deja hasta 3 preguntas en la bandeja y la corrida espera. Puedes responderlas o pulsar "Seguir con los supuestos". Si falta algo menor, Juan decide un supuesto razonable y lo declara.
 4. Antes de entregarlo, Juan revisa el brief con su lista de revisión y corrige lo que falle.
 5. El brief se guarda con la petición y es la entrada del primer paso del área. Los pasos siguientes lo reciben también, junto con lo que produjeron los anteriores.
@@ -1500,7 +1520,7 @@ Empieza cuando el diseño esté aprobado.
   - Entregable: un despachador de acciones (cada acción de una tarjeta ejecuta su caso de uso; las que dependen de fases futuras quedan deshabilitadas con su fase), el orden de Juan por reglas (urgentes y críticas primero, luego por antigüedad), el historial global de decisiones (resueltas y archivadas, con la acción ejecutada y la fecha) y las alertas reales de esta fase: PRs estancados (una sola alerta que agrupa los PRs que pasan el umbral, no una por PR), CI en rojo en un PR (hito en Actividad), token de GitHub por vencer (la fecha sale de la respuesta de GitHub) y token de GitHub inválido o sin acceso. Una alerta archivada o atendida no vuelve a menos que su condición cambie (por ejemplo, un PR nuevo pasa el umbral). Si la condición de una alerta pendiente desaparece por un evento real (fusionas o cierras los PRs estancados, el token vuelve a funcionar), la tarjeta queda cerrada y el historial dice por qué. En las fases 7 a 10 no hay corridas, así que en modo real nadie teclea. Las reglas de uso del plan y del token de Claude se escriben y prueban con TDD aquí, pero reciben datos en la fase 9. También la quietud por defecto: fuera del modo Demostración nadie camina ni teclea sin un evento real; se quitan la vida en la oficina y los paseos de los figurantes.
   - Terminado cuando: la alerta real de PRs estancados llega a la bandeja, la resuelves y queda en el historial con la acción que se ejecutó; al archivarla no vuelve mientras no cambie la condición; un token de GitHub inválido produce su alerta en vez de un error silencioso; y, con el servidor conectado y sin corridas, todos los personajes están sentados en su puesto, quietos y sin teclear.
 - **Fase 9. Coordinadores con IA (tu plan)**
-  - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; y el contador de uso del plan.
+  - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; modelo y esfuerzo desde data/modelos.json; y el contador de uso del plan. El uso del plan es el consumo propio de la fábrica (los tokens que reporta cada llamada) frente a un tope semanal que defines en data/alertas.json: Claude no informa cuánto te queda del plan. Se conectan las reglas de la fase 8: aviso al 80 %, pausa de carriles al 100 % (el chat sigue) y token de Claude por vencer o inválido.
   - Terminado cuando: hablas con Mariana, cierras, vuelves al día siguiente y recuerda la conversación; y en una junta con tres coordinadores cada uno responde desde su área con datos reales.
 - **Fase 10. Despliegue 24/7**
   - Entregable: la fábrica en un VPS con HTTPS, inicio de sesión solo para ti, tokens en el `.env` del servidor, reinicio automático y respaldo nocturno de SQLite.
@@ -1652,7 +1672,7 @@ Hallazgos abiertos: {{hallazgosAbiertos}} ({{hallazgosCriticos}} críticos). Uso
 | Luz Dary | Especialista | Carga justa, sin cuellos de botella | Ninguno | Alertas de carga y cuellos de botella |
 | María Elena | Especialista | Cero sorpresas legales | Revisión legal (consultivo) | Riesgo, norma y alternativa segura |
 
-Todos conversan con Sonnet. En los carriles, el modelo lo fija cada paso (Sonnet por defecto, incluido el brief de Juan). Los 6 empleados sin nombre no tienen perfil ni IA: son figurantes que se animan según el trabajo real de su área (ver Los figurantes).
+Todos conversan con Sonnet 5.5 con esfuerzo medio. En los carriles, el modelo y el esfuerzo los fija cada paso (ver Modelos y consumo); el brief de Juan usa Sonnet 5.5 con esfuerzo alto. Los 6 empleados sin nombre no tienen perfil ni IA: son figurantes que se animan según el trabajo real de su área (ver Los figurantes).
 
 ### Plantilla del perfil
 
