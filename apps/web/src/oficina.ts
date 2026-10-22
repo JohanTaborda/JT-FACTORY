@@ -1,9 +1,10 @@
 // El elenco de la oficina: las 8 áreas (data/areas.json) y los 25 personajes (data/personajes.json).
 // No son datos de ejemplo: los usan el modo real y el de Demostración, y en la fase 9 también el
 // servidor. La zona y los puestos de cada área salen de data/layout.json.
-import type { Area, AreaId, Coordinador, Personaje } from '@jt/shared';
+import type { Area, AreaId, ConfigModelos, Coordinador, Personaje } from '@jt/shared';
 import areasJson from '@data/areas.json';
 import personajesJson from '@data/personajes.json';
+import modelosJson from '@data/modelos.json';
 import { areasLayout, layout, puestos, rectTam } from '@/plano';
 
 /** Punto de paso del pasillo frente a la entrada (misma x). */
@@ -24,5 +25,12 @@ export const areasOficina: Area[] = (areasJson as AreaJson[]).map((a) => {
   };
 });
 
-/** Los 25 personajes, cada uno en su puesto y sin trabajo hasta que llegue una corrida. */
-export const personajesOficina = (): (Personaje | Coordinador)[] => structuredClone(personajesJson as (Personaje | Coordinador)[]);
+const conversacion = (modelosJson as ConfigModelos).usos.conversacion;
+
+/**
+ * Los 25 personajes, cada uno en su puesto y sin trabajo hasta que llegue una corrida. Los que
+ * conversan con IA (los que tienen perfil) toman su modelo y su esfuerzo de data/modelos.json.
+ */
+export const personajesOficina = (): (Personaje | Coordinador)[] =>
+  structuredClone(personajesJson as (Personaje & { perfil?: string })[]).map((p) =>
+    p.perfil ? { ...p, perfil: p.perfil, modeloIA: conversacion.modelo, esfuerzoIA: conversacion.esfuerzo } : p);
