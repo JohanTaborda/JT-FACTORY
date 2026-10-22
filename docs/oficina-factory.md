@@ -282,7 +282,8 @@ type TipoDecision =
 type AccionDecision =
   | 'aprobar_paso' | 'pedir_cambios' | 'cancelar_corrida'
   | 'abrir_correccion' | 'descartar_hallazgo' | 'responder_brief'
-  | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar';
+  | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar'
+  | 'atender';                     // "ya lo atendí": cierra una alerta que Johan resolvió por fuera
 
 interface Decision {
   id: string;
@@ -295,10 +296,15 @@ interface Decision {
   prUrl?: string;                 // enlace directo cuando es un PR
   opciones: { id: string; texto: string; accion: AccionDecision }[];
   prioridad: 'baja' | 'media' | 'alta' | 'urgente';
-  estado: 'pendiente' | 'resuelta' | 'archivada';   // nunca se resuelve sola
+  estado: 'pendiente' | 'resuelta' | 'archivada' | 'cerrada';
+  // resuelta o archivada: por Johan. cerrada: su condición desapareció por un evento
+  // real (PR fusionado o cerrado, token que vuelve a funcionar). Nunca por tiempo.
   creada: string;
   resueltaEn?: string;
   eleccion?: string;
+  enlaces?: { texto: string; url: string }[];       // por ejemplo, la lista de PRs estancados
+  alerta?: { clave: string; condicion: string };     // para no repetir una alerta archivada
+  resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 
 interface Mensaje { rol: 'gerente' | 'coordinador'; autorId?: string; texto: string; fecha: string }
@@ -710,7 +716,7 @@ Cada área tiene objetos propios de su trabajo, para reconocerla de un vistazo s
 | Área | Decoración | Detalle animado |
 | --- | --- | --- |
 | Gerencia | Escritorio grande de madera, librero, sillón para visitas, planta grande y un cuadro con la gráfica de la empresa | La pila de papeles de decisiones pendientes crece y baja |
-| Desarrollo | Rack de servidores, cables por canaletas en el piso, monitores dobles, pizarra con diagramas de arquitectura y tazas | Luces del rack que parpadean |
+| Desarrollo | Rack de servidores, cables por canaletas en el piso, monitores dobles, pizarra con diagramas de arquitectura y tazas | Luces del rack: fijas en reposo; parpadean solo mientras Desarrollo tiene un paso en curso |
 | Producto y Diseño | Tablero con notas adhesivas, mesa de dibujo con tableta gráfica, muestras de color en la pared y maquetas de papel | Notas que cambian de columna cuando avanza una corrida |
 | Calidad | Tablero kanban de errores, soporte con teléfonos y tabletas de prueba, y una lupa sobre el escritorio | Semáforo de pruebas: amarillo mientras corre la suite, rojo si alguna prueba falla y verde cuando todo pasa |
 | Auditoría | Archivadores, pantalla con gráficas de errores, lupa grande y carpetas apiladas | La pantalla de hallazgos se enciende cuando llega uno nuevo |
@@ -1056,6 +1062,7 @@ El cliente pide una foto completa del mundo al conectarse y después solo recibe
 | `decision.resuelta` | id, elección y acción ejecutada | Quita de la bandeja; la corrida sigue, vuelve o se cancela |
 | `hallazgo.nuevo` | Hallazgo completo | Suma una tarjeta a la bandeja y enciende la pantalla de Auditoría |
 | `metricas.actualizadas` | Métricas | Actualiza la barra superior y las pantallas de la oficina |
+| `servidor.estado` | Estado de las conexiones del servidor (por ahora GitHub) y su motivo | Cambia la insignia: En línea, Sin conexión o GitHub sin acceso |
 | `notificacion` | Texto, área | Muestra un aviso |
 
 Si la conexión se cae, el cliente vuelve a pedir `/api/estado` y coloca a cada personaje donde dice el estado, sin animar lo que se perdió.
@@ -1490,7 +1497,7 @@ Empieza cuando el diseño esté aprobado.
   - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo de GitHub se reemplazan por datos reales. Los contadores cuya fuente se conecta en una fase posterior (En curso, Uso del plan, Errores en producción y Hallazgos abiertos) muestran "—" y, al pasar el mouse, la fase en que se conectan; nunca un valor inventado. La escena puede reproducir el guion de la Etapa A en un modo Demostración, apagado por defecto y marcado con una insignia en la barra superior. En el PC, GitHub se lee con la consulta cada 5 minutos; el webhook queda implementado y probado, y se activa en la fase 10, cuando el servidor tenga dirección pública. El token de GitHub de esta fase es de solo lectura y solo ve los repositorios que elijas.
   - Terminado cuando: abres un PR de prueba en uno de tus repositorios, "PRs por revisar" sube y llega la tarjeta a la bandeja; al fusionarlo, "Entregado (semana)" sube y la tarjeta se cierra sola.
 - **Fase 8. Bandeja de decisiones real**
-  - Entregable: un despachador de acciones (cada acción de una tarjeta ejecuta su caso de uso; las que dependen de fases futuras quedan deshabilitadas con su fase), el orden de Juan por reglas (urgentes y críticas primero, luego por antigüedad), el historial global de decisiones (resueltas y archivadas, con la acción ejecutada y la fecha) y las alertas reales de esta fase: PRs estancados (una sola alerta que agrupa los PRs que pasan el umbral, no una por PR), CI en rojo en un PR (hito en Actividad), token de GitHub por vencer (la fecha sale de la respuesta de GitHub) y token de GitHub inválido o sin acceso. Una alerta archivada no vuelve a menos que su condición cambie (por ejemplo, un PR nuevo pasa el umbral). Las reglas de uso del plan y del token de Claude se escriben y prueban con TDD aquí, pero reciben datos en la fase 9. También la quietud por defecto: fuera del modo Demostración nadie camina ni teclea sin un evento real; se quitan la vida en la oficina y los paseos de los figurantes.
+  - Entregable: un despachador de acciones (cada acción de una tarjeta ejecuta su caso de uso; las que dependen de fases futuras quedan deshabilitadas con su fase), el orden de Juan por reglas (urgentes y críticas primero, luego por antigüedad), el historial global de decisiones (resueltas y archivadas, con la acción ejecutada y la fecha) y las alertas reales de esta fase: PRs estancados (una sola alerta que agrupa los PRs que pasan el umbral, no una por PR), CI en rojo en un PR (hito en Actividad), token de GitHub por vencer (la fecha sale de la respuesta de GitHub) y token de GitHub inválido o sin acceso. Una alerta archivada o atendida no vuelve a menos que su condición cambie (por ejemplo, un PR nuevo pasa el umbral). Si la condición de una alerta pendiente desaparece por un evento real (fusionas o cierras los PRs estancados, el token vuelve a funcionar), la tarjeta queda cerrada y el historial dice por qué. En las fases 7 a 10 no hay corridas, así que en modo real nadie teclea. Las reglas de uso del plan y del token de Claude se escriben y prueban con TDD aquí, pero reciben datos en la fase 9. También la quietud por defecto: fuera del modo Demostración nadie camina ni teclea sin un evento real; se quitan la vida en la oficina y los paseos de los figurantes.
   - Terminado cuando: la alerta real de PRs estancados llega a la bandeja, la resuelves y queda en el historial con la acción que se ejecutó; al archivarla no vuelve mientras no cambie la condición; un token de GitHub inválido produce su alerta en vez de un error silencioso; y, con el servidor conectado y sin corridas, todos los personajes están sentados en su puesto, quietos y sin teclear.
 - **Fase 9. Coordinadores con IA (tu plan)**
   - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; y el contador de uso del plan.
