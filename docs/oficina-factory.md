@@ -60,12 +60,12 @@ Las poses se logran rotando las piezas desde el código. Entre una pose y otra, 
 
 | Estado | Animación |
 | --- | --- |
-| Quieto | Respiración leve y giros ocasionales de cabeza |
+| Quieto | Sentado en su puesto sin trabajo: quieto, como mucho una respiración leve; sin giros de cabeza ni pasos |
 | Caminando | Piernas y brazos alternos (unos 30°) y un pequeño rebote |
 | Sentado escribiendo | Piernas dobladas a 90° y manos alternando sobre el teclado |
 | Hablando | Cabeza que asiente y burbuja de diálogo |
 | Esperando | De pie, con ícono de espera sobre la cabeza |
-| Tomando café | Un brazo levantado con la taza |
+| Tomando café | Un brazo levantado con la taza (solo en el modo Demostración) |
 
 ### Apariencia de cada personaje
 
@@ -467,17 +467,17 @@ No hay azar ni eventos inventados: solo reglas sobre datos reales, que crean dec
 - El CI de un PR falla: aviso en la actividad y la corrida vuelve a Desarrollo.
 - El uso del plan pasa del 80 % del tope semanal: aviso; al 100 % se pausan los carriles.
 - Un issue de Sentry supera el umbral: se crea un hallazgo.
-- El token del plan vence en menos de 30 días: aviso.
+- El token del plan o el de GitHub vence en menos de 30 días: aviso. Si el token de GitHub deja de funcionar, alerta inmediata.
 
 ### El reloj
 
 - Es la hora real del servidor, en la zona horaria de Bogotá. No hay velocidades ni pausa: la oficina avanza al ritmo del trabajo real.
 - Los trabajos pesados, como la revisión semanal de Auditoría, corren de noche.
-- La vida en la oficina (café, charlas) usa un temporizador visual aparte que no cambia el estado.
+- Fuera del modo Demostración no hay temporizadores visuales: nada se mueve por tiempo, solo por eventos reales (ver Quietud por defecto).
 
 ### Los figurantes
 
-Los 6 empleados sin nombre no tienen IA ni trabajo propio. Se animan según el trabajo real de su área: si Calidad está corriendo pruebas, los testers escriben en sus puestos; si su área no tiene un paso en curso, van a la cafetería o conversan, y vuelven a su puesto cuando llega trabajo. Así se ve de un vistazo qué áreas están libres.
+Los 6 empleados sin nombre no tienen IA ni trabajo propio. Se animan según el trabajo real de su área: si Calidad está corriendo pruebas, los testers escriben en sus puestos; si su área no tiene un paso en curso, se quedan sentados en su puesto sin teclear. Así se ve de un vistazo qué áreas trabajan: solo teclean las que tienen trabajo real.
 
 ## Coordinadores con IA
 
@@ -743,10 +743,30 @@ Cada área tiene objetos propios de su trabajo, para reconocerla de un vistazo s
 - Pantallas de pared y pantalla central con las métricas reales de la fábrica. Las pizarras y pantallas de cada área se pueden abrir: con el área seleccionada, un clic en una de ellas muestra su información.
 - Las etiquetas de personaje son HTML (`<Html>` de drei) y solo aparecen con el área seleccionada; los letreros de área siempre se ven.
 
-### Vida en la oficina
+### Quietud por defecto
 
-- Cada cierto tiempo, un empleado inactivo va a la cafetería o se acerca a hablar con otro.
-- Es solo visual: no cambia el estado de la fábrica.
+- Nadie camina sin un evento real. Solo hay dos motivos para moverse: llevar el trabajo terminado de una corrida al punto de entrega del área siguiente (y volver a su puesto), o ir a la sala de juntas cuando tú la convocas. Sin trabajo, cada personaje está sentado en su puesto, quieto y sin teclear.
+- Teclear también es una señal real: solo teclea quien tiene un paso en curso en una corrida, o un figurante cuya área lo tiene. No hay caminatas al azar, café ni charlas; esas animaciones solo existen en el modo Demostración.
+
+### Pantallas de los puestos
+
+La pantalla de un PC se enciende solo cuando quien está en ese puesto teclea, es decir, cuando tiene un paso en curso. Sin trabajo, la pantalla está apagada (oscura, con un reflejo tenue).
+
+| Área | Qué muestra la pantalla encendida |
+| --- | --- |
+| Gerencia | Juan: un documento con bloques de texto mientras arma un brief. Tu PC: la bandeja, solo cuando hay decisiones esperando |
+| Producto y Diseño | Una maqueta de pantalla con cajas y una paleta de color (diseño) o una lista de criterios (spec) |
+| Desarrollo | Líneas de código de colores que avanzan, con fondo de editor oscuro |
+| Calidad | Una lista de pruebas que se van marcando en verde o en rojo, con una barra de progreso |
+| Auditoría | Un registro de errores y una gráfica pequeña |
+| DevSecOps | Una terminal con líneas que avanzan y un tablero de estado |
+| RevOps | Gráficas de barras y resultados de búsqueda |
+| Administración | Una hoja de cálculo con celdas que se llenan |
+
+- **Es una señal de estado, no un contenido real.** Las pantallas son ilustraciones animadas por área, sin texto legible; no muestran código ni datos reales de tus repositorios.
+- **Con el servidor conectado:** se encienden todas las pantallas de quienes tienen un paso en curso, y solo esas.
+- **En el modo Demostración:** se encienden algunas, según el guion.
+- **Rendimiento:** una sola textura animada por área, compartida por todas sus pantallas y actualizada a pocos cuadros por segundo; las apagadas no se animan. La pantalla es un plano sobre el monitor del Furniture Kit, ubicado de forma relativa al modelo, sin coordenadas escritas a mano en los componentes.
 
 ### Rendimiento
 
@@ -1470,8 +1490,8 @@ Empieza cuando el diseño esté aprobado.
   - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo de GitHub se reemplazan por datos reales. Los contadores cuya fuente se conecta en una fase posterior (En curso, Uso del plan, Errores en producción y Hallazgos abiertos) muestran "—" y, al pasar el mouse, la fase en que se conectan; nunca un valor inventado. La escena puede reproducir el guion de la Etapa A en un modo Demostración, apagado por defecto y marcado con una insignia en la barra superior. En el PC, GitHub se lee con la consulta cada 5 minutos; el webhook queda implementado y probado, y se activa en la fase 10, cuando el servidor tenga dirección pública. El token de GitHub de esta fase es de solo lectura y solo ve los repositorios que elijas.
   - Terminado cuando: abres un PR de prueba en uno de tus repositorios, "PRs por revisar" sube y llega la tarjeta a la bandeja; al fusionarlo, "Entregado (semana)" sube y la tarjeta se cierra sola.
 - **Fase 8. Bandeja de decisiones real**
-  - Entregable: los tipos de decisión con sus acciones reales, el orden de Juan por reglas, el historial y las alertas (PR con días esperando, plan cerca del tope, token por vencer).
-  - Terminado cuando: una alerta real llega a la bandeja, la resuelves y queda en el historial con la acción que se ejecutó.
+  - Entregable: un despachador de acciones (cada acción de una tarjeta ejecuta su caso de uso; las que dependen de fases futuras quedan deshabilitadas con su fase), el orden de Juan por reglas (urgentes y críticas primero, luego por antigüedad), el historial global de decisiones (resueltas y archivadas, con la acción ejecutada y la fecha) y las alertas reales de esta fase: PRs estancados (una sola alerta que agrupa los PRs que pasan el umbral, no una por PR), CI en rojo en un PR (hito en Actividad), token de GitHub por vencer (la fecha sale de la respuesta de GitHub) y token de GitHub inválido o sin acceso. Una alerta archivada no vuelve a menos que su condición cambie (por ejemplo, un PR nuevo pasa el umbral). Las reglas de uso del plan y del token de Claude se escriben y prueban con TDD aquí, pero reciben datos en la fase 9. También la quietud por defecto: fuera del modo Demostración nadie camina ni teclea sin un evento real; se quitan la vida en la oficina y los paseos de los figurantes.
+  - Terminado cuando: la alerta real de PRs estancados llega a la bandeja, la resuelves y queda en el historial con la acción que se ejecutó; al archivarla no vuelve mientras no cambie la condición; un token de GitHub inválido produce su alerta en vez de un error silencioso; y, con el servidor conectado y sin corridas, todos los personajes están sentados en su puesto, quietos y sin teclear.
 - **Fase 9. Coordinadores con IA (tu plan)**
   - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; y el contador de uso del plan.
   - Terminado cuando: hablas con Mariana, cierras, vuelves al día siguiente y recuerda la conversación; y en una junta con tres coordinadores cada uno responde desde su área con datos reales.
