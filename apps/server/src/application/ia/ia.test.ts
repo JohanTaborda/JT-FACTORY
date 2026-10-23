@@ -219,21 +219,89 @@ describe('junta con IA', () => {
     expect(guardada.mensajes.map((m) => m.autorId)).toEqual(['johan', 'mariana', 'luisa', 'brayan']);
   });
 
-  it('terminar: vuelven a su puesto, Juan resume las conclusiones y queda como memoria de los participantes', async () => {
-    const s = montar();
+  const RESUMEN = JSON.stringify({
+    tema: 'Lanzamiento', aportes: [{ areaId: 'revops', aporte: 'La campaña está lista.' }, { areaId: 'devsecops', aporte: 'El pipeline está en verde.' }],
+    acuerdos: ['Lanzar el lunes'], pendientes: ['Aprobar el presupuesto de la campaña'],
+  });
+
+  /** Una junta con una ronda de mensajes, lista para terminar. */
+  async function juntaConMensajes(s: ReturnType<typeof montar>) {
     const j = s.asistente.convocar(['mariana', 'luisa'], 'Lanzamiento');
+    s.ia.respuestas = ['La campaña está lista.', 'El pipeline está en verde.'];
     await s.asistente.mensajeJunta(j.id, '¿Lanzamos?');
     s.publicador.mensajes = [];
-    s.ia.respuestas = ['Conclusión: lanzar el lunes con pruebas completas.'];
-    await s.asistente.terminarJunta(j.id);
+    s.ia.llamadas = [];
+    return j;
+  }
+
+  it('terminar: vuelven a su puesto al instante, sin discurso de cierre; el resumen se genera en segundo plano', async () => {
+    const s = montar();
+    const j = await juntaConMensajes(s);
+    s.ia.respuestas = [RESUMEN];
+    const { junta, resumen } = s.asistente.terminarJunta(j.id);
+    expect(junta).toMatchObject({ estado: 'terminada', fin: AHORA, resumenEstado: 'generando' });
+    expect(junta.mensajes.map((m) => m.autorId)).toEqual(['johan', 'mariana', 'luisa']);     // nadie habla al cerrar
     const estados = s.publicador.mensajes.filter((m) => m.tipo === 'personaje.estado').map((m) => m.tipo === 'personaje.estado' && `${m.id}:${m.estado}`);
     expect(estados).toEqual(['johan:inactivo', 'mariana:inactivo', 'luisa:inactivo']);
-    const terminada = s.almacen.leerJunta(j.id)!;
-    expect(terminada).toMatchObject({ estado: 'terminada', fin: AHORA });
-    expect(terminada.mensajes.at(-1)).toMatchObject({ autorId: 'juan', texto: 'Conclusión: lanzar el lunes con pruebas completas.' });
-    expect(s.ia.llamadas.at(-1)!.personajeId).toBe('juan');
-    expect(s.almacen.memorias.map((m) => m.coordinadorId).sort()).toEqual(['luisa', 'mariana']);
     expect(s.almacen.leerJuntaActiva()).toBeNull();
+
+    const final = await resumen;
+    expect(s.ia.llamadas.map((l) => [l.uso, l.personajeId, l.modelo])).toEqual([['memoria', undefined, MODELOS.usos.memoria]]);  // Haiku, esfuerzo bajo
+    expect(s.ia.llamadas[0].mensaje).toContain('Mariana: La campaña está lista.');
+    expect(final).toMatchObject({ resumenEstado: 'listo', resumen: { tema: 'Lanzamiento', acuerdos: ['Lanzar el lunes'], pendientes: ['Aprobar el presupuesto de la campaña'] } });
+    expect(final.resumen!.participantes.map((p) => p.id)).toEqual(['mariana', 'luisa']);
+    expect(s.almacen.leerJunta(j.id)).toEqual(final);
+    expect(s.publicador.ultimo('junta.actualizada')!.junta).toEqual(final);
+    expect(s.almacen.memorias.map((m) => m.coordinadorId)).toEqual(['mariana', 'luisa']);
+    expect(s.almacen.memorias[0].contenido).toContain('Acuerdos: Lanzar el lunes.');
+  });
+
+  it('si el resumen no cumple el formato tras un reintento, la junta queda sin resumen y con su conversación', async () => {
+    const s = montar();
+    const j = await juntaConMensajes(s);
+    s.ia.respuestas = ['no es JSON', '{"tema": "x"}'];
+    const final = await s.asistente.terminarJunta(j.id).resumen;
+    expect(s.ia.llamadas).toHaveLength(2);
+    expect(final).toMatchObject({ estado: 'terminada', resumenEstado: 'no_disponible', resumenMotivo: 'El resumen no llegó en el formato esperado.' });
+    expect(final.resumen).toBeUndefined();
+    expect(final.mensajes).toHaveLength(3);
+    expect(s.almacen.memorias).toEqual([]);
+  });
+
+  it('sin intervenciones o sin IA no hay resumen ni llamadas, y se dice por qué', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana'], 'Nada');
+    const sinMensajes = await s.asistente.terminarJunta(j.id).resumen;
+    expect(sinMensajes).toMatchObject({ resumenEstado: 'no_disponible', resumenMotivo: 'Nadie intervino en la junta.' });
+
+    const apagada = montar({ entorno: { apiKey: true } });
+    const k = apagada.asistente.convocar(['mariana'], 'Algo');
+    apagada.almacen.guardar({ juntas: [{ ...apagada.almacen.leerJunta(k.id)!, mensajes: [{ rol: 'coordinador', autorId: 'mariana', texto: 'Hola', fecha: AHORA }] }] });
+    const sinIa = await apagada.asistente.terminarJunta(k.id).resumen;
+    expect(sinIa.resumenEstado).toBe('no_disponible');
+    expect(sinIa.resumenMotivo).toContain('ANTHROPIC_API_KEY');
+    expect(s.ia.llamadas).toEqual([]);
+    expect(apagada.ia.llamadas).toEqual([]);
+  });
+
+  it('el historial de juntas va de la más reciente a la más antigua y abrirlo no llama a la IA', async () => {
+    const s = montar();
+    const vieja = await juntaConMensajes(s);
+    s.ia.respuestas = [RESUMEN];
+    await s.asistente.terminarJunta(vieja.id).resumen;
+    s.reloj.fecha = '2026-10-21T15:00';
+    const nueva = s.asistente.convocar(['luisa'], 'Seguridad');
+    await s.asistente.terminarJunta(nueva.id).resumen;
+    s.ia.llamadas = [];
+
+    expect(s.asistente.historialJuntas().map((h) => [h.id, h.tema, h.participantes])).toEqual([
+      [nueva.id, 'Seguridad', ['luisa']], [vieja.id, 'Lanzamiento', ['mariana', 'luisa']],
+    ]);
+    const detalle = s.asistente.junta(vieja.id);
+    expect(detalle.mensajes).toHaveLength(3);
+    expect(detalle.resumen!.aportes).toHaveLength(2);
+    expect(() => s.asistente.junta('j-no-existe')).toThrow('no existe');
+    expect(s.ia.llamadas).toEqual([]);
   });
 });
 

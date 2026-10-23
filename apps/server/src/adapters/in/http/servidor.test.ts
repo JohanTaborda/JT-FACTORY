@@ -133,7 +133,15 @@ describe('rutas de IA', () => {
         alFragmento?.('mariana', 'Yo '); alFragmento?.('mariana', 'opino'); alFragmento?.('luisa', 'Yo también');
         return { id: 'j-1', participantes: ['mariana', 'luisa'], estado: 'en_curso', mensajes: [], inicio: '2026-10-20T10:00' };
       },
-      terminarJunta: async () => ({ id: 'j-1', participantes: [], estado: 'terminada', mensajes: [], inicio: '2026-10-20T10:00' }),
+      terminarJunta: () => ({
+        junta: { id: 'j-1', participantes: [], estado: 'terminada', mensajes: [], inicio: '2026-10-20T10:00', resumenEstado: 'generando' },
+        resumen: new Promise(() => {}),        // el resumen sigue en segundo plano: la respuesta no lo espera
+      }),
+      historialJuntas: () => [{ id: 'j-1', tema: 'Delta', inicio: '2026-10-20T10:00', fin: '2026-10-20T10:30', duracionMin: 30, participantes: ['mariana'], resumenEstado: 'listo' }],
+      junta(id) {
+        if (id !== 'j-1') throw new ErrorAsistente('La junta no existe.', 404);
+        return { id: 'j-1', participantes: ['mariana'], estado: 'terminada', mensajes: [], inicio: '2026-10-20T10:00' };
+      },
       verificarClaude: async () => ({ github: 'ok', claude: 'ok' }),
     };
     const servidor = crearServidor({
@@ -183,6 +191,18 @@ describe('rutas de IA', () => {
       { tipo: 'turno', autorId: 'luisa' }, { tipo: 'fragmento', autorId: 'luisa', texto: 'Yo también' }, { tipo: 'fin' },
     ]);
     expect((await s.app.inject({ method: 'POST', url: '/api/juntas', headers: { cookie }, payload: { participantes: [] } })).statusCode).toBe(400);
+  });
+
+  it('terminar responde sin esperar el resumen; el historial y el detalle de una junta se leen con la sesión', async () => {
+    const s = (abierto = conIa());
+    for (const url of ['/api/juntas', '/api/juntas/j-1']) expect((await s.app.inject({ method: 'GET', url })).statusCode, url).toBe(401);
+    const cookie = await entrar(s);
+    expect((await s.app.inject({ method: 'POST', url: '/api/juntas/j-1/terminar', headers: { cookie } })).json())
+      .toMatchObject({ junta: { estado: 'terminada', resumenEstado: 'generando' } });
+    expect((await s.app.inject({ method: 'GET', url: '/api/juntas', headers: { cookie } })).json()).toMatchObject({ juntas: [{ id: 'j-1', duracionMin: 30 }] });
+    expect((await s.app.inject({ method: 'GET', url: '/api/juntas/j-1', headers: { cookie } })).json()).toMatchObject({ junta: { id: 'j-1' } });
+    const nada = await s.app.inject({ method: 'GET', url: '/api/juntas/j-9', headers: { cookie } });
+    expect([nada.statusCode, nada.json()]).toEqual([404, { error: 'La junta no existe.' }]);
   });
 
   it('opinión, cerrar y verificar la conexión responden JSON', async () => {

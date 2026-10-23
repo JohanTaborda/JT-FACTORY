@@ -118,6 +118,9 @@ describe('almacén SQLite', () => {
     a.guardar({ juntas: [{ ...j, estado: 'terminada', fin: AHORA }] });
     expect(a.leerJuntaActiva()).toBeNull();
     expect(a.leerJunta('j-1')!.estado).toBe('terminada');
+    a.guardar({ juntas: [{ ...j, id: 'j-2', estado: 'terminada', inicio: '2026-10-21T09:00' }, { ...j, id: 'j-3', inicio: '2026-10-22T09:00' }] });
+    expect(a.leerJuntas(10).map((x) => x.id)).toEqual(['j-2', 'j-1']);     // solo las terminadas, la más reciente primero
+    expect(a.leerJuntas(1).map((x) => x.id)).toEqual(['j-2']);
     const r = { uso: 'conversacion' as const, modelo: 'claude-sonnet-5-5', entrada: 1, salida: 2, cacheEscritura: 3, cacheLectura: 4 };
     a.guardar({ consumo: [{ ...r, fecha: '2026-10-18T10:00', personajeId: 'mariana' }, { ...r, fecha: AHORA }] });
     expect(a.leerConsumo('2026-10-19T00:00')).toEqual([{ ...r, fecha: AHORA }]);
