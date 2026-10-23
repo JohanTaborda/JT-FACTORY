@@ -38,7 +38,10 @@ export interface ConfigAclaraciones {
 
 /** data/modelos.json */
 export interface ConfigModelos {
-  usos: Record<UsoIA, ModeloUso> & { junta: ModeloUso & { aclaraciones: ConfigAclaraciones } };
+  usos: Record<UsoIA, ModeloUso> & {
+    /** El historial de un turno de junta tiene su propio tope (el chat individual sigue con presupuesto.historial). */
+    junta: ModeloUso & { historialMaxTokens: number; aclaraciones: ConfigAclaraciones };
+  };
   presupuesto: PresupuestoTokens;
 }
 

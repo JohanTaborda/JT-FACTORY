@@ -14,7 +14,7 @@ import { preguntasDeJunta } from '@jt/shared';
 const MODELOS: ConfigModelos = {
   usos: {
     conversacion: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium', respaldo: ['claude-haiku-5-5'] },
-    junta: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium', aclaraciones: { maxPorRonda: 2, revision: { modelo: 'claude-sonnet-5-5', esfuerzo: 'low' } } },
+    junta: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium', historialMaxTokens: 1500, aclaraciones: { maxPorRonda: 2, revision: { modelo: 'claude-sonnet-5-5', esfuerzo: 'low' } } },
     opinion: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
     memoria: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
     bandeja: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
