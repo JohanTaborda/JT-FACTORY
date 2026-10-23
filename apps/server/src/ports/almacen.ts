@@ -30,6 +30,8 @@ export interface CambiosAlmacen {
   consumo?: RegistroConsumo[];
   /** Ajustes del servidor por clave (por ejemplo, la última verificación de Claude). */
   ajustes?: Record<string, unknown>;
+  /** Lo que se borra, por id (por ejemplo, una junta eliminada y las memorias que dejó). */
+  borrar?: { juntas?: string[]; memorias?: string[] };
 }
 
 export interface Almacen {

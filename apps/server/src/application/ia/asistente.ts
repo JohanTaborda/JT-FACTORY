@@ -1,9 +1,10 @@
 // Casos de uso de los personajes con IA (sección "Coordinadores con IA"): chat con streaming,
-// memoria al cerrar, opinión formal, juntas y su historial. Cada llamada lleva el prompt de sistema del personaje
+// memoria al cerrar, opinión formal, juntas (con aclaraciones entre áreas) y su historial. Cada llamada lleva el prompt de sistema del personaje
 // (prompt base + perfil), el contexto real de la fábrica y el historial corto; su consumo se
 // registra. Si Claude rechaza el token, se marca al momento y llega la alerta.
-import type { AreaId, ConfigModelos, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal } from '@jt/shared';
-import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta } from '@jt/shared';
+import type { AreaId, ConfigModelos, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
+import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion } from '@jt/shared';
+import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
 import { armarResumenJunta, historialJuntas, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
@@ -62,6 +63,16 @@ function extraerJson(texto: string): unknown {
   try { return JSON.parse(texto.slice(inicio, fin + 1)); } catch { return null; }
 }
 
+/** Eventos de un mensaje a la junta, para el streaming. */
+export interface OpcionesMensajeJunta {
+  /** Ronda de aclaraciones entre áreas al final (interruptor del panel; encendida por defecto). */
+  aclaraciones?: boolean;
+  /** Empieza la revisión de aclaraciones. */
+  alRevision?: () => void;
+  /** Pasó una pregunta de un participante a otro. */
+  alPregunta?: (m: Mensaje) => void;
+}
+
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const fechaCorta = (f: string) => `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1]}`;
 
@@ -109,7 +120,8 @@ export function crearAsistente(deps: DepsAsistente) {
     }, p);
   }
 
-  const lineas = (mensajes: Mensaje[]) => mensajes.map((m) => `${nombreDe(m.rol === 'gerente' ? 'johan' : m.autorId)}: ${m.texto}`).join('\n');
+  const lineas = (mensajes: Mensaje[]) => mensajes
+    .map((m) => `${nombreDe(m.rol === 'gerente' ? 'johan' : m.autorId)}${m.paraId ? ` → ${nombreDe(m.paraId)}` : ''}: ${m.texto}`).join('\n');
 
   /** Pide a Haiku un JSON que cumpla el esquema; si no cumple, reintenta una vez. */
   async function pedirJson<T>(llamada: LlamadaIA, validar: (x: unknown) => { success: true; data: T } | { success: false; error: { message: string } }): Promise<T | null> {
@@ -235,7 +247,9 @@ export function crearAsistente(deps: DepsAsistente) {
     `<junta>\nTema: ${j.tema ?? 'sin tema definido'}.\nParticipantes: Johan, ${j.participantes.map(nombreDe).join(', ')}.\n</junta>`;
 
   /** Johan escribe; cada participante responde en orden, desde su área, con streaming. */
-  async function mensajeJunta(id: string, texto: string, alFragmento?: (autorId: string, t: string) => void): Promise<Junta> {
+  async function mensajeJunta(
+    id: string, texto: string, alFragmento?: (autorId: string, t: string, paraId?: string) => void, opciones: OpcionesMensajeJunta = {},
+  ): Promise<Junta> {
     let j = juntaAbierta(id);
     const disponible = monitor.disponible();
     if (!disponible.ok) throw new ErrorAsistente(disponible.motivo, 503);
@@ -252,7 +266,57 @@ export function crearAsistente(deps: DepsAsistente) {
       almacen.guardar({ juntas: [j] });
       publicarJunta(j);
     }
+    const respuestas = j.mensajes.slice(-j.participantes.length);
+    if (opciones.aclaraciones === false || j.participantes.length < 2) return j;
+    return rondaAclaraciones(j, respuestas, alFragmento, opciones);
+  }
+
+  /**
+   * Ronda de aclaraciones: cada participante revisa lo que dijeron los demás (Sonnet, esfuerzo bajo,
+   * salida corta). Pasan las preguntas críticas que el filtro deja (máximo por ronda en
+   * data/modelos.json) y el preguntado responde con streaming. Sin repreguntas: vuelve a Johan.
+   */
+  async function rondaAclaraciones(
+    junta: Junta, respuestas: Mensaje[], alFragmento: ((autorId: string, t: string, paraId?: string) => void) | undefined, opciones: OpcionesMensajeJunta,
+  ): Promise<Junta> {
+    let j = junta;
+    const config = modelos.usos.junta.aclaraciones;
+    const participantes = j.participantes.map((pid) => personaje(pid));
+    opciones.alRevision?.();
+    const propuestas = await Promise.all(participantes.map(async (x) => {
+      let revision: RevisionAclaracion | null = null;
+      try {
+        const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: config.revision, sistema: sistemaDe(x), mensaje: pedidoRevision(x, j.tema, respuestas, participantes) });
+        const v = esquemaRevisionAclaracion.safeParse(extraerJson(r.texto));
+        revision = v.success ? v.data : null;           // fuera de formato: no pregunta (sin reintento)
+      } catch (e) {
+        if (e instanceof ErrorAccesoIA) throw e;
+      }
+      return { autorId: x.id, revision };
+    }));
+
+    for (const a of filtrarAclaraciones(propuestas, respuestas, j.participantes, config.maxPorRonda)) {
+      const pregunta: Mensaje = { rol: 'coordinador', autorId: a.autorId, paraId: a.paraId, aclaracion: 'pregunta', texto: a.pregunta, fecha: reloj.ahora() };
+      j = { ...j, mensajes: [...j.mensajes, pregunta] };
+      almacen.guardar({ juntas: [j] });
+      publicarJunta(j);
+      opciones.alPregunta?.(pregunta);
+      const r = await responderAclaracion(j, a, alFragmento);
+      j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: a.paraId, paraId: a.autorId, aclaracion: 'respuesta', texto: r, fecha: reloj.ahora() }] };
+      almacen.guardar({ juntas: [j] });
+      publicarJunta(j);
+    }
     return j;
+  }
+
+  /** El preguntado responde solo eso, con streaming y el modelo de conversación; cuenta en "Juntas". */
+  async function responderAclaracion(j: Junta, a: Aclaracion, alFragmento?: (autorId: string, t: string, paraId?: string) => void): Promise<string> {
+    const x = personaje(a.paraId);
+    const mensaje = `${contextoDe(x)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(j.mensajes.slice(-p.maxMensajes))}\n</mensajes>\n`
+      + `${nombreDe(a.autorId)} te pregunta, citando lo que dijiste («${a.cita}»): «${a.pregunta}». `
+      + `Responde solo esa pregunta, como ${x.nombre} y desde tu área, en un párrafo corto. No hagas preguntas de vuelta.`;
+    const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.conversacion, sistema: sistemaDe(x), mensaje }, (t) => alFragmento?.(x.id, t, a.autorId));
+    return r.texto.trim();
   }
 
   /**
@@ -320,6 +384,25 @@ export function crearAsistente(deps: DepsAsistente) {
     return { junta: j, resumen: resumirJunta(j) };
   }
 
+  /**
+   * Elimina una junta terminada: la junta (con sus mensajes y su resumen) y las memorias que dejó en
+   * los participantes. El borrado queda en el registro de eventos, sin el contenido.
+   */
+  function eliminarJunta(id: string): { memorias: number } {
+    const j = junta(id);
+    if (j.estado !== 'terminada') throw new ErrorAsistente('No se puede eliminar una junta en curso.', 409);
+    const memorias = j.participantes.flatMap((pid) => almacen.leerMemorias(pid)).filter((m) => m.origenId === j.id).map((m) => m.id);
+    almacen.guardar({
+      borrar: { juntas: [j.id], memorias },
+      eventos: [{
+        tipo: 'junta.eliminada', fecha: reloj.ahora(),
+        payload: { id: j.id, inicio: j.inicio, participantes: j.participantes, mensajes: j.mensajes.length, memorias: memorias.length },
+      }],
+    });
+    publicador.publicar({ tipo: 'junta.eliminada', id: j.id });
+    return { memorias: memorias.length };
+  }
+
   /** El historial de Johan: lo guardado, sin llamar a la IA. */
   const historial = (): JuntaEnHistorial[] => historialJuntas(almacen.leerJuntas(MAX_HISTORIAL_JUNTAS));
 
@@ -339,7 +422,7 @@ export function crearAsistente(deps: DepsAsistente) {
     });
   }
 
-  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, generarResumen, alArrancar };
+  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, generarResumen, eliminarJunta, alArrancar };
 }
 
 export type Asistente = ReturnType<typeof crearAsistente>;

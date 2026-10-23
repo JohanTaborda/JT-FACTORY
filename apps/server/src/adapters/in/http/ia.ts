@@ -2,8 +2,8 @@
 // conversación, terminar la junta (su resumen sigue en segundo plano), el historial de juntas y
 // verificar la conexión con Claude. Todas exigen la sesión (lo revisa el servidor).
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { esquemaConvocarJunta, esquemaMensajeChat, esquemaPedirOpinion, type EstadoServidor, type Junta, type JuntaEnHistorial, type Mensaje, type OpinionFormal } from '@jt/shared';
-import { ErrorAsistente } from '../../../application/ia/asistente';
+import { esquemaConvocarJunta, esquemaMensajeChat, esquemaMensajeJunta, esquemaPedirOpinion, type EstadoServidor, type Junta, type JuntaEnHistorial, type Mensaje, type OpinionFormal } from '@jt/shared';
+import { ErrorAsistente, type OpcionesMensajeJunta } from '../../../application/ia/asistente';
 import { ErrorAccesoIA } from '../../../ports/modelo-ia';
 
 export interface RutasIA {
@@ -11,9 +11,10 @@ export interface RutasIA {
   cerrar(personajeId: string): Promise<{ memorias: number }>;
   opinion(personajeId: string, idea?: string): Promise<OpinionFormal>;
   convocar(participantes: string[], tema?: string): Junta;
-  mensajeJunta(id: string, texto: string, alFragmento?: (autorId: string, t: string) => void): Promise<Junta>;
+  mensajeJunta(id: string, texto: string, alFragmento?: (autorId: string, t: string, paraId?: string) => void, opciones?: OpcionesMensajeJunta): Promise<Junta>;
   terminarJunta(id: string): { junta: Junta; resumen: Promise<Junta> };
   generarResumen(id: string): { junta: Junta; resumen: Promise<Junta> };
+  eliminarJunta(id: string): { memorias: number };
   historialJuntas(): JuntaEnHistorial[];
   junta(id: string): Junta;
   verificarClaude(): Promise<EstadoServidor>;
@@ -89,14 +90,20 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
   });
 
   api.post<{ Params: { id: string } }>('/api/juntas/:id/mensajes', async (req, reply) => {
-    const cuerpo = esquemaMensajeChat.safeParse(req.body);
+    const cuerpo = esquemaMensajeJunta.safeParse(req.body);
     if (!cuerpo.success) return reply.code(400).send({ error: 'Escribe un mensaje.' });
     const sse = abrirSse(reply);
+    // Un turno es de alguien y, en una aclaración, para alguien ("Luisa → Mariana").
     let turno = '';
     try {
-      await ia.mensajeJunta(req.params.id, cuerpo.data.texto, (autorId, texto) => {
-        if (autorId !== turno) { turno = autorId; sse.enviar({ tipo: 'turno', autorId }); }
-        sse.enviar({ tipo: 'fragmento', autorId, texto });
+      await ia.mensajeJunta(req.params.id, cuerpo.data.texto, (autorId, texto, paraId) => {
+        const destino = paraId ? { paraId } : {};
+        if (`${autorId}>${paraId ?? ''}` !== turno) { turno = `${autorId}>${paraId ?? ''}`; sse.enviar({ tipo: 'turno', autorId, ...destino }); }
+        sse.enviar({ tipo: 'fragmento', autorId, ...destino, texto });
+      }, {
+        aclaraciones: cuerpo.data.aclaraciones,
+        alRevision: () => sse.enviar({ tipo: 'revision' }),
+        alPregunta: (mensaje) => { turno = ''; sse.enviar({ tipo: 'pregunta', mensaje }); },
       });
       sse.enviar({ tipo: 'fin' });
     } catch (e) {
@@ -123,6 +130,15 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
   api.get<{ Params: { id: string } }>('/api/juntas/:id', async (req, reply) => {
     try {
       return { junta: ia.junta(req.params.id) };
+    } catch (e) {
+      const { status, mensaje } = errorParaJohan(e);
+      return reply.code(status).send({ error: mensaje });
+    }
+  });
+
+  api.delete<{ Params: { id: string } }>('/api/juntas/:id', async (req, reply) => {
+    try {
+      return ia.eliminarJunta(req.params.id);
     } catch (e) {
       const { status, mensaje } = errorParaJohan(e);
       return reply.code(status).send({ error: mensaje });

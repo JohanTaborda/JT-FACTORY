@@ -3,7 +3,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { and, asc, desc, eq, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import type { RegistroConsumo } from '../../../domain/ia/consumo';
@@ -68,6 +68,8 @@ export function crearAlmacenSqlite(ruta: string): Almacen & { cerrar(): void } {
           tx.insert(t.juntas).values({ id: j.id, ...fila }).onConflictDoUpdate({ target: t.juntas.id, set: fila }).run();
         }
         for (const r of c.consumo ?? []) tx.insert(t.consumo).values({ ...r, personajeId: r.personajeId ?? null }).run();
+        if (c.borrar?.juntas?.length) tx.delete(t.juntas).where(inArray(t.juntas.id, c.borrar.juntas)).run();
+        if (c.borrar?.memorias?.length) tx.delete(t.memorias).where(inArray(t.memorias.id, c.borrar.memorias)).run();
         for (const [clave, valor] of Object.entries(c.ajustes ?? {})) {
           tx.insert(t.ajustes).values({ clave, valor }).onConflictDoUpdate({ target: t.ajustes.clave, set: { valor } }).run();
         }

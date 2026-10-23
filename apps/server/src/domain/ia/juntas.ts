@@ -18,7 +18,7 @@ const JSON_RESUMEN_JUNTA = 'Responde solo con un objeto JSON, sin texto antes ni
 /** El pedido a Haiku: tema, participantes con su área y la conversación (lo más reciente, si no cabe). */
 export function pedidoResumenJunta(j: Junta, participantes: ParticipanteJunta[], maxCaracteres: number): string {
   const nombre = (id?: string) => (id === 'johan' || !id ? 'Johan' : participantes.find((p) => p.id === id)?.nombre ?? id);
-  const lineas = j.mensajes.map((m) => `${nombre(m.rol === 'gerente' ? 'johan' : m.autorId)}: ${m.texto}`);
+  const lineas = j.mensajes.map((m) => `${nombre(m.rol === 'gerente' ? 'johan' : m.autorId)}${m.paraId ? ` → ${nombre(m.paraId)}` : ''}: ${m.texto}`);
   let desde = 0;
   let largo = lineas.reduce((n, l) => n + l.length + 1, 0);
   while (largo > maxCaracteres && desde < lineas.length - 1) largo -= lineas[desde++].length + 1;
@@ -64,7 +64,7 @@ const lista = (xs: string[]) => (xs.length ? xs.join('; ') : 'ninguno');
 /** El resumen queda como memoria de cada participante: tema, acuerdos y pendientes. */
 export function memoriasDeJunta(j: Junta, r: ResumenJunta, fecha: string, nuevoId: () => string): Memoria[] {
   const contenido = `Junta del ${fechaCorta(j.inicio)} sobre «${r.tema}». Acuerdos: ${lista(r.acuerdos)}. Pendientes: ${lista(r.pendientes)}.`.slice(0, 400);
-  return j.participantes.map((coordinadorId): Memoria => ({ id: nuevoId(), coordinadorId, tipo: 'resumen', contenido, importancia: 3, fecha }));
+  return j.participantes.map((coordinadorId): Memoria => ({ id: nuevoId(), coordinadorId, tipo: 'resumen', contenido, importancia: 3, fecha, origenId: j.id }));
 }
 
 /** Las juntas terminadas, de la más reciente a la más antigua, sin la conversación. */

@@ -52,6 +52,8 @@ export class AlmacenMemoria implements Almacen {
     for (const x of c.juntas ?? []) this.juntas = [...this.juntas.filter((y) => y.id !== x.id), structuredClone(x)];
     this.consumo.push(...structuredClone(c.consumo ?? []));
     Object.assign(this.ajustes, structuredClone(c.ajustes ?? {}));
+    this.juntas = this.juntas.filter((j) => !c.borrar?.juntas?.includes(j.id));
+    this.memorias = this.memorias.filter((m) => !c.borrar?.memorias?.includes(m.id));
   }
 }
 
