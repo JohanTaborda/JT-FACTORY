@@ -1,7 +1,13 @@
 {
   "usos": {
     "conversacion": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
-    "junta": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
+    "junta": {
+      "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"],
+      "aclaraciones": {
+        "maxPorRonda": 2,
+        "revision": { "modelo": "claude-sonnet-5-5", "esfuerzo": "low", "respaldo": ["claude-haiku-5-5"] }
+      }
+    },
     "opinion": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
     "memoria": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
     "bandeja": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },

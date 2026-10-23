@@ -106,6 +106,7 @@ export type MensajeMundo =
   | { tipo: 'consumo.actualizado'; consumo: ConsumoPlan }
   | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad }
   | { tipo: 'junta.actualizada'; junta: Junta }
+  | { tipo: 'junta.eliminada'; id: string }
   | { tipo: 'peticion.actualizada'; peticion: Peticion };
 
 // ---------------------------------------------------------------------------------------

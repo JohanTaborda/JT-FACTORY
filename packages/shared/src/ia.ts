@@ -28,9 +28,17 @@ export interface PresupuestoTokens {
   respuesta: number;
 }
 
+/** Aclaraciones entre áreas en una junta (entrada `junta` de data/modelos.json). */
+export interface ConfigAclaraciones {
+  /** Máximo de preguntas por ronda en toda la junta. */
+  maxPorRonda: number;
+  /** Modelo de la revisión (Sonnet 5.5, esfuerzo bajo, salida corta). */
+  revision: ModeloUso;
+}
+
 /** data/modelos.json */
 export interface ConfigModelos {
-  usos: Record<UsoIA, ModeloUso>;
+  usos: Record<UsoIA, ModeloUso> & { junta: ModeloUso & { aclaraciones: ConfigAclaraciones } };
   presupuesto: PresupuestoTokens;
 }
 
@@ -83,3 +91,17 @@ export const esquemaResumenJunta = z.object({
 });
 
 export type ResumenJuntaIA = z.infer<typeof esquemaResumenJunta>;
+
+/**
+ * Revisión de un participante en la ronda de aclaraciones: lo esperado casi siempre es pregunta
+ * nula. `impacto` va de 1 a 5 (4 o más es alto); `cita` es lo que dijo el otro, palabra por palabra.
+ */
+export const esquemaRevisionAclaracion = z.object({
+  pregunta: z.string().trim().nullish(),
+  para: z.string().trim().nullish(),
+  cita: z.string().trim().nullish(),
+  impacto: z.number().int().min(1).max(5).nullish(),
+  motivo: z.string().trim().nullish(),
+});
+
+export type RevisionAclaracion = z.infer<typeof esquemaRevisionAclaracion>;

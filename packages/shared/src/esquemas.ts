@@ -16,6 +16,11 @@ export const esquemaMensajeChat = z.object({
   texto: z.string().trim().min(1).max(4000),
 });
 
+/** Mensaje de Johan a la junta; con `aclaraciones` (encendidas por defecto) sigue la ronda entre áreas. */
+export const esquemaMensajeJunta = esquemaMensajeChat.extend({
+  aclaraciones: z.boolean().default(true),
+});
+
 /** Opinión formal sobre una idea (si no viene, se evalúa lo último de la conversación). */
 export const esquemaPedirOpinion = z.object({
   idea: z.string().trim().max(4000).optional(),

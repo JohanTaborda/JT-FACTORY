@@ -86,7 +86,16 @@ export interface Decision {
   resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 
-export interface Mensaje { rol: 'gerente' | 'coordinador'; autorId?: string; texto: string; fecha: string }
+export interface Mensaje {
+  rol: 'gerente' | 'coordinador';
+  autorId?: string;
+  texto: string;
+  fecha: string;
+  /** Aclaraciones entre áreas en una junta: la pregunta de un participante a otro y su respuesta. */
+  aclaracion?: 'pregunta' | 'respuesta';
+  /** A quién va la pregunta, o a quién responde ("Asley → Carolina"). */
+  paraId?: string;
+}
 export interface Conversacion { id: string; coordinadorId: string; mensajes: Mensaje[]; resumida: boolean }
 
 export interface Memoria {
@@ -96,6 +105,8 @@ export interface Memoria {
   contenido: string;
   importancia: number;            // 1 a 5
   fecha: string;
+  /** La junta que dejó esta memoria: al eliminar la junta, se borra con ella. */
+  origenId?: string;
 }
 
 export interface Metricas {
