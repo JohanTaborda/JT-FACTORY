@@ -28,19 +28,73 @@ export function turnosDe(participantes: string[], menciones?: string[]): string[
   return mencionados.length ? mencionados : participantes;
 }
 
+/** Máximo de preguntas para Johan abiertas a la vez en una junta. */
+export const MAX_PREGUNTAS_ABIERTAS = 2;
+
+/** Palabras que no dicen de qué trata una pregunta. */
+const VACIAS = new Set([
+  'cual', 'cuales', 'como', 'cuando', 'donde', 'cuanto', 'cuantos', 'cuanta', 'cuantas', 'para', 'porque', 'esta', 'este', 'esto',
+  'estos', 'estas', 'unos', 'unas', 'sobre', 'entre', 'desde', 'hasta', 'tenemos', 'hacemos', 'vamos', 'puede', 'podemos', 'debemos',
+  'seria', 'queremos', 'johan', 'algo', 'todo', 'todos', 'nuestro', 'nuestra', 'pero', 'solo', 'mismo', 'tambien', 'entonces',
+]);
+const palabras = (t: string) => new Set(normalizar(t).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/)
+  .map((w) => w.replace(/s$/, '')).filter((w) => w.length >= 4 && !VACIAS.has(w) && !VACIAS.has(`${w}s`)));
+
 /**
- * Las "Preguntas para Johan" de una junta y si ya las respondió: con el botón Responder (su mensaje
- * apunta a la pregunta) o mencionando a quien la hizo en su siguiente mensaje.
+ * Si dos preguntas tratan de lo mismo: comparten al menos 2 palabras que importan y esas palabras
+ * son al menos `umbral` de la pregunta más corta. Con 0,7 se descarta al llegar; con 0,5 se
+ * fusionan al terminar la junta.
  */
-export function preguntasDeJunta(mensajes: Mensaje[]): { indice: number; autorId: string; texto: string; respondida: boolean }[] {
-  const preguntas: { indice: number; autorId: string; texto: string; respondida: boolean }[] = [];
+export function preguntaParecida(a: string, b: string, umbral = 0.7): boolean {
+  const pa = palabras(a);
+  const pb = palabras(b);
+  const comunes = [...pa].filter((w) => pb.has(w)).length;
+  return comunes >= 2 && comunes / Math.min(pa.size, pb.size) >= umbral;
+}
+
+/** El mensaje de Johan que responde la pregunta del mensaje `indice`: con el botón o mencionando a quien la hizo justo después. */
+export function respuestaDePregunta(mensajes: Mensaje[], indice: number, autorId: string): number | null {
+  const conBoton = mensajes.findIndex((x, j) => j > indice && x.rol === 'gerente' && x.respondeA === indice);
+  if (conBoton >= 0) return conBoton;
+  const siguiente = mensajes.findIndex((x, j) => j > indice && x.rol === 'gerente');
+  return siguiente >= 0 && mensajes[siguiente].menciones?.includes(autorId) ? siguiente : null;
+}
+
+export interface PreguntaDeJunta {
+  indice: number;
+  autorId: string;
+  texto: string;
+  respondida: boolean;
+  estado: 'abierta' | 'respondida' | 'descartada';
+  /** Por qué no cuenta como pregunta: ya había 2 abiertas, se parece a una abierta o era la segunda del mensaje. */
+  motivo?: 'tope' | 'repetida' | 'una_por_intervencion';
+}
+
+/**
+ * Las "Preguntas para Johan" de una junta, en orden, con su estado. Cuenta una por intervención y
+ * como máximo 2 abiertas a la vez; una parecida a otra abierta se descarta. Johan la responde con
+ * el botón Responder o mencionando a quien la hizo en su siguiente mensaje.
+ */
+export function preguntasDeJunta(mensajes: Mensaje[]): PreguntaDeJunta[] {
+  const preguntas: PreguntaDeJunta[] = [];
+  const respuesta = new Map<PreguntaDeJunta, number | null>();
+  // Abiertas cuando llega el mensaje `i`: aceptadas cuya respuesta aún no ha llegado.
+  const abiertasEn = (i: number) => preguntas.filter((q) => q.estado !== 'descartada' && ((respuesta.get(q) ?? null) === null || respuesta.get(q)! > i));
   mensajes.forEach((m, indice) => {
     if (m.rol !== 'coordinador' || !m.autorId) return;
     const autorId = m.autorId;
-    const siguiente = mensajes.slice(indice + 1).find((x) => x.rol === 'gerente');
-    const respondida = mensajes.some((x, j) => j > indice && x.rol === 'gerente' && x.respondeA === indice)
-      || !!siguiente?.menciones?.includes(autorId);
-    for (const texto of extraerMarcas(m.texto).preguntas) preguntas.push({ indice, autorId, texto, respondida });
+    extraerMarcas(m.texto).preguntas.forEach((texto, k) => {
+      const abiertas = abiertasEn(indice);
+      const motivo = k > 0 ? 'una_por_intervencion' as const
+        : abiertas.some((q) => preguntaParecida(q.texto, texto)) ? 'repetida' as const
+        : abiertas.length >= MAX_PREGUNTAS_ABIERTAS ? 'tope' as const
+        : null;
+      if (motivo) { preguntas.push({ indice, autorId, texto, respondida: false, estado: 'descartada', motivo }); return; }
+      const r = respuestaDePregunta(mensajes, indice, autorId);
+      const q: PreguntaDeJunta = { indice, autorId, texto, respondida: r !== null, estado: r !== null ? 'respondida' : 'abierta' };
+      respuesta.set(q, r);
+      preguntas.push(q);
+    });
   });
   return preguntas;
 }

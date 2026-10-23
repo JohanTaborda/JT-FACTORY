@@ -1,7 +1,7 @@
 // Juntas (secciones "Panel de la junta" e "Historial de juntas"): el pedido del resumen que
 // Haiku genera al terminar, cómo se arma y se guarda como memoria, y el historial de Johan.
-import type { AreaId, Decision, ItemPropuesta, Junta, JuntaEnHistorial, Memoria, PreguntaJohan, ResumenJunta, ResumenJuntaIA } from '@jt/shared';
-import { extraerMarcas, horasEntre, preguntasDeJunta } from '@jt/shared';
+import type { AreaId, Decision, ItemPropuesta, Junta, JuntaEnHistorial, Memoria, Mensaje, PreguntaJohan, ResumenJunta, ResumenJuntaIA, SupuestoJunta } from '@jt/shared';
+import { extraerMarcas, horasEntre, MAX_PREGUNTAS_ABIERTAS, preguntaParecida, preguntasDeJunta, respuestaDePregunta } from '@jt/shared';
 import { clavePropuesta } from './propuestas';
 
 export interface ParticipanteJunta {
@@ -58,6 +58,7 @@ export function armarResumenJunta(r: Omit<ResumenJuntaIA, 'propuestas'>, j: Junt
     }),
     acuerdos: r.acuerdos,
     pendientes: r.pendientes,
+    ...(supuestosDeJunta(j).length ? { supuestos: supuestosDeJunta(j) } : {}),
     generado: fecha,
   };
 }
@@ -92,7 +93,66 @@ export function historialJuntas(juntas: Junta[]): JuntaEnHistorial[] {
 // Al terminar: las propuestas y las preguntas para Johan, en una sola tarjeta de la bandeja.
 // ---------------------------------------------------------------------------------------
 
-export interface ConsolidadoJunta { items: ItemPropuesta[]; preguntas: PreguntaJohan[] }
+export interface ConsolidadoJunta { items: ItemPropuesta[]; preguntas: PreguntaJohan[]; supuestos?: SupuestoJunta[] }
+
+/** Los supuestos con los que siguieron los participantes, una vez cada uno. */
+export function supuestosDeJunta(j: Junta): SupuestoJunta[] {
+  const vistos = new Set<string>();
+  const supuestos: SupuestoJunta[] = [];
+  for (const m of j.mensajes) {
+    if (m.rol !== 'coordinador' || !m.autorId) continue;
+    for (const texto of extraerMarcas(m.texto).supuestos) {
+      const clave = clavePropuesta(m.autorId, texto);
+      if (vistos.has(clave)) continue;
+      vistos.add(clave);
+      supuestos.push({ autorId: m.autorId, texto });
+    }
+  }
+  return supuestos;
+}
+
+/** Las preguntas que siguen abiertas, con las parecidas juntas (la primera y todos sus autores). */
+function preguntasPendientes(mensajes: Mensaje[]): PreguntaJohan[] {
+  const pendientes: PreguntaJohan[] = [];
+  for (const q of preguntasDeJunta(mensajes).filter((x) => x.estado === 'abierta')) {
+    const igual = pendientes.find((p) => preguntaParecida(p.texto, q.texto, 0.5));
+    if (igual) { if (!igual.autores!.includes(q.autorId)) igual.autores!.push(q.autorId); continue; }
+    pendientes.push({ indice: q.indice, autorId: q.autorId, autores: [q.autorId], texto: q.texto });
+  }
+  return pendientes;
+}
+
+/**
+ * Lo que cada participante debe saber de las preguntas para Johan y los supuestos de la junta,
+ * para no repetirlas y seguir con supuestos cuando ya hay 2 abiertas.
+ */
+export function contextoPreguntasJunta(mensajes: Mensaje[], nombreDe: (id: string) => string, personajeId: string): string {
+  const preguntas = preguntasDeJunta(mensajes).filter((q) => q.estado !== 'descartada');
+  const supuestos = supuestosDeJunta({ mensajes } as Junta);
+  if (!preguntas.length && !supuestos.length) return '';
+  const abiertas = preguntas.filter((q) => q.estado === 'abierta');
+  const respondidas = preguntas.filter((q) => q.estado === 'respondida');
+  const ultimaDeJohan = mensajes.map((m) => m.rol).lastIndexOf('gerente');
+  const leRespondio = respondidas.some((q) => q.autorId === personajeId && respuestaDePregunta(mensajes, q.indice, q.autorId) === ultimaDeJohan);
+  const bloques: string[] = [];
+  if (preguntas.length) {
+    bloques.push([
+      '<preguntas_para_johan>',
+      `Abiertas (${abiertas.length} de ${MAX_PREGUNTAS_ABIERTAS}):${abiertas.length ? '' : ' ninguna'}`,
+      ...abiertas.map((q) => `- ${nombreDe(q.autorId)}: ${q.texto}`),
+      ...(respondidas.length ? ['Respondidas:', ...respondidas.map((q) => {
+        const r = respuestaDePregunta(mensajes, q.indice, q.autorId);
+        return `- ${nombreDe(q.autorId)}: ${q.texto} → Johan: ${r !== null ? mensajes[r].texto.slice(0, 200) : ''}`;
+      })] : []),
+      'No repitas ni reformules una pregunta de esta lista.',
+      ...(abiertas.length >= MAX_PREGUNTAS_ABIERTAS ? ['Ya hay 2 preguntas abiertas: no hagas preguntas para Johan; si te falta un dato, sigue con un SUPUESTO.'] : []),
+      ...(leRespondio ? ['Johan respondió tu pregunta: contesta sin abrir otra, salvo que su respuesta cree un bloqueo nuevo.'] : []),
+      '</preguntas_para_johan>',
+    ].join('\n'));
+  }
+  if (supuestos.length) bloques.push(['<supuestos>', ...supuestos.map((s) => `- ${nombreDe(s.autorId)}: ${s.texto}`), '</supuestos>'].join('\n'));
+  return bloques.join('\n');
+}
 
 /** Las propuestas que dejaron los participantes (turnos y respuestas de aclaración), una vez cada una. */
 export function propuestasDeJunta(j: Junta): { autorId: string; texto: string }[] {
@@ -123,9 +183,11 @@ export function consolidarJunta(j: Junta, fusion: ResumenJuntaIA['propuestas'] |
     .filter((f) => f.autores.length);
   const cubre = fusionadas.length > 0 && [...proponentes].every((a) => fusionadas.some((f) => f.autores.includes(a)));
   const base = cubre ? fusionadas : crudas.map((p) => ({ texto: p.texto, autores: [p.autorId], matices: [] }));
+  const supuestos = supuestosDeJunta(j);
   return {
     items: base.map((x): ItemPropuesta => ({ id: nuevoId(), ...x, estado: 'pendiente' })),
-    preguntas: preguntasDeJunta(j.mensajes).filter((q) => !q.respondida).map(({ indice, autorId, texto }) => ({ indice, autorId, texto })),
+    preguntas: preguntasPendientes(j.mensajes),
+    ...(supuestos.length ? { supuestos } : {}),
   };
 }
 
@@ -152,6 +214,7 @@ export function decisionDeJunta(j: Junta, c: ConsolidadoJunta, id: string, ahora
     origen: { tipo: 'junta', id: j.id },
     items: c.items,
     preguntas: c.preguntas,
+    ...(c.supuestos?.length ? { supuestos: c.supuestos } : {}),
   };
 }
 

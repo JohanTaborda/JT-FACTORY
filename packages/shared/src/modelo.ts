@@ -90,6 +90,8 @@ export interface Decision {
   /** "Propuestas de la junta": cada propuesta con sus botones y las preguntas que quedaron sin respuesta. */
   items?: ItemPropuesta[];
   preguntas?: PreguntaJohan[];
+  /** "Supuestos usados" en la junta, para que Johan los corrija si no le sirven. */
+  supuestos?: SupuestoJunta[];
   resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 
@@ -120,6 +122,14 @@ export interface ItemPropuesta {
 /** Una "Pregunta para Johan" de una junta: quién la hizo, qué pregunta y en qué mensaje. */
 export interface PreguntaJohan {
   indice: number;
+  autorId: string;
+  texto: string;
+  /** Al terminar, las parecidas van juntas: quiénes la hicieron. */
+  autores?: string[];
+}
+
+/** Un supuesto con el que un participante siguió en vez de preguntar ("SUPUESTO: …"). */
+export interface SupuestoJunta {
   autorId: string;
   texto: string;
 }
@@ -176,6 +186,8 @@ export interface ResumenJunta {
   aportes: { areaId: AreaId; aporte: string }[];
   acuerdos: string[];
   pendientes: string[];
+  /** Los supuestos con los que siguió la junta (salen de la conversación, no de la IA). */
+  supuestos?: SupuestoJunta[];
   generado: string;
 }
 

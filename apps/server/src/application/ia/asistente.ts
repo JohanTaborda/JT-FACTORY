@@ -2,13 +2,13 @@
 // memoria al cerrar, opinión formal, juntas (con aclaraciones entre áreas) y su historial. Cada llamada lleva el prompt de sistema del personaje
 // (prompt base + perfil), el contexto real de la fábrica y el historial corto; su consumo se
 // registra. Si Claude rechaza el token, se marca al momento y llega la alerta.
-import type { AreaId, ConfigModelos, Conversacion, Decision, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
+import type { AreaId, ConfigModelos, Metricas, Conversacion, Decision, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
 import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion, extraerPropuestas, mencionesDe, preguntasDeJunta, turnosDe } from '@jt/shared';
 import { decisionesDePropuestas } from '../../domain/ia/propuestas';
 import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
-import { armarResumenJunta, consolidarJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
+import { armarResumenJunta, consolidarJunta, contextoPreguntasJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
 import { memoriasDeResumen, seleccionarMemorias } from '../../domain/ia/memorias';
 import { armarSistema, caracteresDe } from '../../domain/ia/prompt';
 import { FUENTES_PENDIENTES } from '../../domain/office/metrics';
@@ -74,6 +74,8 @@ export interface OpcionesMensajeJunta {
   alRevision?: () => void;
   /** Pasó una pregunta de un participante a otro. */
   alPregunta?: (m: Mensaje) => void;
+  /** Las métricas del inicio de la ronda (todos los de la ronda ven las mismas). */
+  metricas?: Metricas;
 }
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -108,13 +110,13 @@ export function crearAsistente(deps: DepsAsistente) {
   }
 
   /** El contexto real para un personaje: métricas, lo de su área, sus memorias y las decisiones recientes. */
-  function contextoDe(x: PersonajeIA) {
+  function contextoDe(x: PersonajeIA, metricas?: Metricas) {
     const ahora = reloj.ahora();
     const prs = almacen.leerPrs();
     const decisiones = almacen.leerDecisiones();
     return armarContexto({
       ahora,
-      metricas: contadores(almacen, ahora, alertas).metricas,
+      metricas: metricas ?? contadores(almacen, ahora, alertas).metricas,
       pendientes: FUENTES_PENDIENTES,
       areaId: x.areaId,
       lineasArea: lineasDelArea(x.areaId, { prs, decisiones, ahora }),
@@ -294,14 +296,17 @@ export function crearAsistente(deps: DepsAsistente) {
     almacen.guardar({ juntas: [j] });
     publicarJunta(j);
     const turnos = turnosDe(j.participantes, menciones);
+    // Todos los de la ronda ven las mismas cifras: las del inicio de la ronda.
+    const metricas = contadores(almacen, reloj.ahora(), alertas).metricas;
     for (const pid of turnos) {
       const x = personaje(pid);
       const recientes = j.mensajes.slice(-p.maxMensajes);
-      const mensaje = `${contextoDe(x)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(recientes)}\n</mensajes>\n`
+      const preguntas = contextoPreguntasJunta(j.mensajes, (id) => nombreDe(id), x.id);
+      const mensaje = `${contextoDe(x, metricas)}\n${encabezadoJunta(j)}\n${preguntas ? `${preguntas}\n` : ''}<mensajes>\n${lineas(recientes)}\n</mensajes>\n`
         + `Es tu turno en la junta${menciones.includes(x.id) ? ' (Johan te habló directamente)' : ''}. `
         + `Responde como ${x.nombre}, desde tu área, en un párrafo corto; no repitas lo que ya dijeron. `
-        + 'Si necesitas que Johan confirme algo para seguir, termina con una línea: PREGUNTA PARA JOHAN: <una pregunta>. '
-        + 'Es distinto de una propuesta, que sigue con PROPUESTA:.';
+        + 'Si te falta un dato, sigue con un SUPUESTO. Solo si la respuesta cambia la decisión y no se puede seguir con un supuesto, '
+        + 'termina con una línea PREGUNTA PARA JOHAN: <una pregunta> (como máximo una). Es distinto de una propuesta, que sigue con PROPUESTA:.';
       const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x), mensaje }, (t) => alFragmento?.(x.id, t));
       // Las propuestas de una junta no van a la bandeja mientras dura: se juntan al terminar.
       j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() }] };
@@ -310,7 +315,7 @@ export function crearAsistente(deps: DepsAsistente) {
     }
     const respuestas = j.mensajes.slice(-turnos.length);
     if (menciones.length || opciones.aclaraciones === false || turnos.length < 2) return j;
-    return rondaAclaraciones(j, respuestas, alFragmento, opciones);
+    return rondaAclaraciones(j, respuestas, alFragmento, { ...opciones, metricas });
   }
 
   /**
@@ -343,7 +348,7 @@ export function crearAsistente(deps: DepsAsistente) {
       almacen.guardar({ juntas: [j] });
       publicarJunta(j);
       opciones.alPregunta?.(pregunta);
-      const r = await responderAclaracion(j, a, alFragmento);
+      const r = await responderAclaracion(j, a, alFragmento, opciones.metricas);
       const respuesta: Mensaje = { rol: 'coordinador', autorId: a.paraId, paraId: a.autorId, aclaracion: 'respuesta', texto: r, fecha: reloj.ahora() };
       j = { ...j, mensajes: [...j.mensajes, respuesta] };
       almacen.guardar({ juntas: [j] });
@@ -353,9 +358,11 @@ export function crearAsistente(deps: DepsAsistente) {
   }
 
   /** El preguntado responde solo eso, con streaming y el modelo de conversación; cuenta en "Juntas". */
-  async function responderAclaracion(j: Junta, a: Aclaracion, alFragmento?: (autorId: string, t: string, paraId?: string) => void): Promise<string> {
+  async function responderAclaracion(
+    j: Junta, a: Aclaracion, alFragmento?: (autorId: string, t: string, paraId?: string) => void, metricas?: Metricas,
+  ): Promise<string> {
     const x = personaje(a.paraId);
-    const mensaje = `${contextoDe(x)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(j.mensajes.slice(-p.maxMensajes))}\n</mensajes>\n`
+    const mensaje = `${contextoDe(x, metricas)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(j.mensajes.slice(-p.maxMensajes))}\n</mensajes>\n`
       + `${nombreDe(a.autorId)} te pregunta, citando lo que dijiste («${a.cita}»): «${a.pregunta}». `
       + `Responde como ${x.nombre} y desde tu área. Empieza con la respuesta directa a la pregunta, en la primera frase; `
       + 'después, si hace falta, agrega como máximo 3 o 4 frases. No repitas la pregunta ni hagas preguntas de vuelta.';
