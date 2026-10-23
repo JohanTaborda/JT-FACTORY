@@ -29,6 +29,10 @@ export function entornoAislado(base: NodeJS.ProcessEnv, token: string, carpetaCo
   }
   env.CLAUDE_CODE_OAUTH_TOKEN = token;
   env.CLAUDE_CONFIG_DIR = carpetaConfig;
+  // Cada llamada es un chat de un turno: sin la llamada en segundo plano al modelo rápido que
+  // genera el título de la sesión ni el tráfico no esencial (gastaban casi lo mismo que la respuesta).
+  env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE = '1';
+  env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
   return env;
 }
 
