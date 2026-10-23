@@ -9,6 +9,7 @@ import { crearRevisarAlertas } from '../revisar-alertas';
 import { crearMonitorGithub } from '../monitor-github';
 import { crearAsistente } from './asistente';
 import { crearMonitorClaude } from './monitor-claude';
+import { preguntasDeJunta } from '@jt/shared';
 
 const MODELOS: ConfigModelos = {
   usos: {
@@ -753,6 +754,125 @@ describe('opinión formal desde una tarjeta de la bandeja', () => {
     await s.asistente.opinion('luisa', undefined, d.id);
     expect(s.ia.llamadas.at(-1)!.mensaje).toContain('PR #7 en johan/prueba');
     await expect(s.asistente.opinion('luisa', undefined, 'd-no-existe')).rejects.toThrow('no existe');
+  });
+});
+
+describe('decisiones reservadas a Johan en la junta', () => {
+  it('«Arrancamos el piloto con el presupuesto que yo apruebe»: la pregunta del monto no se vuelve supuesto ni se descarta', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa', 'brayan'], 'Piloto');
+    s.ia.respuestas = [
+      'Va.\nPREGUNTA PARA JOHAN: ¿Usamos tarjetas reales en el piloto?',
+      'Ok.\nPREGUNTA PARA JOHAN: ¿Aprobamos la ventana del lunes?',
+      'Sin el monto no puedo planear las pruebas.\nPREGUNTA PARA JOHAN: ¿Cuál es el presupuesto máximo que apruebas para el piloto?',
+    ];
+    const final = await s.asistente.mensajeJunta(j.id, 'Arrancamos el piloto con el presupuesto que yo apruebe', undefined, { aclaraciones: false });
+    // Brayan ve 2 abiertas, pero también la excepción: lo reservado se pregunta, no se supone.
+    const brayan = s.ia.llamadas.find((l) => l.personajeId === 'brayan')!.mensaje;
+    expect(brayan).toContain('Arrancamos el piloto con el presupuesto que yo apruebe');
+    expect(brayan).toContain('Ya hay 2 preguntas abiertas');
+    expect(brayan).toContain('nunca se supone');
+    const pregunta = preguntasDeJunta(final.mensajes).find((q) => q.autorId === 'brayan')!;
+    expect(pregunta).toMatchObject({ estado: 'abierta', reservada: true, texto: '¿Cuál es el presupuesto máximo que apruebas para el piloto?' });
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;
+    const tarjeta = s.almacen.decisiones.find((d) => d.tipo === 'propuesta')!;
+    expect(tarjeta.preguntas!.map((q) => q.autorId)).toContain('brayan');
+    expect(tarjeta.supuestos ?? []).toEqual([]);
+  });
+});
+
+describe('opinión formal breve', () => {
+  const OPINION = { veredicto: 'dudosa', razones: ['Falta la ventana.'], riesgos: ['Lanzar sin pruebas.'], recomendacion: 'Primero la ventana.' };
+
+  it('con matiz pide "respuestaAlMatiz"; si no llega, el reintento la pide', async () => {
+    const s = montar();
+    s.procesar({ tipo: 'pr', pr: prRemoto() });
+    const d = s.almacen.decisiones[0];
+    s.ia.respuestas = [JSON.stringify(OPINION), JSON.stringify({ ...OPINION, respuestaAlMatiz: 'Primero revisaría el CI. Luego fusionaría.' })];
+    const o = await s.asistente.opinion('luisa', '¿Qué harías primero?', d.id);
+    expect(s.ia.llamadas.at(-2)!.mensaje).toContain('"respuestaAlMatiz"');
+    expect(s.ia.llamadas.at(-1)!.mensaje).toContain('respuestaAlMatiz');
+    expect(o.respuestaAlMatiz).toBe('Primero revisaría el CI. Luego fusionaría.');
+  });
+
+  it('si viene larga o con marcas de chat, el reintento la pide más corta y sin marcas', async () => {
+    const s = montar();
+    s.ia.respuestas = [
+      JSON.stringify({ ...OPINION, razones: ['a.', 'b.', 'c.', 'd.'], recomendacion: 'PROPUESTA: hacerlo ya.' }),
+      JSON.stringify({ ...OPINION, supuestos: ['20 clientes en el piloto.'] }),
+    ];
+    const o = await s.asistente.opinion('mariana', 'Subir el precio del plan Pro.');
+    const reintento = s.ia.llamadas.at(-1)!.mensaje;
+    expect(reintento).toContain('más corta');
+    expect(reintento).toContain('sin las marcas');
+    expect(o).toEqual({ ...OPINION, supuestos: ['20 clientes en el piloto.'] });
+  });
+});
+
+describe('corregir un supuesto desde la tarjeta de una junta terminada', () => {
+  async function tarjetaConSupuesto(s: ReturnType<typeof montar>) {
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Piloto');
+    s.ia.respuestas = ['Va.\nSUPUESTO: piloto con 20 clientes.\nPROPUESTA: Lanzar el piloto con 20 clientes.', 'Ok.\nPROPUESTA: Ventana el lunes.'];
+    await s.asistente.mensajeJunta(j.id, '¿Hacemos un piloto?', undefined, { aclaraciones: false });
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;
+    s.ia.llamadas = [];
+    s.publicador.mensajes = [];
+    return { j, tarjeta: s.almacen.decisiones.find((d) => d.tipo === 'propuesta')! };
+  }
+
+  it('la corrección queda en la tarjeta (tachado con el valor de Johan) y en la memoria, sin IA y sin tarjetas nuevas', async () => {
+    const s = montar();
+    const { j, tarjeta } = await tarjetaConSupuesto(s);
+    const decisiones = s.almacen.decisiones.length;
+    const d = s.asistente.corregirSupuesto(tarjeta.id, 0, 'piloto con 5 clientes');
+    expect(d.supuestos![0]).toMatchObject({ autorId: 'mariana', texto: 'piloto con 20 clientes.', correccion: { texto: 'piloto con 5 clientes', fecha: AHORA } });
+    expect(s.almacen.decisiones).toHaveLength(decisiones);
+    expect(s.almacen.decisiones.find((x) => x.id === tarjeta.id)!.supuestos![0].correccion!.texto).toBe('piloto con 5 clientes');
+    expect(s.ia.llamadas).toEqual([]);
+    expect(s.publicador.ultimo('decision.actualizada')!.decision.id).toBe(tarjeta.id);
+    // En la memoria de quien hizo el supuesto y en la de la junta.
+    const memoria = s.almacen.memorias.find((m) => m.coordinadorId === 'mariana' && m.contenido.includes('piloto con 5 clientes'))!;
+    expect(memoria).toMatchObject({ tipo: 'hecho', origenId: j.id });
+    expect(memoria.contenido).toContain('piloto con 20 clientes');
+    expect(s.almacen.leerJunta(j.id)!.correcciones).toEqual([{ autorId: 'mariana', supuesto: 'piloto con 20 clientes.', correccion: 'piloto con 5 clientes', fecha: AHORA }]);
+  });
+
+  it('si la tarjeta tenía una opinión, queda marcada como anterior a la corrección', async () => {
+    const s = montar();
+    const { tarjeta } = await tarjetaConSupuesto(s);
+    s.ia.respuestas = [JSON.stringify({ veredicto: 'buena', razones: ['r.'], riesgos: ['x.'], recomendacion: 'y.' })];
+    await s.asistente.opinion('juan', undefined, tarjeta.id);
+    const d = s.asistente.corregirSupuesto(tarjeta.id, 0, 'piloto con 5 clientes');
+    expect(d.opinion!.anteriorACorreccion).toBe(true);
+  });
+
+  it('"Pedir que revise": la propuesta de quien hizo el supuesto se actualiza en la misma tarjeta, sin crear otra', async () => {
+    const s = montar();
+    const { tarjeta } = await tarjetaConSupuesto(s);
+    await expect(s.asistente.revisarConCorreccion(tarjeta.id, 0)).rejects.toThrow('Corrige primero');
+    s.asistente.corregirSupuesto(tarjeta.id, 0, 'piloto con 5 clientes');
+    const item = tarjeta.items!.find((i) => i.autores.includes('mariana'))!;
+    s.ia.respuestas = [JSON.stringify({ propuestas: [{ id: item.id, texto: 'Lanzar el piloto con 5 clientes.' }, { id: 'inventada', texto: 'x' }] })];
+    const decisiones = s.almacen.decisiones.length;
+    const d = await s.asistente.revisarConCorreccion(tarjeta.id, 0);
+    expect(s.ia.llamadas).toHaveLength(1);
+    expect(s.ia.llamadas[0]).toMatchObject({ personajeId: 'mariana', uso: 'junta' });
+    expect(s.ia.llamadas[0].mensaje).toContain('piloto con 5 clientes');
+    expect(s.ia.llamadas[0].mensaje).toContain('Lanzar el piloto con 20 clientes.');
+    const actualizado = d.items!.find((i) => i.id === item.id)!;
+    expect(actualizado).toMatchObject({ texto: 'Lanzar el piloto con 5 clientes.', textoAnterior: 'Lanzar el piloto con 20 clientes.', actualizada: true });
+    expect(d.items!.find((i) => i.id !== item.id)!.actualizada).toBeUndefined();
+    expect(s.almacen.decisiones).toHaveLength(decisiones);
+  });
+
+  it('errores: un supuesto que no existe, un texto vacío', async () => {
+    const s = montar();
+    const { tarjeta } = await tarjetaConSupuesto(s);
+    expect(() => s.asistente.corregirSupuesto(tarjeta.id, 5, 'x')).toThrow('no existe');
+    expect(() => s.asistente.corregirSupuesto(tarjeta.id, 0, '  ')).toThrow('Escribe');
+    expect(() => s.asistente.corregirSupuesto('d-no', 0, 'x')).toThrow('no existe');
   });
 });
 

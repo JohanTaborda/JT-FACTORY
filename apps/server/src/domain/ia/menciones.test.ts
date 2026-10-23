@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Mensaje } from '@jt/shared';
-import { extraerMarcas, mencionesDe, preguntaParecida, preguntasDeJunta, turnosDe } from '@jt/shared';
+import { extraerMarcas, mencionesDe, preguntaParecida, preguntasDeJunta, temaReservado, turnosDe } from '@jt/shared';
 
 const PARTICIPANTES = [
   { id: 'asley', nombre: 'Asley' },
@@ -125,5 +125,33 @@ describe('preguntas para Johan: tope de 2 abiertas, una por intervención y sin 
   it('una sola pregunta por intervención', () => {
     const ms = [m('luisa', 'Dos cosas.\nPREGUNTA PARA JOHAN: ¿Aprobamos la ventana del lunes?\nPREGUNTA PARA JOHAN: ¿Usamos el servidor nuevo?')];
     expect(estados(ms)).toEqual([['luisa', 'abierta', null], ['luisa', 'descartada', 'una_por_intervencion']]);
+  });
+});
+
+describe('decisiones reservadas a Johan', () => {
+  const m = (autorId: string, texto: string): Mensaje => ({ rol: autorId === 'johan' ? 'gerente' : 'coordinador', autorId, texto, fecha: '2026-10-23T10:00' });
+  const q = (autorId: string, pregunta: string) => m(autorId, `Texto.\nPREGUNTA PARA JOHAN: ${pregunta}`);
+
+  it('reconoce lo que solo Johan decide: montos y presupuesto, gastos, fechas con clientes, alcance y quiénes participan', () => {
+    for (const t of [
+      '¿Cuál es el presupuesto máximo del piloto?', '¿Cuánto podemos gastar en anuncios?', '¿Qué monto apruebas?',
+      '¿Qué fecha le comprometemos al cliente?', '¿El alcance incluye la app móvil?', '¿Qué clientes entran al piloto?',
+      '¿Quiénes participan en el piloto?', '¿Cuántos USD le asignamos?',
+    ]) expect(temaReservado(t), t).toBe(true);
+    for (const t of ['¿Aprobamos la ventana del lunes?', '¿Usamos Docker en el servidor?', '¿Probamos con tarjetas reales?']) expect(temaReservado(t), t).toBe(false);
+  });
+
+  it('una pregunta reservada tiene prioridad: no la frena el tope de 2 abiertas', () => {
+    const ms = [q('mariana', '¿Usamos tarjetas reales?'), q('luisa', '¿Aprobamos la ventana del lunes?'), q('brayan', '¿Cuál es el presupuesto máximo del piloto?')];
+    expect(preguntasDeJunta(ms).map((x) => [x.autorId, x.estado, x.reservada ?? false])).toEqual([
+      ['mariana', 'abierta', false], ['luisa', 'abierta', false], ['brayan', 'abierta', true],
+    ]);
+  });
+
+  it('el tope sigue valiendo entre las reservadas: como máximo 2 reservadas abiertas a la vez', () => {
+    const ms = [q('mariana', '¿Cuál es el presupuesto del piloto?'), q('luisa', '¿Qué clientes entran al piloto?'), q('brayan', '¿Qué fecha le comprometemos al cliente?')];
+    expect(preguntasDeJunta(ms).map((x) => [x.autorId, x.estado, x.motivo ?? null])).toEqual([
+      ['mariana', 'abierta', null], ['luisa', 'abierta', null], ['brayan', 'descartada', 'tope'],
+    ]);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Decision, Junta } from '@jt/shared';
+import { esquemaOpinionFormal } from '@jt/shared';
 import { AHORA, decision, prGuardado } from '../../../test/datos';
 import { ideaDeTarjeta } from './opinion';
 
@@ -76,5 +77,27 @@ describe('opinión formal desde una tarjeta: la idea es la tarjeta con su contex
     const idea = ideaDeTarjeta(tarjetaJunta(), { junta: null, nombreDe, matiz: '¿Cuál harías primero?' });
     expect(idea.trimEnd().endsWith('<matiz_de_johan>\n¿Cuál harías primero?\n</matiz_de_johan>')).toBe(true);
     expect(ideaDeTarjeta(tarjetaJunta(), { junta: null, nombreDe, matiz: '  ' })).not.toContain('matiz_de_johan');
+  });
+});
+
+describe('opinión formal breve: el esquema', () => {
+  const base = { veredicto: 'dudosa', razones: ['Falta la ventana.'], riesgos: ['Lanzar sin pruebas.'], recomendacion: 'Primero la ventana.' };
+  const ok = (x: unknown) => esquemaOpinionFormal.safeParse(x).success;
+
+  it('como máximo 3 razones y 3 riesgos, de una frase cada uno, y una recomendación corta', () => {
+    expect(ok(base)).toBe(true);
+    expect(ok({ ...base, razones: ['a.', 'b.', 'c.', 'd.'] })).toBe(false);
+    expect(ok({ ...base, riesgos: ['a.', 'b.', 'c.', 'd.'] })).toBe(false);
+    expect(ok({ ...base, razones: ['Una frase. Y otra frase más.'] })).toBe(false);
+    expect(ok({ ...base, razones: ['x'.repeat(260)] })).toBe(false);
+    expect(ok({ ...base, recomendacion: 'x'.repeat(400) })).toBe(false);
+  });
+
+  it('sin marcas de chat dentro; los supuestos en su campo y la respuesta al matiz, opcional', () => {
+    expect(ok({ ...base, recomendacion: 'PROPUESTA: hacerlo ya.' })).toBe(false);
+    expect(ok({ ...base, razones: ['SUPUESTO: 20 clientes.'] })).toBe(false);
+    expect(ok({ ...base, riesgos: ['Pregunta para Johan: ¿cuánto?'] })).toBe(false);
+    expect(ok({ ...base, supuestos: ['20 clientes en el piloto.'], respuestaAlMatiz: 'Primero la ventana. Luego el descuento.' })).toBe(true);
+    expect(ok({ ...base, supuestos: ['a.', 'b.', 'c.', 'd.'] })).toBe(false);
   });
 });
