@@ -16,6 +16,7 @@ import { TableroDialog } from './TableroDialog';
 import { BriefDialog } from './BriefDialog';
 import { DetalleContador } from './DetalleContador';
 import { JuntaDialog } from './HistorialJuntas';
+import { ConversacionDialog } from './ConversacionDialog';
 import { Giro, Legend } from './Legend';
 import { Icono } from './Icono';
 import { Login } from './Login';
@@ -28,6 +29,7 @@ function useTeclaEsc() {
       if (e.key !== 'Escape') return;
       const ui = useUi.getState();
       if (ui.juntaAbierta) ui.abrirJunta(null);
+      else if (ui.conversacionAbierta) ui.abrirConversacion(null);
       else if (ui.chatExpandido) ui.setChatExpandido(false);
       else if (ui.contemplar) ui.setContemplar(false);
       else if (ui.chatAbierto) ui.setChat(false);
@@ -99,6 +101,7 @@ export function Interfaz() {
         <BriefDialog />
         <DetalleContador />
         <JuntaDialog />
+        <ConversacionDialog />
         <SinServidor />
         {pideSesion && <Login />}
       </div>

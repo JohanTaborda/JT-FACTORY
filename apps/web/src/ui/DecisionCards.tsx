@@ -5,7 +5,7 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import {
   AlertTriangle, Bug, ChevronDown, ExternalLink, FileCheck2, FileSearch, GitPullRequest, Megaphone, MessageCircleQuestion,
-  RotateCcw, ScrollText, Send, Lightbulb,
+  MessagesSquare, RotateCcw, ScrollText, Send, Lightbulb,
 } from 'lucide-react';
 import type { Decision, TipoDecision } from '@jt/shared';
 import { accionPendiente, haceCuanto, hora } from '@jt/shared';
@@ -244,8 +244,15 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
           {d.prUrl && <DelPr url={d.prUrl} />}
           {d.enlaces && d.enlaces.length > 0 && <Enlaces enlaces={d.enlaces} />}
           {d.corridaId && <DeLaCorrida corridaId={d.corridaId} />}
+          {d.propuesta && <p className="mt-1 rounded-md bg-amber-400/10 px-2 py-1 text-[11.5px] leading-snug text-amber-50 ring-1 ring-amber-300/30">{d.propuesta.texto}</p>}
           {d.tipo === 'reintentos_agotados' && d.corridaId && <DetalleReintentos corridaId={d.corridaId} />}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {d.origen && (
+              <button className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200"
+                onClick={() => (d.origen!.tipo === 'junta' ? useUi.getState().abrirJunta(d.origen!.id) : useUi.getState().abrirConversacion(d.origen!.id))}>
+                <MessagesSquare className="size-3.5" /> {d.origen.tipo === 'junta' ? 'Ver la junta' : 'Ver la conversación'}
+              </button>
+            )}
             {d.prUrl && d.tipo !== 'revisar_pr' && (
               <a href={d.prUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200">
                 <ExternalLink className="size-3.5" /> Abrir en GitHub

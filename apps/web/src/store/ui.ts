@@ -41,6 +41,8 @@ interface UiState {
   chatExpandido: boolean;
   /** Junta del historial abierta con su detalle. */
   juntaAbierta: string | null;
+  /** Conversación abierta en solo lectura (el origen de una propuesta). */
+  conversacionAbierta: string | null;
   /** Interruptor "Aclaraciones" del panel de la junta (encendido por defecto). */
   aclaracionesJunta: boolean;
   /** Las áreas revisan si hay algo crítico que aclarar (ronda de aclaraciones). */
@@ -63,6 +65,7 @@ interface UiState {
   abrirDetalle: (c: Contador | null) => void;
   setChatExpandido: (v: boolean) => void;
   abrirJunta: (id: string | null) => void;
+  abrirConversacion: (id: string | null) => void;
   setAclaracionesJunta: (v: boolean) => void;
   setRevisandoJunta: (v: boolean) => void;
 }
@@ -85,6 +88,7 @@ export const useUi = create<UiState>()((set) => ({
   detalle: null,
   chatExpandido: false,
   juntaAbierta: null,
+  conversacionAbierta: null,
   aclaracionesJunta: true,
   revisandoJunta: false,
 
@@ -117,6 +121,7 @@ export const useUi = create<UiState>()((set) => ({
   abrirDetalle: (detalle) => set({ detalle }),
   setChatExpandido: (chatExpandido) => set({ chatExpandido }),
   abrirJunta: (juntaAbierta) => set({ juntaAbierta }),
+  abrirConversacion: (conversacionAbierta) => set({ conversacionAbierta }),
   setAclaracionesJunta: (aclaracionesJunta) => set({ aclaracionesJunta }),
   setRevisandoJunta: (revisandoJunta) => set({ revisandoJunta }),
 }));

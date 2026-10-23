@@ -110,7 +110,7 @@ export function MeetingPanel() {
             {revisando && !quienEscribe && (
               <p className="flex items-center gap-2 text-[12.5px] text-neutral-400" role="status">
                 <span className="size-1.5 animate-pulse rounded-full bg-neutral-400" />
-                Las áreas revisan si hay algo crítico que aclarar…
+                Revisando si hay aclaraciones…
               </p>
             )}
             {quienEscribe && <Escribiendo nombre={nombre(quienEscribe) ?? ''} color={colorDe(quienEscribe)} />}

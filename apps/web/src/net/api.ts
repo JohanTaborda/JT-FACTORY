@@ -3,7 +3,7 @@
 // las muestra deshabilitadas con su fase). En modo Demostración se resuelven en el navegador con
 // los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
-import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Corrida, Decision, EstadoServidor, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion } from '@jt/shared';
+import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Conversacion, Corrida, Decision, EstadoServidor, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion } from '@jt/shared';
 import { ahora, msDe } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
@@ -13,6 +13,7 @@ import { armarBriefEjemplo } from '@/mock/brief';
 import { corridasGuiadas, liberarEspera } from '@/mock/guion';
 import { AREA_CARRIL, carrilPorId, nombrePaso, numeroCorrida, rutaDe, sugerirCarril } from '@/carriles';
 import { conectar, desconectar, emitir } from './fuente';
+import { juntaEnVivo } from './juntaEnVivo';
 import { DEMOSTRACION, faseDe } from './modo';
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -532,26 +533,29 @@ async function enviarMensajeJuntaReal(junta: Junta, texto: string) {
   let parcial = '';
   const callar = () => { if (quien) useUi.getState().setEscribiendo(quien, false); quien = ''; };
   const cuerpo = { texto: texto.trim(), aclaraciones: ui.aclaracionesJunta };
+  juntaEnVivo.id = junta.id;
+  juntaEnVivo.ultima = null;
+  // Los eventos se procesan en orden; una pregunta se toma su tiempo ("está escribiendo…").
+  let cola = Promise.resolve();
+  let errorEnRonda: string | null = null;
   const error = await leerSse(`/api/juntas/${encodeURIComponent(junta.id)}/mensajes`, cuerpo, (e) => {
+    cola = cola.then(() => procesar(e));
+  });
+  async function procesar(e: Record<string, unknown>) {
     if (e.tipo === 'turno') {
-      callar();
-      quien = String(e.autorId);
-      // En una aclaración, el preguntado responde a quien preguntó ("Luisa → Mariana").
-      const destino = e.paraId ? { paraId: String(e.paraId), aclaracion: 'respuesta' as const } : {};
+      const autorId = String(e.autorId);
+      const paraId = e.paraId ? String(e.paraId) : undefined;
+      if (quien !== autorId) callar();
+      quien = autorId;
       parcial = '';
       useUi.getState().setRevisandoJunta(false);
       useUi.getState().setEscribiendo(quien, true);
-      local((j) => ({ ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: quien, texto: '', fecha: ahora(), ...destino }] }));
-    }
-    // Ronda de aclaraciones: las áreas revisan; nadie anima mientras tanto.
-    if (e.tipo === 'revision') { callar(); useUi.getState().setRevisandoJunta(true); }
-    if (e.tipo === 'pregunta') {
-      const m = e.mensaje as Mensaje;
-      useUi.getState().setRevisandoJunta(false);
-      // El WebSocket puede haberla traído antes: no se repite.
       local((j) => {
+        // La respuesta de una aclaración ya tiene su burbuja vacía ("Nombre está escribiendo…").
         const ultima = j.mensajes.at(-1);
-        return ultima?.aclaracion === 'pregunta' && ultima.autorId === m.autorId && ultima.texto === m.texto ? j : { ...j, mensajes: [...j.mensajes, m] };
+        if (paraId && ultima?.autorId === autorId && ultima.paraId === paraId && !ultima.texto) return j;
+        const destino = paraId ? { paraId, aclaracion: 'respuesta' as const } : {};
+        return { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId, texto: '', fecha: ahora(), ...destino }] };
       });
     }
     if (e.tipo === 'fragmento') {
@@ -563,11 +567,38 @@ async function enviarMensajeJuntaReal(junta: Junta, texto: string) {
         return { ...j, mensajes };
       });
     }
-  });
+    if (e.tipo === 'error') errorEnRonda = String(e.mensaje);
+    // Ronda de aclaraciones: las áreas revisan; nadie anima mientras tanto.
+    if (e.tipo === 'revision') { callar(); useUi.getState().setRevisandoJunta(true); }
+    if (e.tipo === 'pregunta') {
+      const m = e.mensaje as Mensaje;
+      callar();
+      useUi.getState().setRevisandoJunta(false);
+      // Primero "Asley está escribiendo…", luego la pregunta por palabras; después, quien responde.
+      quien = m.autorId ?? '';
+      useUi.getState().setEscribiendo(quien, true);
+      local((j) => ({ ...j, mensajes: [...j.mensajes, { ...m, texto: '' }] }));
+      await esperar(1100);
+      local((j) => ({ ...j, mensajes: j.mensajes.map((x, i) => (i === j.mensajes.length - 1 ? { ...x, texto: m.texto } : x)) }));
+      await esperar(Math.min(6000, m.texto.split(/\s+/).length * 35 + 300));
+      callar();
+      if (m.paraId) {
+        quien = m.paraId;
+        useUi.getState().setEscribiendo(quien, true);
+        local((j) => ({ ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: m.paraId, paraId: m.autorId, aclaracion: 'respuesta', texto: '', fecha: ahora() }] }));
+      }
+    }
+  }
+  await cola;
+  // Lo último que guardó el servidor manda (mismo contenido; sin repetir la animación).
+  const final = juntaEnVivo.ultima;
+  juntaEnVivo.id = null;
+  juntaEnVivo.ultima = null;
+  if (final) s().aplicar({ tipo: 'junta.actualizada', junta: final });
   callar();
   useUi.getState().setRevisandoJunta(false);
   useUi.getState().setEscribiendo('junta', false);
-  if (error) useUi.getState().setAvisoChat('junta', error);
+  if (error ?? errorEnRonda) useUi.getState().setAvisoChat('junta', error ?? errorEnRonda);
 }
 
 /** Johan escribe en el chat grupal; cada participante responde en su turno. */
@@ -669,6 +700,16 @@ export async function eliminarJunta(id: string): Promise<string | null> {
   } catch {
     return 'El servidor no responde.';
   }
+}
+
+/** Una conversación por su id, abierta o cerrada (el origen de una propuesta). Solo lee. */
+export async function cargarConversacion(id: string) {
+  if (DEMOSTRACION) {
+    const c = Object.values(s().conversaciones).find((x) => x.id === id);
+    return c ? { ok: true as const, datos: c } : { ok: false as const, error: 'La conversación no existe.' };
+  }
+  const r = await leerJson<{ conversacion: Conversacion }>(`/api/conversaciones/${encodeURIComponent(id)}`);
+  return r.ok ? { ok: true as const, datos: r.datos.conversacion } : r;
 }
 
 /** Una junta con su resumen y la conversación completa. */

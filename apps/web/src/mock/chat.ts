@@ -51,7 +51,7 @@ export const respuestasMock: Record<string, string[]> = {
     'Prefiero no abrir el PR de la corrida #12 hasta que Samuel termine la revisión de seguridad.',
   ],
   mariana: [
-    '¡Me encanta! Si la campaña del portal 2.5 sale esta semana, llegamos con el lanzamiento. Riesgo: que salga antes de que se fusione el PR.',
+    '¡Me encanta! Si la campaña del portal 2.5 sale esta semana, llegamos con el lanzamiento. Riesgo: que salga antes de que se fusione el PR.\nPROPUESTA: Lanzar la campaña del portal 2.5 el mismo día en que se fusione el PR.',
     'La propuesta de la corrida #8 lleva tres textos; Sebastián define cómo medimos si funcionó.',
   ],
   emanuel: [

@@ -3,7 +3,8 @@
 // estás al final y el panel grande (Expandir), que se abre sobre la escena atenuada.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { Lightbulb, Maximize2, Minimize2 } from 'lucide-react';
+import { extraerPropuestas } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useUi } from '@/store/ui';
@@ -24,10 +25,27 @@ export function TextoEscrito({ texto, vivo }: { texto: string; vivo: boolean }) 
     const t = setTimeout(() => setN((x) => x + 1), MS_POR_PALABRA);
     return () => clearTimeout(t);
   }, [faltan, n]);
+  // Mientras se escribe, una línea que empieza a ser "PROPUESTA" no se muestra como texto.
+  const visible = palabras.slice(0, n).join('').trimStart().replace(/\n\s*[*_]*\s*propuesta\s*[*_]*\s*$/i, '');
+  return <TextoConPropuestas texto={visible} cursor={vivo || faltan} />;
+}
+
+/** Un mensaje con sus líneas PROPUESTA convertidas en tarjetas pequeñas (van a la bandeja de Johan). */
+export function TextoConPropuestas({ texto, cursor = false }: { texto: string; cursor?: boolean }) {
+  const { cuerpo, propuestas } = extraerPropuestas(texto);
   return (
     <>
-      {palabras.slice(0, n).join('').trimStart()}
-      {(vivo || faltan) && <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[2px] animate-pulse rounded-full bg-current opacity-80" />}
+      {cuerpo}
+      {cursor && !propuestas.length && <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[2px] animate-pulse rounded-full bg-current opacity-80" />}
+      {propuestas.map((p, i) => (
+        <span key={i} className="mt-2 flex items-start gap-2 rounded-lg bg-amber-400/10 px-2.5 py-2 text-[13.5px] leading-snug whitespace-normal text-amber-50 ring-1 ring-amber-300/35">
+          <Lightbulb className="mt-0.5 size-4 shrink-0 text-amber-300" />
+          <span>
+            <span className="block text-[10px] font-bold tracking-wide text-amber-300 uppercase">Propuesta · en tu bandeja</span>
+            {p}
+          </span>
+        </span>
+      ))}
     </>
   );
 }

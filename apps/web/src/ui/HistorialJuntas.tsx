@@ -19,6 +19,7 @@ import { DEMOSTRACION } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { EtiquetaArea } from './DecisionCards';
 import { fechaCorta } from './formato';
+import { TextoConPropuestas } from './chatComun';
 
 const duracion = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
 
@@ -285,7 +286,7 @@ export function JuntaDialog() {
                         <span className="font-semibold" style={{ color: colorDe(m.paraId) }}>{personajes[m.paraId]?.nombre ?? m.paraId}</span>
                       </>}
                       <span className="ml-1.5 text-[10.5px] text-neutral-500">{hora(m.fecha)}</span>
-                      <p className="whitespace-pre-wrap text-neutral-100">{m.texto}</p>
+                      <p className="whitespace-pre-wrap text-neutral-100"><TextoConPropuestas texto={m.texto} /></p>
                     </div>
                   );
                 })}

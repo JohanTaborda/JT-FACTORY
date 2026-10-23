@@ -11,11 +11,13 @@ import { fotoMock } from '@/mock';
 import { correrGuion } from '@/mock/guion';
 import { calcularMetricas } from '@/mock/metricas';
 import { DEMOSTRACION } from './modo';
+import { juntaEnVivo } from './juntaEnVivo';
 
 let iniciado = false;
 
 /** Aplica un mensaje como si llegara por WebSocket. */
 export function emitir(m: MensajeMundo) {
+  if (m.tipo === 'junta.actualizada' && juntaEnVivo.id === m.junta.id) { juntaEnVivo.ultima = m.junta; return; }
   // Nadie se mueve mientras está en una junta en curso; al terminarla, el servidor los devuelve.
   const mueve = m.tipo === 'personaje.mover' || m.tipo === 'personaje.ahora' || (m.tipo === 'personaje.estado' && m.estado !== 'en_junta');
   const { personajes, junta } = useMundo.getState();
