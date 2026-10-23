@@ -23,7 +23,11 @@ describe('Claude con el Agent SDK: un chat aislado', () => {
 
   it('el entorno del proceso no lleva ANTHROPIC_API_KEY ni ajustes de Claude de Johan: solo el token del plan y una carpeta propia', () => {
     const env = entornoAislado({ PATH: '/bin', ANTHROPIC_API_KEY: 'sk-ant', ANTHROPIC_BASE_URL: 'x', CLAUDE_CONFIG_DIR: '/home/johan/.claude', CLAUDE_CODE_USE_BEDROCK: '1' }, 'oauth', '/fabrica/claude');
-    expect(env).toEqual({ PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'oauth', CLAUDE_CONFIG_DIR: '/fabrica/claude' });
+    expect(env).toEqual({
+      PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'oauth', CLAUDE_CONFIG_DIR: '/fabrica/claude',
+      // Sin la llamada en segundo plano al modelo rápido (título de la sesión) ni tráfico no esencial.
+      CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    });
   });
 
   it('lee el texto nuevo de los eventos de streaming (y no los de herramientas)', () => {
