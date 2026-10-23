@@ -70,3 +70,16 @@ export const esquemaResumenConversacion = z.object({
 });
 
 export type ResumenConversacion = z.infer<typeof esquemaResumenConversacion>;
+
+/**
+ * Resumen de una junta como lo devuelve Haiku: el tema, lo que aportó cada área (por su id),
+ * los acuerdos y las decisiones pendientes. Los participantes los pone la fábrica, no la IA.
+ */
+export const esquemaResumenJunta = z.object({
+  tema: z.string().min(1),
+  aportes: z.array(z.object({ areaId: z.string().min(1), aporte: z.string().min(1) })).min(1),
+  acuerdos: z.array(z.string().min(1)).max(8),
+  pendientes: z.array(z.string().min(1)).max(8),
+});
+
+export type ResumenJuntaIA = z.infer<typeof esquemaResumenJunta>;

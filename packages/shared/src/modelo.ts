@@ -123,6 +123,33 @@ export interface Junta {
   mensajes: Mensaje[];            // chat grupal; en la Etapa A, respuestas de ejemplo
   inicio: string;
   fin?: string;
+  /** Al terminar, Haiku la resume en segundo plano; el resumen se guarda con la junta. */
+  resumen?: ResumenJunta;
+  resumenEstado?: 'generando' | 'listo' | 'no_disponible';
+  /** Por qué no hay resumen (nadie habló, la IA no está disponible o no llegó en el formato). */
+  resumenMotivo?: string;
+}
+
+/** Resumen de una junta (sección "Historial de juntas"): se genera una vez, al terminar. */
+export interface ResumenJunta {
+  tema: string;
+  participantes: { id: string; nombre: string; areaId: AreaId }[];
+  /** Lo que aportó cada área, en el orden de los participantes. */
+  aportes: { areaId: AreaId; aporte: string }[];
+  acuerdos: string[];
+  pendientes: string[];
+  generado: string;
+}
+
+/** Una junta en el historial de Johan: lo que se ve en la lista, sin la conversación. */
+export interface JuntaEnHistorial {
+  id: string;
+  tema?: string;
+  inicio: string;
+  fin?: string;
+  duracionMin: number;
+  participantes: string[];
+  resumenEstado?: Junta['resumenEstado'];
 }
 
 export interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: string }
