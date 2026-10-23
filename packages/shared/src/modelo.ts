@@ -83,6 +83,10 @@ export interface Decision {
   eleccion?: string;
   enlaces?: { texto: string; url: string }[];       // por ejemplo, la lista de PRs estancados
   alerta?: { clave: string; condicion: string };     // para no repetir una alerta archivada
+  /** Propuesta de un personaje: su clave evita repetirla aunque la vuelva a proponer. */
+  propuesta?: { clave: string; autorId: string; texto: string };
+  /** Dónde nació (una propuesta): la conversación o la junta, para abrirla desde la tarjeta. */
+  origen?: { tipo: 'conversacion' | 'junta'; id: string; personajeId: string };
   resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 

@@ -455,6 +455,10 @@ describe('aclaraciones entre áreas en la junta', () => {
       { rol: 'coordinador', autorId: 'luisa', paraId: 'mariana', aclaracion: 'respuesta', texto: 'Sí: sin ese PR fusionado no despliego el viernes.', fecha: AHORA },
     ]);
     expect(s.almacen.leerJunta(j.id)!.mensajes).toHaveLength(6);
+    // La respuesta de una aclaración es corta: primero lo que se pregunta, luego 3 o 4 frases como máximo.
+    expect(s.ia.llamadas[6].mensaje).toContain('Empieza con la respuesta directa a la pregunta');
+    expect(s.ia.llamadas[6].mensaje).toContain('como máximo 3 o 4 frases');
+    expect(s.ia.llamadas[0].mensaje).not.toContain('respuesta directa');            // el turno normal no cambia
     expect(s.publicador.ultimo('consumo.actualizado')!.consumo.porUso).toEqual({ junta: 7 * 1300 });
   });
 
@@ -496,6 +500,59 @@ describe('aclaraciones entre áreas en la junta', () => {
       'mariana→luisa: P de Mariana', 'luisa→mariana: Respuesta de Luisa.',
     ]);
     expect(s.ia.llamadas).toHaveLength(8);
+  });
+});
+
+describe('propuestas en el chat y en las juntas', () => {
+  const CON_PROPUESTA = 'Conviene lanzar en noviembre, con la campaña lista.\n\nPROPUESTA: Lanzar la campaña de Delta el 3 de noviembre.';
+
+  it('una PROPUESTA en el chat crea una decisión del área de quien la hizo, con el enlace a la conversación', async () => {
+    const s = montar();
+    s.ia.respuestas = [CON_PROPUESTA];
+    const r = await s.asistente.conversar('mariana', '¿Cuándo lanzamos?');
+    expect(r.texto).toBe(CON_PROPUESTA);                                    // el mensaje queda completo
+    const c = s.almacen.leerConversacion('mariana')!;
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'propuesta')!;
+    expect(d).toMatchObject({
+      estado: 'pendiente', areaOrigenId: 'revops', titulo: 'Propuesta de Mariana: Lanzar la campaña de Delta el 3 de noviembre.',
+      origen: { tipo: 'conversacion', id: c.id, personajeId: 'mariana' },
+    });
+    expect(d.opciones.map((o) => o.accion)).toEqual(['crear_peticion', 'archivar']);
+    expect(s.publicador.ultimo('decision.nueva')!.decision.id).toBe(d.id);
+    expect(s.publicador.ultimo('metricas.actualizadas')!.metricas.esperanAJohan).toBe(1);
+    expect(s.almacen.actividad[0]).toMatchObject({ areaId: 'revops', texto: `Llegó a la bandeja: ${d.titulo}`, etiqueta: 'DECISIÓN' });
+
+    // Si la repite, no se duplica.
+    s.ia.respuestas = [CON_PROPUESTA];
+    await s.asistente.conversar('mariana', '¿Seguro?');
+    expect(s.almacen.decisiones.filter((x) => x.tipo === 'propuesta')).toHaveLength(1);
+  });
+
+  it('sin la línea PROPUESTA no se crea nada', async () => {
+    const s = montar();
+    s.ia.respuestas = ['Mi propuesta: esperar una semana, pero lo decides tú.'];
+    await s.asistente.conversar('mariana', 'Hola');
+    expect(s.almacen.decisiones).toEqual([]);
+  });
+
+  it('una PROPUESTA en una junta (turno o respuesta de aclaración) enlaza a la junta', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Delta');
+    s.ia.respuestas = [CON_PROPUESTA, 'Sin objeciones.'];
+    await s.asistente.mensajeJunta(j.id, '¿Lanzamos?', undefined, { aclaraciones: false });
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'propuesta')!;
+    expect(d).toMatchObject({ areaOrigenId: 'revops', origen: { tipo: 'junta', id: j.id, personajeId: 'mariana' } });
+    expect(d.contexto).toBe('Mariana lo propuso en la junta «Delta». Necesita tu aprobación.');
+  });
+
+  it('la conversación de origen se puede leer (para el enlace de la tarjeta), aunque ya esté cerrada', async () => {
+    const s = montar();
+    s.ia.respuestas = [CON_PROPUESTA, JSON.stringify({ resumen: 'x', hechos: [], importancia: 2 })];
+    await s.asistente.conversar('mariana', '¿Cuándo lanzamos?');
+    const id = s.almacen.leerConversacion('mariana')!.id;
+    await s.asistente.cerrar('mariana');
+    expect(s.asistente.conversacion(id).mensajes.map((m) => m.rol)).toEqual(['gerente', 'coordinador']);
+    expect(() => s.asistente.conversacion('c-no-existe')).toThrow('no existe');
   });
 });
 

@@ -104,6 +104,8 @@ describe('almacén SQLite', () => {
     expect(a.leerConversacionesAbiertas()).toHaveLength(1);
     a.guardar({ conversaciones: [{ ...c, estado: 'cerrada', resumida: true }] });
     expect(a.leerConversacion('mariana')).toBeNull();
+    expect(a.leerConversacionPorId(c.id)!.estado).toBe('cerrada');            // la cerrada se puede leer por su id
+    expect(a.leerConversacionPorId('c-no')).toBeNull();
     expect(a.leerConversacionesAbiertas()).toEqual([]);
   });
 
