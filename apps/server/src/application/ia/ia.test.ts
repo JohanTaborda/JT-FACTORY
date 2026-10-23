@@ -699,6 +699,25 @@ describe('juntas: supuestos, preguntas en el contexto y métricas de la ronda', 
   });
 });
 
+describe('caché: el prefijo fijo del prompt', () => {
+  it('el prompt de sistema de un personaje es idéntico entre llamadas y no lleva hora ni métricas; lo variable va en el mensaje', async () => {
+    const s = montar({ alertas: { ...ALERTAS, usoPlanTopeSemanal: 10_000 } });
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Caché');
+    await s.asistente.mensajeJunta(j.id, 'Primera ronda', undefined, { aclaraciones: false });
+    s.reloj.fecha = '2026-10-20T11:30';
+    await s.asistente.mensajeJunta(j.id, 'Segunda ronda', undefined, { aclaraciones: false });
+    await s.asistente.conversar('mariana', 'Y en el chat');
+    const deMariana = s.ia.llamadas.filter((l) => l.personajeId === 'mariana');
+    expect(deMariana).toHaveLength(3);
+    expect(new Set(deMariana.map((l) => l.sistema)).size).toBe(1);                 // mismo prefijo en junta y chat
+    for (const l of deMariana) {
+      expect(l.sistema).not.toMatch(/\d{2}:\d{2}|Uso del plan|<fabrica>|<memorias>/);
+      expect(l.mensaje).toContain('<fabrica>');
+    }
+    expect(deMariana[0].mensaje).not.toBe(deMariana[1].mensaje);                     // lo que cambia va en el mensaje
+  });
+});
+
 describe('uso del plan', () => {
   it('cada llamada suma su consumo (entrada + salida + escritura de caché) y se publica, con la lectura aparte', async () => {
     const s = montar();
