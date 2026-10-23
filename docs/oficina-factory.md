@@ -272,8 +272,7 @@ interface Personaje {
 
 interface Coordinador extends Personaje {
   perfil: string;                 // bloques <trabajo> y <conversacion>
-  modeloIA: string;               // modelo del chat; sale de data/modelos.json
-  esfuerzoIA: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  // El modelo y el esfuerzo del chat no se guardan por personaje: salen de data/modelos.json.
 }
 
 type TipoDecision =
@@ -477,7 +476,7 @@ No hay azar ni eventos inventados: solo reglas sobre datos reales, que crean dec
 - El CI de un PR falla: aviso en la actividad y la corrida vuelve a Desarrollo.
 - El uso del plan pasa del 80 % del tope semanal: aviso; al 100 % se pausan los carriles.
 - Un issue de Sentry supera el umbral: se crea un hallazgo.
-- El token del plan o el de GitHub vence en menos de 30 días: aviso. Si el token de GitHub deja de funcionar, alerta inmediata.
+- El token del plan o el de GitHub vence en menos de 30 días: aviso. Si el token de GitHub deja de funcionar, alerta inmediata. El token de Claude se verifica con una llamada mínima (Haiku 5.5, esfuerzo bajo, cuenta como "verificación" en el uso del plan): al arrancar solo si la última verificación tiene más de 12 horas o el token cambió (queda guardada en la base), cuando pulsas Verificar conexión y, si un chat falla por el token, la alerta llega en ese momento.
 
 ### El reloj
 
@@ -533,7 +532,7 @@ Cuando pides una evaluación formal de una idea, el coordinador responde con una
 }
 ```
 
-Valida esta respuesta con Zod antes de usarla. Si no cumple el formato, reintenta una vez.
+El formato JSON se pide en el prompt y la respuesta se valida con Zod antes de usarla; si no cumple, reintenta una vez y exige al menos un riesgo. No se usa la salida estructurada del SDK porque necesita un turno extra y el chat corre en un solo turno, sin herramientas.
 
 ### Memoria
 
@@ -808,7 +807,7 @@ La interfaz sigue la distribución de la imagen de referencia: la escena ocupa t
 
 **Barra superior**
 
-- Izquierda: el nombre JT Factory, una línea de descripción y la insignia de estado del servidor: "En línea" en verde o "Sin conexión" en rojo.
+- Izquierda: el nombre JT Factory, una línea de descripción y la insignia de estado del servidor: "En línea" en verde o "Sin conexión" en rojo. Un clic en la insignia abre el panel de conexiones (servidor, GitHub y Claude, con la fecha de vencimiento de cada token, año incluido, y el botón Verificar conexión), siempre por encima de la barra superior y de los demás paneles.
 - Centro: los contadores de la tabla de abajo, en fila. Un clic en cualquiera abre su detalle; por ejemplo, "PRs por revisar" muestra la lista con el enlace a cada PR en GitHub.
 - Derecha: botones Vista general y Contemplar.
 
@@ -820,7 +819,7 @@ La interfaz sigue la distribución de la imagen de referencia: la escena ocupa t
 | Entregado (semana) | PRs fusionados desde el lunes | GitHub | Nunca; es tu ritmo |
 | Errores en producción | Issues de Sentry abiertos y usuarios afectados en las últimas 24 horas | Sentry | Hay uno sobre el umbral |
 | Hallazgos abiertos | Hallazgos de Auditoría sin resolver, con los críticos destacados | Auditoría | Hay alguno crítico |
-| Uso del plan | Consumo de la semana frente al tope | Las corridas | Pasa del 80 % |
+| Uso del plan | Consumo propio de la fábrica en la semana (tokens de entrada, de salida y escritura de caché) frente a usoPlanTopeSemanal de data/alertas.json, 2.000.000 al inicio. Las lecturas de caché se muestran aparte y no cuentan. El detalle lo separa por uso y por personaje | Cada llamada a Claude (chat, juntas, memoria, verificación y, desde la fase 11, las corridas) | Pasa del 80 % |
 | Esperan a Johan | Decisiones pendientes en tu bandeja | La bandeja | Hay una urgente o con más de 24 h (umbral en data/alertas.json); si solo hay pendientes normales, va en ámbar |
 
 Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (cuánto tarda en promedio una petición hasta tener el PR listo) y **Pruebas en verde** (qué porcentaje de corridas pasa las pruebas a la primera). En la Etapa A, todos los contadores muestran valores de ejemplo.
@@ -834,8 +833,8 @@ Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (c
 **Columna derecha**
 
 1. **Pedirle algo a la oficina:** campo de texto, selector de modo (Crear algo nuevo o Ajustar una aplicación existente), botón para adjuntar archivos o elegir un repositorio de GitHub, y botones de carril (Nueva función, Ajuste, Investigar, Campaña). Mientras escribes aparece "Sugerencia rápida · Juan decide al enviar" con el carril y el área, solo cuando hay texto en el campo. Sale de reglas simples en el navegador, sin IA, guardadas en un archivo propio para poder ajustarlas: el modo Ajustar una app existente (o un repositorio elegido) sugiere Ajuste; un botón de carril pulsado manda sobre todo; y en Crear algo nuevo se leen palabras clave: campaña, publicidad, anuncio, redes o lanzamiento sugieren Campaña → RevOps; investigar, competencia, mercado, comparar o tendencias sugieren Investigar → RevOps; cualquier otro texto, Nueva función → Producto y Diseño. Es solo una pista: la decisión real la toma Juan con IA al enviar, y puede corregirla. Al enviar, Juan arma el brief y el panel lo muestra con el carril, el área, los supuestos y las preguntas, si las hay. Con la opción "Revisar brief antes de enviar" puedes editarlo antes de que llegue al área.
-2. **Personaje seleccionado:** aparece al hacer clic en una figura o un área. Muestra la figura, nombre, cargo, chip del modelo de IA, estado, qué hace ahora y un registro con hora. Con un coordinador aparecen los botones Chatear y Pedir opinión formal, y el chat se abre en este mismo panel. Al hacer clic en un área se selecciona su coordinador y el panel suma las pestañas Equipo, Corridas, Historial y En vivo (ver Panel del área seleccionada).
-3. **Actividad:** registro en vivo de los hitos de la fábrica, con hora, área en su color y etiquetas como IMPORTANTE. Solo entran hitos: una corrida iniciada, terminada (PR fusionado), cancelada o fallida; una corrida que cambia de área, incluida la que vuelve por una decisión tuya; una decisión nueva; una corrección abierta; un PR abierto o fusionado; un error de Sentry; un hallazgo; y el aviso de tope semanal de un carril, que explica por qué una petición no arranca. Las cancelaciones se escriben como resultado ("Corrida #14 cancelada"), no como acción tuya. Tus elecciones ("Johan eligió…") no entran: quedan en el Historial del área, y el detalle de cada paso va en la pestaña En vivo. Al hacer clic en una línea, la cámara va al área.
+2. **Personaje seleccionado:** aparece al hacer clic en una figura o un área. Muestra la figura, nombre, cargo, chip del modelo de IA, estado, qué hace ahora y un registro con hora. Con un coordinador aparecen los botones Chatear y Pedir opinión formal, y el chat se abre en este mismo panel. Mientras la IA escribe, el texto aparece por palabras a un ritmo constante, con un cursor y sin saltos: burbuja de ancho fijo, letra de 15 px, interlineado amplio y buen contraste; el scroll sigue la respuesta solo si estás al final. Un botón Expandir abre el chat en un panel grande (unos 720 px de ancho y alto completo, sobre la escena atenuada); Esc o el mismo botón lo devuelve a su tamaño. Lo mismo vale para el chat de la junta. Al hacer clic en un área se selecciona su coordinador y el panel suma las pestañas Equipo, Corridas, Historial y En vivo (ver Panel del área seleccionada).
+3. **Actividad:** registro en vivo de los hitos de la fábrica, con hora, área en su color y etiquetas como IMPORTANTE. Solo entran hitos: una corrida iniciada, terminada (PR fusionado), cancelada o fallida; una corrida que cambia de área, incluida la que vuelve por una decisión tuya; una decisión nueva; una corrección abierta; un PR abierto o fusionado; un error de Sentry; un hallazgo; y el aviso de tope semanal de un carril, que explica por qué una petición no arranca. Las cancelaciones se escriben como resultado ("Corrida #14 cancelada"), no como acción tuya. Tus elecciones ("Johan eligió…") no entran: quedan en el Historial del área, y el detalle de cada paso va en la pestaña En vivo. Las líneas se agrupan por día con un separador de fecha en el centro («Hoy · 22/10/2026», «Ayer · 21/10/2026» y luego dd/mm/aaaa), igual que en la pestaña En vivo del área y en el Historial de la bandeja. Al hacer clic en una línea, la cámara va al área.
 
 **Panel del área seleccionada**
 
@@ -887,7 +886,14 @@ La sala de juntas sirve para reunir a varios coordinadores y discutir algo con t
 
 - Mientras dura, el panel "Personaje seleccionado" se convierte en "Junta en curso", con los participantes, el tema y un chat grupal.
 - En la Etapa A, el chat responde con mensajes de ejemplo, uno por coordinador.
-- En la Etapa B (fase 9), cada coordinador responde en su turno, desde su área y sus prioridades, y al final Juan resume las conclusiones y las posibles decisiones.
+- En la Etapa B (fase 9), cada coordinador responde en su turno, desde su área y sus prioridades, con streaming. Al terminar no hay un discurso de cierre en la sala: en segundo plano, Haiku 5.5 con esfuerzo bajo genera un resumen (tema, participantes, lo que aportó cada área, acuerdos y decisiones pendientes) y la junta queda en tu historial de juntas.
+
+### Historial de juntas
+
+- Un clic en tu figura (Johan) abre tu panel con el historial de juntas, de la más reciente a la más antigua: fecha y hora, tema, duración y participantes con el color de su área.
+- Un clic en una junta abre su detalle: los participantes con su área, el resumen y la conversación completa.
+- El resumen se genera una sola vez, al terminar, y se guarda; abrir el historial no gasta tu plan.
+- El historial se guarda en la base de datos de la fábrica, junto con la memoria de los participantes.
 
 ## Estructura del proyecto
 
@@ -967,6 +973,7 @@ oficina-factory/
 ├── data/
 │   ├── areas.json
 │   ├── personajes.json
+│   ├── prompts/                  # base-conversacion.txt y perfiles/<id>.txt (los 18 con IA)
 │   ├── layout.json               # Plano, puestos y puntos de paso
 │   ├── carriles.json             # Pasos, modelos, esfuerzo, escalamiento y topes de cada carril
 │   ├── modelos.json              # Modelo y esfuerzo de conversaciones, juntas, memoria y bandeja
@@ -1567,7 +1574,7 @@ Las 8 áreas, los nombres y el plano ya están definidos. Cada paso pendiente ti
 
 ## Perfiles y prompts de los personajes
 
-Cada prompt de sistema se arma con piezas fijas: el prompt base (igual para todos), el perfil del personaje y, en los carriles, las instrucciones del paso. El estado real de la fábrica viaja en el mensaje, con la plantilla de contexto. Todos los perfiles siguen la misma plantilla, así cada rol queda definido con el mismo detalle y se puede comparar con los demás.
+Cada prompt de sistema se arma con piezas fijas: el prompt base (igual para todos), el perfil del personaje y, en los carriles, las instrucciones del paso. En el código, el prompt base y los 18 perfiles viven como texto en data/prompts/, copiados tal cual de esta sección; si un perfil cambia, se editan el .txt y este documento a la vez. El estado real de la fábrica viaja en el mensaje, con la plantilla de contexto. Todos los perfiles siguen la misma plantilla, así cada rol queda definido con el mismo detalle y se puede comparar con los demás.
 
 ### Prompts base
 
