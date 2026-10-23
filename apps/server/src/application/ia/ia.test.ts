@@ -284,6 +284,16 @@ describe('junta con IA', () => {
     expect(apagada.ia.llamadas).toEqual([]);
   });
 
+  it('un resumen que quedó a medias por un reinicio se marca sin resumen al arrancar, sin volver a gastar el plan', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana'], 'Reinicio');
+    s.almacen.guardar({ juntas: [{ ...s.almacen.leerJunta(j.id)!, estado: 'terminada', fin: AHORA, resumenEstado: 'generando' }] });
+    const reiniciado = montar({ almacen: s.almacen });
+    reiniciado.asistente.alArrancar();
+    expect(s.almacen.leerJunta(j.id)).toMatchObject({ resumenEstado: 'no_disponible', resumenMotivo: 'El servidor se reinició antes de terminar el resumen.' });
+    expect(reiniciado.ia.llamadas).toEqual([]);
+  });
+
   it('el historial de juntas va de la más reciente a la más antigua y abrirlo no llama a la IA', async () => {
     const s = montar();
     const vieja = await juntaConMensajes(s);

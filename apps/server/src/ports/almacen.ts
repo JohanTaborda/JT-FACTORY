@@ -46,6 +46,8 @@ export interface Almacen {
   leerJunta(id: string): Junta | null;
   /** La junta que no ha terminado, si hay (solo hay una a la vez). */
   leerJuntaActiva(): Junta | null;
+  /** Las juntas terminadas, la más reciente primero (historial de juntas). */
+  leerJuntas(limite: number): Junta[];
   /** Las llamadas a Claude desde una fecha (Bogotá). */
   leerConsumo(desde: string): RegistroConsumo[];
   leerAjuste<T>(clave: string): T | null;

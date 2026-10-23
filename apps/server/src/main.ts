@@ -55,6 +55,7 @@ const asistente = crearAsistente({
   ...deps, ia, modelos: config.modelos, promptBase: config.promptBase, personajes: config.personajesIA,
   monitor: monitorClaude, alCambiarAcceso: revisarAlertas,
 });
+asistente.alArrancar();
 const adminHash = config.ADMIN_PASSWORD_HASH;
 
 const { app } = crearServidor({

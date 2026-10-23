@@ -1,11 +1,12 @@
 // Casos de uso de los personajes con IA (sección "Coordinadores con IA"): chat con streaming,
-// memoria al cerrar, opinión formal y juntas. Cada llamada lleva el prompt de sistema del personaje
+// memoria al cerrar, opinión formal, juntas y su historial. Cada llamada lleva el prompt de sistema del personaje
 // (prompt base + perfil), el contexto real de la fábrica y el historial corto; su consumo se
 // registra. Si Claude rechaza el token, se marca al momento y llega la alerta.
-import type { AreaId, ConfigModelos, Junta, Memoria, Mensaje, OpinionFormal } from '@jt/shared';
-import { esquemaOpinionFormal, esquemaResumenConversacion } from '@jt/shared';
+import type { AreaId, ConfigModelos, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal } from '@jt/shared';
+import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta } from '@jt/shared';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
+import { armarResumenJunta, historialJuntas, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
 import { memoriasDeResumen, seleccionarMemorias } from '../../domain/ia/memorias';
 import { armarSistema, caracteresDe } from '../../domain/ia/prompt';
 import { FUENTES_PENDIENTES } from '../../domain/office/metrics';
@@ -47,6 +48,9 @@ export class ErrorAsistente extends Error {
 }
 
 const SISTEMA_RESUMEN = 'Resumes conversaciones de trabajo de JT Factory para la memoria de un personaje. Usa solo lo que está en el texto; no inventes.';
+const SISTEMA_RESUMEN_JUNTA = 'Resumes juntas de trabajo de JT Factory para el historial de Johan, el Gerente General. Usa solo lo que está en la conversación; no inventes.';
+/** Cuántas juntas muestra el historial. */
+const MAX_HISTORIAL_JUNTAS = 100;
 const JSON_RESUMEN = 'Responde solo con un objeto JSON, sin texto antes ni después: {"resumen": "2 o 3 frases", "hechos": ["hecho clave", "…"], "importancia": 1 a 5}. Los hechos son datos o acuerdos que conviene recordar (máximo 5).';
 const JSON_OPINION = 'Responde solo con un objeto JSON, sin texto antes ni después: {"veredicto": "buena" | "dudosa" | "mala", "razones": ["…"], "riesgos": ["al menos uno"], "recomendacion": "…"}.';
 
@@ -252,37 +256,70 @@ export function crearAsistente(deps: DepsAsistente) {
   }
 
   /**
-   * Termina la junta: todos vuelven a su puesto, Juan resume las conclusiones y el resumen queda
-   * como memoria de cada participante.
+   * Termina la junta: todos vuelven a su puesto al instante, sin discurso de cierre. En segundo
+   * plano, Haiku (data/modelos.json, uso memoria) genera el resumen, que se valida con Zod, se
+   * guarda con la junta y queda como memoria de cada participante. `resumen` nunca falla: sin
+   * resumen, la junta queda con el motivo y su conversación completa.
    */
-  async function terminarJunta(id: string): Promise<Junta> {
-    let j: Junta = { ...juntaAbierta(id), estado: 'terminada', fin: reloj.ahora() };
+  function terminarJunta(id: string): { junta: Junta; resumen: Promise<Junta> } {
+    const abierta = juntaAbierta(id);
+    const disponible = monitor.disponible();
+    const motivo = !abierta.mensajes.some((m) => m.rol === 'coordinador') ? 'Nadie intervino en la junta.'
+      : !disponible.ok ? disponible.motivo
+      : !ia ? 'La IA no está conectada.'
+      : null;
+    const j: Junta = {
+      ...abierta, estado: 'terminada', fin: reloj.ahora(),
+      ...(motivo ? { resumenEstado: 'no_disponible' as const, resumenMotivo: motivo } : { resumenEstado: 'generando' as const }),
+    };
     almacen.guardar({ juntas: [j] });
     publicarJunta(j);
     for (const pid of ['johan', ...j.participantes]) publicador.publicar({ tipo: 'personaje.estado', id: pid, estado: 'inactivo' });
+    return { junta: j, resumen: motivo ? Promise.resolve(j) : resumirJunta(j) };
+  }
 
-    const juan = personajes.juan;
-    if (!juan || !j.mensajes.some((m) => m.rol === 'coordinador') || !monitor.disponible().ok) return j;
-    const r = await llamar({
-      uso: 'junta', personajeId: juan.id, modelo: modelos.usos.junta, sistema: sistemaDe(juan),
-      mensaje: `${encabezadoJunta(j)}\n<mensajes>\n${lineas(j.mensajes).slice(-caracteresDe(p.historial * 2))}\n</mensajes>\n`
-        + 'La junta terminó. Resume para Johan las conclusiones y las posibles decisiones, en un párrafo.',
-    });
-    const resumen = r.texto.trim();
-    j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: juan.id, texto: resumen, fecha: reloj.ahora() }] };
-    const fecha = reloj.ahora();
+  async function resumirJunta(j: Junta): Promise<Junta> {
+    const participantes = j.participantes.map((pid) => personajes[pid]).filter((x): x is PersonajeIA => !!x);
+    let final: Junta;
+    try {
+      const r = await pedirJson({
+        uso: 'memoria', modelo: modelos.usos.memoria, sistema: SISTEMA_RESUMEN_JUNTA,
+        mensaje: pedidoResumenJunta(j, participantes, caracteresDe(p.historial * 4)),
+      }, (v) => esquemaResumenJunta.safeParse(v));
+      final = r
+        ? { ...j, resumenEstado: 'listo', resumen: armarResumenJunta(r, j, participantes, reloj.ahora()) }
+        : { ...j, resumenEstado: 'no_disponible', resumenMotivo: 'El resumen no llegó en el formato esperado.' };
+    } catch (e) {
+      final = { ...j, resumenEstado: 'no_disponible', resumenMotivo: `No se pudo generar el resumen: ${e instanceof Error ? e.message : String(e)}` };
+    }
     almacen.guardar({
-      juntas: [j],
-      memorias: j.participantes.map((pid): Memoria => ({
-        id: `m-${nuevoId()}`, coordinadorId: pid, tipo: 'resumen', importancia: 3, fecha,
-        contenido: `Junta del ${fechaCorta(fecha)}${j.tema ? ` sobre «${j.tema}»` : ''}: ${resumen.slice(0, 300)}`,
-      })),
+      juntas: [final],
+      ...(final.resumen ? { memorias: memoriasDeJunta(final, final.resumen, reloj.ahora(), () => `m-${nuevoId()}`) } : {}),
     });
-    publicarJunta(j);
+    publicarJunta(final);
+    return final;
+  }
+
+  /** El historial de Johan: lo guardado, sin llamar a la IA. */
+  const historial = (): JuntaEnHistorial[] => historialJuntas(almacen.leerJuntas(MAX_HISTORIAL_JUNTAS));
+
+  /** Una junta con su resumen y la conversación completa. */
+  function junta(id: string): Junta {
+    const j = almacen.leerJunta(id);
+    if (!j) throw new ErrorAsistente('La junta no existe.', 404);
     return j;
   }
 
-  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta };
+  /** Al arrancar: un resumen que el reinicio dejó a medias queda sin resumen (no se repite la llamada). */
+  function alArrancar() {
+    const pendientes = almacen.leerJuntas(MAX_HISTORIAL_JUNTAS).filter((j) => j.resumenEstado === 'generando');
+    if (!pendientes.length) return;
+    almacen.guardar({
+      juntas: pendientes.map((j): Junta => ({ ...j, resumenEstado: 'no_disponible', resumenMotivo: 'El servidor se reinició antes de terminar el resumen.' })),
+    });
+  }
+
+  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, alArrancar };
 }
 
 export type Asistente = ReturnType<typeof crearAsistente>;

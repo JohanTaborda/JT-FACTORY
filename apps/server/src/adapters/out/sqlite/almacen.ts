@@ -34,6 +34,8 @@ export function crearAlmacenSqlite(ruta: string): Almacen & { cerrar(): void } {
     leerJunta: (id) => db.select({ datos: t.juntas.datos }).from(t.juntas).where(eq(t.juntas.id, id)).all()[0]?.datos ?? null,
     leerJuntaActiva: () => db.select({ datos: t.juntas.datos }).from(t.juntas)
       .where(ne(t.juntas.estado, 'terminada')).orderBy(desc(t.juntas.inicio)).limit(1).all()[0]?.datos ?? null,
+    leerJuntas: (limite) => db.select({ datos: t.juntas.datos }).from(t.juntas)
+      .where(eq(t.juntas.estado, 'terminada')).orderBy(desc(t.juntas.inicio)).limit(limite).all().map((r) => r.datos),
     leerConsumo: (desde) => db.select().from(t.consumo).where(gte(t.consumo.fecha, desde)).orderBy(asc(t.consumo.id)).all()
       .map(({ fecha, uso, personajeId, modelo, entrada, salida, cacheEscritura, cacheLectura }): RegistroConsumo => ({
         fecha, uso: uso as RegistroConsumo['uso'], ...(personajeId ? { personajeId } : {}), modelo, entrada, salida, cacheEscritura, cacheLectura,

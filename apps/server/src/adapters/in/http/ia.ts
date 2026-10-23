@@ -1,7 +1,8 @@
 // Rutas de los personajes con IA: chat y junta con streaming (SSE), opinión formal, cerrar la
-// conversación y verificar la conexión con Claude. Todas exigen la sesión (lo revisa el servidor).
+// conversación, terminar la junta (su resumen sigue en segundo plano), el historial de juntas y
+// verificar la conexión con Claude. Todas exigen la sesión (lo revisa el servidor).
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { esquemaConvocarJunta, esquemaMensajeChat, esquemaPedirOpinion, type EstadoServidor, type Junta, type Mensaje, type OpinionFormal } from '@jt/shared';
+import { esquemaConvocarJunta, esquemaMensajeChat, esquemaPedirOpinion, type EstadoServidor, type Junta, type JuntaEnHistorial, type Mensaje, type OpinionFormal } from '@jt/shared';
 import { ErrorAsistente } from '../../../application/ia/asistente';
 import { ErrorAccesoIA } from '../../../ports/modelo-ia';
 
@@ -11,7 +12,9 @@ export interface RutasIA {
   opinion(personajeId: string, idea?: string): Promise<OpinionFormal>;
   convocar(participantes: string[], tema?: string): Junta;
   mensajeJunta(id: string, texto: string, alFragmento?: (autorId: string, t: string) => void): Promise<Junta>;
-  terminarJunta(id: string): Promise<Junta>;
+  terminarJunta(id: string): { junta: Junta; resumen: Promise<Junta> };
+  historialJuntas(): JuntaEnHistorial[];
+  junta(id: string): Junta;
   verificarClaude(): Promise<EstadoServidor>;
 }
 
@@ -105,7 +108,20 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
 
   api.post<{ Params: { id: string } }>('/api/juntas/:id/terminar', async (req, reply) => {
     try {
-      return { junta: await ia.terminarJunta(req.params.id) };
+      // El resumen sigue en segundo plano y llega por WebSocket (junta.actualizada).
+      return { junta: ia.terminarJunta(req.params.id).junta };
+    } catch (e) {
+      const { status, mensaje } = errorParaJohan(e);
+      return reply.code(status).send({ error: mensaje });
+    }
+  });
+
+  // Historial de juntas: solo lee lo guardado; no llama a la IA.
+  api.get('/api/juntas', async () => ({ juntas: ia.historialJuntas() }));
+
+  api.get<{ Params: { id: string } }>('/api/juntas/:id', async (req, reply) => {
+    try {
+      return { junta: ia.junta(req.params.id) };
     } catch (e) {
       const { status, mensaje } = errorParaJohan(e);
       return reply.code(status).send({ error: mensaje });

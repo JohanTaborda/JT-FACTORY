@@ -36,6 +36,9 @@ export class AlmacenMemoria implements Almacen {
   leerMemorias(personajeId: string) { return structuredClone(this.memorias.filter((m) => m.coordinadorId === personajeId)); }
   leerJunta(id: string) { return structuredClone(this.juntas.find((j) => j.id === id) ?? null); }
   leerJuntaActiva() { return structuredClone(this.juntas.find((j) => j.estado !== 'terminada') ?? null); }
+  leerJuntas(limite: number) {
+    return structuredClone(this.juntas.filter((j) => j.estado === 'terminada').sort((a, b) => b.inicio.localeCompare(a.inicio)).slice(0, limite));
+  }
   leerConsumo(desde: string) { return structuredClone(this.consumo.filter((r) => r.fecha >= desde)); }
   leerAjuste<T>(clave: string) { return (structuredClone(this.ajustes[clave]) as T | undefined) ?? null; }
   guardar(c: CambiosAlmacen) {
