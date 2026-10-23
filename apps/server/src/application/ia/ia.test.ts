@@ -935,6 +935,19 @@ describe('"Pedir que revise": los cuatro casos', () => {
     expect(r.items![0].actualizada).toBeUndefined();
   });
 
+  it('el resultado queda en el supuesto (para mostrarlo junto al botón) y se borra si Johan vuelve a corregir', async () => {
+    const s = montar();
+    const { d, item } = await tarjeta(s, 'Lanzar el piloto con dos clientes.');
+    s.ia.respuestas = [JSON.stringify({ propuestas: [{ id: item.id, cambia: true, texto: 'Lanzar el piloto con cinco clientes.' }] })];
+    const r = await s.asistente.revisarConCorreccion(d.id, 0);
+    expect(r.supuestos![0].revision).toEqual({ correccionFecha: AHORA, fecha: AHORA, resultados: [{ itemId: item.id, cambio: true }] });
+    s.ia.respuestas = [JSON.stringify({ propuestas: [{ id: item.id, cambia: false, motivo: 'Cinco clientes ya estaba cubierto.' }] })];
+    const otra = await s.asistente.revisarConCorreccion(d.id, 0);
+    expect(otra.supuestos![0].revision!.resultados).toEqual([{ itemId: item.id, cambio: false, motivo: 'Cinco clientes ya estaba cubierto.' }]);
+    const corregida = s.asistente.corregirSupuesto(d.id, 0, 'Debe permitir levantar 8 clientes de pruebas');
+    expect(corregida.supuestos![0].revision).toBeUndefined();
+  });
+
   it('si cambia, se actualiza en la misma tarjeta, marcada "Actualizada"', async () => {
     const s = montar();
     const { d, item } = await tarjeta(s, 'Lanzar el piloto con dos clientes.');
