@@ -533,7 +533,7 @@ Cuando pides una evaluación formal de una idea, el coordinador responde con una
 }
 ```
 
-El formato JSON se pide en el prompt y la respuesta se valida con Zod antes de usarla; si no cumple, reintenta una vez y exige al menos un riesgo. No se usa la salida estructurada del SDK porque necesita un turno extra y el chat corre en un solo turno, sin herramientas. Si pides la opinión desde una tarjeta de la bandeja ("Pedir opinión a …"), no hace falta escribir nada: la idea que se evalúa es la tarjeta misma, con su contexto (las propuestas, supuestos y preguntas de una junta y su resumen, o el PR, la alerta o el hallazgo), más un campo opcional para agregar un matiz. La opinión se muestra en la tarjeta.
+El formato JSON se pide en el prompt y la respuesta se valida con Zod antes de usarla; si no cumple, reintenta una vez y exige al menos un riesgo. No se usa la salida estructurada del SDK porque necesita un turno extra y el chat corre en un solo turno, sin herramientas. Si pides la opinión desde una tarjeta de la bandeja ("Pedir opinión a …"), no hace falta escribir nada: la idea que se evalúa es la tarjeta misma, con su contexto (las propuestas, supuestos y preguntas de una junta y su resumen, o el PR, la alerta o el hallazgo), más un campo opcional para agregar un matiz. La opinión se muestra en la tarjeta. Si escribiste un matiz, la respuesta a ese matiz va primero, en 2 o 3 frases. La opinión es breve: como máximo 3 razones y 3 riesgos, de una frase cada uno, y una recomendación corta. No lleva marcas de chat (SUPUESTO, PROPUESTA, PREGUNTA PARA JOHAN); si se apoya en un supuesto, va en un campo propio.
 
 ### Memoria
 
@@ -907,9 +907,9 @@ Después de que todos responden a tu mensaje, hay una ronda corta de aclaracione
 
 ### Preguntas para Johan, propuestas y supuestos en la junta
 
-La junta avanza con supuestos, no con preguntas: un participante solo te pregunta algo cuando la respuesta cambia la decisión y no se puede seguir con un supuesto.
+La junta avanza con supuestos, no con preguntas: Un participante solo te pregunta algo cuando la respuesta cambia la decisión y no se puede seguir con un supuesto. Lo que solo tú decides (montos y presupuesto, gastos, fechas comprometidas con clientes, alcance y qué clientes o personas participan) nunca se supone: si falta, se pregunta, y esa pregunta tiene prioridad dentro del tope de 2 abiertas.
 
-- **Supuestos primero:** si falta un dato, el participante propone un supuesto ("SUPUESTO: piloto con 20 clientes y tope de 500 USD") y sigue. Los supuestos se ven resaltados y van al resumen, para que los corrijas si no te sirven. Cada supuesto tiene un botón Corregir: durante la junta llena el campo con "@Nombre sobre tu supuesto «…»: " y solo responde esa persona; desde la tarjeta, al terminar, abre el chat individual con ese texto. Lo que digas queda en su memoria.
+- **Supuestos primero:** si falta un dato, el participante propone un supuesto ("SUPUESTO: piloto con 20 clientes y tope de 500 USD") y sigue. Los supuestos se ven resaltados y van al resumen, para que los corrijas si no te sirven. Cada supuesto tiene un botón Corregir: durante la junta llena el campo con "@Nombre sobre tu supuesto «…»: " y solo responde esa persona; en la tarjeta, al terminar, la corrección se escribe ahí mismo, sin abrir otro chat ni crear otra tarjeta: el supuesto queda tachado con tu valor al lado ("Corregido por Johan"), la corrección se guarda en la memoria de quien lo hizo y en la de la junta, y no se llama a la IA. Si la tarjeta ya tenía una opinión, queda marcada como anterior a la corrección. Si quieres que el participante ajuste su propuesta con el dato nuevo, el botón "Pedir que revise" lo hace con la IA y actualiza esa propuesta en la misma tarjeta, marcada como actualizada.
 - **Tope de preguntas:** como máximo una pregunta para Johan por intervención y 2 preguntas abiertas a la vez en toda la junta. Mientras haya 2 abiertas, los demás siguen con supuestos.
 - **Sin repetidas:** cada participante recibe la lista de preguntas abiertas y respondidas, y no repite ni reformula una que ya esté ahí. El servidor descarta las que se parecen a una abierta.
 - **Al responder:** tu respuesta cierra la pregunta. Quien la hizo contesta sin abrir otra, salvo que tu respuesta cree un bloqueo nuevo.
@@ -1634,6 +1634,9 @@ Reglas:
 - Cuando evalúes una idea, menciona al menos un riesgo.
 - Usa solo la información del contexto. Si te falta un dato, no lo inventes: propone un
   supuesto razonable y dílo con una línea "SUPUESTO: <una frase>".
+- Nunca supongas lo que solo Johan puede decidir: montos y presupuesto, gastos, fechas
+  comprometidas con clientes, alcance del proyecto y qué clientes o personas
+  participan. Si eso falta y lo necesitas, pregúntalo.
 - Solo pregúntale algo a Johan si la respuesta cambia la decisión de forma importante
   y no se puede avanzar con un supuesto. Como máximo una pregunta por intervención,
   en una línea "PREGUNTA PARA JOHAN: <una frase>". No repitas una pregunta que ya esté
