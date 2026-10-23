@@ -1,7 +1,8 @@
 // Barra superior: marca y estado del servidor (o la insignia Demostración), los 8 contadores y
 // los botones de cámara. Un clic en un contador abre su detalle. Un contador cuya fuente todavía
 // no está conectada muestra "—" y, al pasar el mouse, la fase en que se conecta.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X } from 'lucide-react';
 import type { EstadoServidor } from '@jt/shared';
 import { haceCuanto, hora } from '@jt/shared';
@@ -12,7 +13,7 @@ import { cerrarSesion, verificarClaude } from '@/net/api';
 import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useUi, type Contador as IdContador } from '@/store/ui';
 import { Panel } from './Panel';
-import { fechaCorta } from './formato';
+import { fechaConAnio, fechaCorta } from './formato';
 import { useNiveles, useReloj, type Nivel } from './reglas';
 
 /** Colores de cada nivel: fondo, valor y textos pequeños. */
@@ -64,7 +65,7 @@ const INSIGNIA = {
   mal: ['bg-red-500/15 text-red-300 ring-red-400/40', 'bg-red-400'],
 } as const;
 
-const vence = (f?: string) => (f ? `vence el ${fechaCorta(f)}` : undefined);
+const vence = (f?: string) => (f ? `vence el ${fechaConAnio(f)}` : undefined);
 const GITHUB: Record<EstadoServidor['github'], string> = {
   revisando: 'Revisando…', ok: 'Funciona', sin_token: 'Sin token', invalido: 'Rechaza el token', sin_acceso: 'Sin acceso',
 };
@@ -76,9 +77,9 @@ const CLAUDE: Record<NonNullable<EstadoServidor['claude']>, string> = {
 function Conexion({ nombre, estado, mal, motivo, extra }: { nombre: string; estado: string; mal: boolean; motivo?: string; extra?: string }) {
   return (
     <div className="rounded-lg bg-white/5 px-2.5 py-1.5 ring-1 ring-white/8">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold">{nombre}</span>
-        <span className={cn('text-[11px] font-semibold', mal ? 'text-red-300' : 'text-neutral-300')}>{estado}</span>
+      <div className="flex items-start justify-between gap-3">
+        <span className="shrink-0 font-semibold">{nombre}</span>
+        <span className={cn('text-right text-[11px] font-semibold', mal ? 'text-red-300' : 'text-neutral-300')}>{estado}</span>
       </div>
       {motivo && <p className="mt-0.5 text-[11px] leading-snug text-neutral-400">{motivo}</p>}
       {extra && <p className="mt-0.5 text-[10.5px] text-neutral-500">{extra}</p>}
@@ -89,12 +90,20 @@ function Conexion({ nombre, estado, mal, motivo, extra }: { nombre: string; esta
 /**
  * Insignia con el estado del servidor: En línea, Sin conexión, GitHub sin acceso o Claude sin
  * acceso (un token que no sirve), en lugar de fallar en silencio. Un clic abre el detalle de cada
- * conexión y el botón "Verificar conexión" con Claude.
+ * conexión y el botón "Verificar conexión" con Claude. El detalle va en un portal, fijo debajo de
+ * la insignia, para quedar siempre por encima de la barra superior y de los demás paneles.
  */
 function EstadoServidorInsignia() {
   const conexion = useMundo((s) => s.conexion);
   const servidor = useMundo((s) => s.servidor);
   const [abierto, setAbierto] = useState(false);
+  const boton = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const alternar = () => {
+    const r = boton.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 308)) });
+    setAbierto(!abierto);
+  };
   const [verificando, setVerificando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const githubMal = servidor.github === 'invalido' || servidor.github === 'sin_acceso';
@@ -114,13 +123,14 @@ function EstadoServidorInsignia() {
   };
   return (
     <div className="relative ml-auto">
-      <button onClick={() => setAbierto(!abierto)} data-servidor={servidor.github} data-claude={servidor.claude ?? ''} title="Ver el estado de las conexiones"
+      <button ref={boton} onClick={alternar} data-servidor={servidor.github} data-claude={servidor.claude ?? ''} title="Ver el estado de las conexiones"
         className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ring-1', clase)}>
         <span className={cn('size-1.5 rounded-full', punto, tono === 'bien' && 'animate-pulse')} />
         {texto}
       </button>
-      {abierto && (
-        <div className="absolute top-7 left-0 z-50 w-[300px] space-y-1.5 rounded-xl bg-neutral-900/95 p-2.5 text-[12px] text-neutral-100 shadow-xl ring-1 ring-white/10 backdrop-blur-md">
+      {abierto && createPortal(
+        <div className="dark fixed z-[80] w-[300px] space-y-1.5 rounded-xl bg-neutral-900/95 p-2.5 font-sans text-[12px] text-neutral-100 shadow-2xl ring-1 ring-white/10 backdrop-blur-md"
+          style={{ top: pos.top, left: pos.left }}>
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Conexiones</span>
             <button className="text-neutral-400 hover:text-white" onClick={() => setAbierto(false)} aria-label="Cerrar"><X className="size-3.5" /></button>
@@ -138,7 +148,8 @@ function EstadoServidorInsignia() {
           </Button>
           <p className="text-[10.5px] leading-snug text-neutral-500">Hace una llamada mínima con Haiku; cuenta en el uso del plan.</p>
           {error && <p className="text-[11px] text-amber-300">{error}</p>}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

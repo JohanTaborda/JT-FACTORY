@@ -1,0 +1,207 @@
+// Historial de juntas (sección "Historial de juntas"): con un clic en la figura de Johan, su panel
+// lista las juntas de la más reciente a la más antigua (fecha y hora, tema, duración y
+// participantes con el color de su área). Un clic en una abre su detalle: participantes, resumen
+// y conversación completa. Solo lee lo guardado; abrirlo no llama a la IA.
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { CheckCircle2, CircleDashed, ListTodo, Loader2, MessagesSquare, Users } from 'lucide-react';
+import type { Junta, JuntaEnHistorial } from '@jt/shared';
+import { hora } from '@jt/shared';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
+import { useMundo } from '@/store/mundo';
+import { useUi } from '@/store/ui';
+import { cargarHistorialJuntas, cargarJunta } from '@/net/api';
+import { Avatar } from './Avatar';
+import { EtiquetaArea } from './DecisionCards';
+import { fechaCorta } from './formato';
+
+const duracion = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
+
+/** Círculos con la figura de cada participante, en el color de su área. */
+function Participantes({ ids, tam = 22 }: { ids: string[]; tam?: number }) {
+  const personajes = useMundo((s) => s.personajes);
+  const areas = useMundo((s) => s.areas);
+  return (
+    <div className="flex flex-wrap gap-1">
+      {ids.map((id) => {
+        const p = personajes[id];
+        if (!p) return null;
+        const color = areas.find((a) => a.id === p.areaId)?.color ?? '#999';
+        return (
+          <span key={id} title={p.nombre} className="rounded-md ring-2" style={{ '--tw-ring-color': color } as CSSProperties}>
+            <Avatar a={p.apariencia} tam={tam} />
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+const ESTADO_RESUMEN: Record<NonNullable<JuntaEnHistorial['resumenEstado']>, { texto: string; clase: string }> = {
+  generando: { texto: 'Resumiendo…', clase: 'text-sky-300' },
+  listo: { texto: 'Con resumen', clase: 'text-emerald-300' },
+  no_disponible: { texto: 'Sin resumen', clase: 'text-neutral-500' },
+};
+
+/** La lista del panel de Johan. Se vuelve a leer cuando termina una junta o llega un resumen. */
+export function HistorialJuntas() {
+  const version = useMundo((s) => s.juntasTerminadas);
+  const [juntas, setJuntas] = useState<JuntaEnHistorial[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let vigente = true;
+    void cargarHistorialJuntas().then((r) => {
+      if (!vigente) return;
+      if (r.ok) { setJuntas(r.datos); setError(null); } else setError(r.error);
+    });
+    return () => { vigente = false; };
+  }, [version]);
+
+  return (
+    <div className="mt-2 flex min-h-0 flex-1 flex-col">
+      <h3 className="mb-1 flex shrink-0 items-center gap-1.5 text-[10.5px] font-semibold tracking-wide text-neutral-400 uppercase">
+        <MessagesSquare className="size-3" /> Historial de juntas
+      </h3>
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+        {juntas?.map((j) => (
+          <button key={j.id} onClick={() => useUi.getState().abrirJunta(j.id)}
+            className="w-full rounded-lg bg-white/5 px-2.5 py-2 text-left ring-1 ring-white/8 hover:bg-white/10">
+            <div className="flex items-center gap-2 text-[10.5px] text-neutral-400">
+              <span>{fechaCorta(j.inicio)} · {hora(j.inicio)}</span>
+              <span>· {duracion(j.duracionMin)}</span>
+              {j.resumenEstado && <span className={cn('ml-auto font-semibold', ESTADO_RESUMEN[j.resumenEstado].clase)}>{ESTADO_RESUMEN[j.resumenEstado].texto}</span>}
+            </div>
+            <div className="mt-0.5 truncate text-[12.5px] font-semibold text-neutral-100">{j.tema ?? 'Junta sin tema'}</div>
+            <div className="mt-1.5"><Participantes ids={j.participantes} /></div>
+          </button>
+        ))}
+        {juntas && !juntas.length && <p className="py-3 text-center text-[11.5px] text-neutral-500">Todavía no hay juntas terminadas.</p>}
+        {!juntas && !error && <p className="py-3 text-center text-[11.5px] text-neutral-500">Cargando…</p>}
+        {error && <p className="py-2 text-[11.5px] text-amber-300">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Seccion({ icono, titulo, children }: { icono: ReactNode; titulo: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">{icono}{titulo}</h3>
+      {children}
+    </section>
+  );
+}
+
+const Lista = ({ items, vacio }: { items: string[]; vacio: string }) => (
+  items.length
+    ? <ul className="list-disc space-y-0.5 pl-5 text-[13.5px] leading-relaxed text-neutral-100">{items.map((x) => <li key={x}>{x}</li>)}</ul>
+    : <p className="text-[12.5px] text-neutral-500">{vacio}</p>
+);
+
+/** Detalle de una junta: participantes con su área, el resumen y la conversación completa. */
+export function JuntaDialog() {
+  const id = useUi((s) => s.juntaAbierta);
+  const personajes = useMundo((s) => s.personajes);
+  const areas = useMundo((s) => s.areas);
+  // Si el resumen llega con el detalle abierto, se vuelve a leer.
+  const actualizada = useMundo((s) => s.juntasTerminadas.find((j) => j.id === id));
+  const [junta, setJunta] = useState<Junta | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!id) { setJunta(null); setError(null); return; }
+    let vigente = true;
+    void cargarJunta(id).then((r) => {
+      if (!vigente) return;
+      if (r.ok) { setJunta(r.datos); setError(null); } else setError(r.error);
+    });
+    return () => { vigente = false; };
+  }, [id, actualizada]);
+  const cerrar = () => useUi.getState().abrirJunta(null);
+  const colorDe = (pid?: string) => areas.find((a) => a.id === personajes[pid ?? '']?.areaId)?.color ?? '#999';
+  const r = junta?.resumen;
+  const minutos = junta?.fin ? Math.round((Date.parse(junta.fin + 'Z') - Date.parse(junta.inicio + 'Z')) / 60_000) : 0;
+
+  return (
+    <Dialog open={!!id} onOpenChange={(v) => !v && cerrar()}>
+      <DialogContent onEscapeKeyDown={(e) => e.stopPropagation()}
+        className="dark max-w-[760px] border-white/10 bg-neutral-900/95 text-neutral-100 backdrop-blur-md sm:max-w-[760px]">
+        <DialogHeader>
+          <div className="text-[11px] text-neutral-400">
+            {junta ? `${fechaCorta(junta.inicio)} · ${hora(junta.inicio)}${junta.fin ? ` a ${hora(junta.fin)} · ${duracion(minutos)}` : ''}` : ' '}
+          </div>
+          <DialogTitle className="text-[16px]">{junta ? junta.tema ?? r?.tema ?? 'Junta sin tema' : 'Junta'}</DialogTitle>
+          <DialogDescription className="text-neutral-400">
+            Resumen y conversación guardados al terminar la junta. Abrirlos no gasta tu plan.
+          </DialogDescription>
+        </DialogHeader>
+        {error && <p className="text-[12.5px] text-amber-300">{error}</p>}
+        {junta && (
+          <div className="max-h-[66vh] space-y-4 overflow-y-auto pr-1">
+            <Seccion icono={<Users className="size-3.5" />} titulo="Participantes">
+              <div className="flex flex-wrap gap-2">
+                {junta.participantes.map((pid) => {
+                  const p = personajes[pid];
+                  if (!p) return null;
+                  return (
+                    <div key={pid} className="flex items-center gap-2 rounded-lg bg-white/5 py-1 pr-2.5 pl-1 ring-1 ring-white/8">
+                      <Avatar a={p.apariencia} tam={28} />
+                      <div>
+                        <div className="text-[12.5px] font-semibold">{p.nombre}</div>
+                        <EtiquetaArea areaId={p.areaId} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Seccion>
+
+            {r ? (
+              <>
+                <Seccion icono={<MessagesSquare className="size-3.5" />} titulo="Lo que aportó cada área">
+                  <div className="space-y-1.5">
+                    {r.aportes.map((a) => (
+                      <div key={a.areaId} className="flex items-start gap-2 text-[13.5px] leading-relaxed text-neutral-100">
+                        <span className="mt-0.5 shrink-0"><EtiquetaArea areaId={a.areaId} /></span>
+                        <span>{a.aporte}</span>
+                      </div>
+                    ))}
+                  </div>
+                </Seccion>
+                <Seccion icono={<CheckCircle2 className="size-3.5" />} titulo="Acuerdos">
+                  <Lista items={r.acuerdos} vacio="No hubo acuerdos." />
+                </Seccion>
+                <Seccion icono={<ListTodo className="size-3.5" />} titulo="Decisiones pendientes">
+                  <Lista items={r.pendientes} vacio="No quedaron decisiones pendientes." />
+                </Seccion>
+              </>
+            ) : (
+              <p className="flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1.5 text-[12.5px] text-neutral-300 ring-1 ring-white/10">
+                {junta.resumenEstado === 'generando'
+                  ? <><Loader2 className="size-3.5 animate-spin" /> Haiku está generando el resumen…</>
+                  : <><CircleDashed className="size-3.5" /> {junta.resumenMotivo ?? 'Esta junta no tiene resumen.'}</>}
+              </p>
+            )}
+
+            <Seccion icono={<MessagesSquare className="size-3.5" />} titulo="Conversación completa">
+              <div className="space-y-2.5">
+                {junta.mensajes.map((m, i) => {
+                  const deJohan = m.rol === 'gerente';
+                  return (
+                    <div key={i} className="text-[13.5px] leading-relaxed">
+                      <span className="font-semibold" style={{ color: deJohan ? '#E0B43C' : colorDe(m.autorId) }}>
+                        {deJohan ? 'Johan' : personajes[m.autorId ?? '']?.nombre ?? m.autorId}
+                      </span>
+                      <span className="ml-1.5 text-[10.5px] text-neutral-500">{hora(m.fecha)}</span>
+                      <p className="whitespace-pre-wrap text-neutral-100">{m.texto}</p>
+                    </div>
+                  );
+                })}
+                {!junta.mensajes.length && <p className="text-[12.5px] text-neutral-500">Nadie escribió en esta junta.</p>}
+              </div>
+            </Seccion>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

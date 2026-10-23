@@ -78,6 +78,8 @@ interface MundoState {
   conversaciones: Record<string, Conversacion>;
   /** Junta en curso o la última que terminó (solo hay una a la vez). */
   junta: Junta | null;
+  /** Juntas que terminaron en esta sesión, la más reciente primero: refrescan el historial (y son el de la Demostración). */
+  juntasTerminadas: Junta[];
   peticiones: Peticion[];
   hallazgos: Hallazgo[];
   corridas: Corrida[];
@@ -200,6 +202,7 @@ export const useMundo = create<MundoState>()((set, get) => {
     actividad: [],
     conversaciones: {},
     junta: null,
+    juntasTerminadas: [],
     peticiones: [],
     hallazgos: [],
     corridas: [],
@@ -313,9 +316,17 @@ export const useMundo = create<MundoState>()((set, get) => {
         case 'consumo.actualizado':
           set({ consumo: m.consumo });
           break;
-        case 'junta.actualizada':
-          set({ junta: m.junta });
+        case 'junta.actualizada': {
+          // El resumen de una junta llega después de terminarla: si ya hay otra en curso, no la reemplaza.
+          const otraEnCurso = s.junta && s.junta.id !== m.junta.id && s.junta.estado !== 'terminada';
+          set({
+            ...(otraEnCurso ? {} : { junta: m.junta }),
+            ...(m.junta.estado === 'terminada'
+              ? { juntasTerminadas: [m.junta, ...s.juntasTerminadas.filter((j) => j.id !== m.junta.id)] }
+              : {}),
+          });
           break;
+        }
         case 'hallazgo.nuevo':
         case 'hallazgo.actualizado':
           set({ hallazgos: upsert(s.hallazgos, m.hallazgo, (x) => x.id === m.hallazgo.id) });

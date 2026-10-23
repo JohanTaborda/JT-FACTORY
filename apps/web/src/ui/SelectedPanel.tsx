@@ -1,6 +1,7 @@
 // Personaje seleccionado: figura, nombre, cargo, chip de IA, estado, qué hace ahora y su
 // registro. Con un coordinador aparecen Chatear y Pedir opinión formal. Si se eligió un
 // área, el panel suma las pestañas Equipo, Corridas, Historial y En vivo (el registro de toda el área).
+// El panel de Johan muestra su historial de juntas.
 import { useMemo } from 'react';
 import { MessageSquare, MonitorSmartphone, Sparkles, StickyNote, X } from 'lucide-react';
 import type { AreaId } from '@jt/shared';
@@ -18,9 +19,11 @@ import { faseDe } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { ChipModelo } from './ChipModelo';
 import { Chat } from './Chat';
+import { HistorialJuntas } from './HistorialJuntas';
+import { SeparadorDia } from './SeparadorDia';
 import { EtiquetaArea } from './DecisionCards';
 import { Panel } from './Panel';
-import { ESTADO_CORRIDA, ESTADO_PERSONAJE } from './formato';
+import { agruparPorDia, ESTADO_CORRIDA, ESTADO_PERSONAJE } from './formato';
 
 const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -39,6 +42,7 @@ function useQueHace(p: PersonajeMundo | undefined) {
     case 'entregando': return `Deja la corrida${corrida} en la bandeja de ${area(p.destinoAreaId)}`;
     case 'en_junta': return 'En junta, en la sala de juntas';
     case 'inactivo':
+      if (p.tipo === 'gerente') return `Revisa la bandeja: ${pendientes} ${pendientes === 1 ? 'decisión espera' : 'decisiones esperan'}`;
       return excursion?.tipo === 'cafe' ? 'Libre: toma un café mientras llega trabajo a su área'
         : excursion ? 'Libre: conversa con un compañero' : 'Libre: no tiene un paso de corrida ahora';
     default:
@@ -76,7 +80,7 @@ function Perfil({ p, conRegistro = true }: { p: PersonajeMundo; conRegistro?: bo
         <div className="text-[10px] text-neutral-500">Ahora</div>
         <div className="text-[12.5px] font-medium text-neutral-100">{ahora}</div>
       </div>
-      {conRegistro && (
+      {p.tipo === 'gerente' ? <HistorialJuntas /> : conRegistro && (
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[10.5px] leading-relaxed text-neutral-300">
           {(registro ?? []).map((r, i) => (
             <div key={i}><span className="text-neutral-500">[{hora(r.fecha)}]</span> {r.texto}</div>
@@ -97,8 +101,13 @@ function EnVivo({ areaId }: { areaId: AreaId }) {
     .sort((a, b) => b.orden - a.orden), [personajes, registro, areaId]);
   return (
     <div className="mx-3 mb-3 min-h-0 flex-1 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[10.5px] leading-relaxed text-neutral-300">
-      {lineas.map((r, i) => (
-        <div key={i}><span className="text-neutral-500">[{hora(r.fecha)}]</span> <span className="text-neutral-100">{r.nombre}:</span> {r.texto}</div>
+      {agruparPorDia(lineas, (r) => r.fecha).map((g) => (
+        <div key={g.dia}>
+          <SeparadorDia fecha={g.dia} />
+          {g.items.map((r, i) => (
+            <div key={i}><span className="text-neutral-500">[{hora(r.fecha)}]</span> <span className="text-neutral-100">{r.nombre}:</span> {r.texto}</div>
+          ))}
+        </div>
       ))}
     </div>
   );
@@ -214,9 +223,11 @@ export function SelectedPanel() {
   if (!p || !area) return null;
   const estado = ESTADO_PERSONAJE[p.estado];
   const conChat = chatAbierto && esCoordinador(p);
+  // El panel de Johan lleva su historial de juntas: necesita el mismo alto que el chat.
+  const alto = conChat || (!areaId && p.tipo === 'gerente');
 
   return (
-    <Panel titulo={areaId ? 'Área seleccionada' : 'Personaje seleccionado'} className={cn(areaId ? 'min-h-[284px]' : 'min-h-[220px]', conChat ? 'flex-[1.6]' : 'flex-1')}
+    <Panel titulo={areaId ? 'Área seleccionada' : 'Personaje seleccionado'} className={cn(areaId ? 'min-h-[284px]' : 'min-h-[220px]', alto ? 'flex-[1.6]' : 'flex-1')}
       extra={<Button size="icon-xs" variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={() => useUi.getState().cerrar()} aria-label="Cerrar"><X /></Button>}>
       <div className="flex items-center gap-2.5 px-3 pb-2">
         <Avatar a={p.apariencia} />

@@ -35,6 +35,10 @@ interface UiState {
   briefAbierto: string | null;
   /** Contador de la barra superior con su detalle abierto. */
   detalle: Contador | null;
+  /** Chat (de un personaje o de la junta) abierto en el panel grande. */
+  chatExpandido: boolean;
+  /** Junta del historial abierta con su detalle. */
+  juntaAbierta: string | null;
 
   seleccionarArea: (areaId: AreaId, coordinadorId: string | null) => void;
   seleccionarPersonaje: (id: string) => void;
@@ -50,6 +54,8 @@ interface UiState {
   abrirTablero: (i: number | null) => void;
   abrirBrief: (peticionId: string | null) => void;
   abrirDetalle: (c: Contador | null) => void;
+  setChatExpandido: (v: boolean) => void;
+  abrirJunta: (id: string | null) => void;
 }
 
 export const useUi = create<UiState>()((set) => ({
@@ -67,22 +73,24 @@ export const useUi = create<UiState>()((set) => ({
   tablero: null,
   briefAbierto: null,
   detalle: null,
+  chatExpandido: false,
+  juntaAbierta: null,
 
   seleccionarArea: (areaId, coordinadorId) => set((s) => ({
-    areaId, personajeId: coordinadorId, pestana: 'perfil', chatAbierto: false,
+    areaId, personajeId: coordinadorId, pestana: 'perfil', chatAbierto: false, chatExpandido: false,
     foco: { tipo: 'area', areaId }, focoVersion: s.focoVersion + 1,
   })),
   seleccionarPersonaje: (id) => set((s) => ({
-    personajeId: id, areaId: null, pestana: 'perfil', chatAbierto: false,
+    personajeId: id, areaId: null, pestana: 'perfil', chatAbierto: false, chatExpandido: false,
     foco: { tipo: 'personaje', id }, focoVersion: s.focoVersion + 1,
   })),
   enfocar: (foco) => set((s) => ({ foco, focoVersion: s.focoVersion + 1 })),
   cerrar: () => set((s) => ({
-    personajeId: null, areaId: null, chatAbierto: false, tablero: null,
+    personajeId: null, areaId: null, chatAbierto: false, chatExpandido: false, tablero: null,
     foco: { tipo: 'general' }, focoVersion: s.focoVersion + 1,
   })),
   setPestana: (pestana) => set({ pestana }),
-  setChat: (chatAbierto) => set({ chatAbierto }),
+  setChat: (chatAbierto) => set(chatAbierto ? { chatAbierto } : { chatAbierto, chatExpandido: false }),
   setContemplar: (contemplar) => set((s) => ({
     contemplar, chatAbierto: false,
     ...(contemplar ? {} : { foco: { tipo: 'general' as const }, focoVersion: s.focoVersion + 1 }),
@@ -94,4 +102,6 @@ export const useUi = create<UiState>()((set) => ({
   abrirTablero: (tablero) => set({ tablero }),
   abrirBrief: (briefAbierto) => set({ briefAbierto }),
   abrirDetalle: (detalle) => set({ detalle }),
+  setChatExpandido: (chatExpandido) => set({ chatExpandido }),
+  abrirJunta: (juntaAbierta) => set({ juntaAbierta }),
 }));

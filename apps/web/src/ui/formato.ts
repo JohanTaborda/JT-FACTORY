@@ -42,6 +42,39 @@ export function fechaCorta(fecha: string) {
   return d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replaceAll('.', '');
 }
 
+/** "lun, 18 de ene de 2027": con el año, para fechas lejanas como el vencimiento de un token. */
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+export function fechaConAnio(fecha: string) {
+  const d = new Date(fecha.slice(0, 10) + 'T12:00Z');
+  return `${DIAS[d.getUTCDay()]}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]} de ${d.getUTCFullYear()}`;
+}
+
+const ddmmaaaa = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
+
+/** El día anterior a otro (AAAA-MM-DD). */
+const diaAnterior = (dia: string) => new Date(Date.parse(dia + 'T12:00Z') - 86_400_000).toISOString().slice(0, 10);
+
+/** Separador de un día (hora de Bogotá): "Hoy · 22/10/2026", "Ayer · 21/10/2026" o "20/10/2026". */
+export function etiquetaDia(fecha: string, hoy: string) {
+  const dia = fecha.slice(0, 10);
+  if (dia === hoy.slice(0, 10)) return `Hoy · ${ddmmaaaa(dia)}`;
+  if (dia === diaAnterior(hoy.slice(0, 10))) return `Ayer · ${ddmmaaaa(dia)}`;
+  return ddmmaaaa(dia);
+}
+
+/** Agrupa líneas ya ordenadas por día, respetando su orden. */
+export function agruparPorDia<T>(items: T[], fechaDe: (x: T) => string | undefined): { dia: string; items: T[] }[] {
+  const grupos: { dia: string; items: T[] }[] = [];
+  for (const x of items) {
+    const dia = (fechaDe(x) ?? '').slice(0, 10);
+    const ultimo = grupos.at(-1);
+    if (ultimo && ultimo.dia === dia) ultimo.items.push(x);
+    else grupos.push({ dia, items: [x] });
+  }
+  return grupos;
+}
+
 /** Cómo salió una decisión de la bandeja (Historial): resuelta o archivada por Johan, o cerrada por un evento real. */
 export const ESTADO_DECISION: Record<Exclude<EstadoDecision, 'pendiente'>, { texto: string; clase: string }> = {
   resuelta: { texto: 'Resuelta', clase: 'bg-emerald-500/80 text-white' },

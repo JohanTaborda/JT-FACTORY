@@ -20,7 +20,8 @@ import { pedirOpinion, resolverDecision } from '@/net/api';
 import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { Icono } from './Icono';
 import { ICONO_AREA } from './iconos';
-import { CI, ESTADO_DECISION, fechaCorta, TIPO_DECISION } from './formato';
+import { agruparPorDia, CI, ESTADO_DECISION, TIPO_DECISION } from './formato';
+import { SeparadorDia } from './SeparadorDia';
 
 const PRIORIDAD: Record<Decision['prioridad'], string> = {
   urgente: 'text-red-300 bg-red-500/15 ring-red-400/40',
@@ -299,7 +300,7 @@ function EntradaHistorial({ d }: { d: Decision }) {
       <h3 className="mt-1 line-clamp-2 text-[12px] leading-snug font-semibold">{d.titulo}</h3>
       <div className="mt-1 text-[10.5px] leading-snug text-neutral-400">
         {opcion ? <>Acción: <span className="text-neutral-200">{opcion.texto}</span> · </> : null}
-        {d.resueltaEn ? `${fechaCorta(d.resueltaEn)} · ${hora(d.resueltaEn)}` : ''}
+        {d.resueltaEn ? hora(d.resueltaEn) : ''}
       </div>
       {d.resultado && <p className="mt-0.5 text-[10.5px] leading-snug text-neutral-300">{d.resultado}</p>}
     </article>
@@ -346,7 +347,12 @@ export function DecisionCards() {
             </>
           ) : (
             <>
-              {historial.map((d) => <EntradaHistorial key={d.id} d={d} />)}
+              {agruparPorDia(historial, (d) => d.resueltaEn).map((g) => (
+                <div key={g.dia} className="flex flex-col gap-2">
+                  <SeparadorDia fecha={g.dia} fondo />
+                  {g.items.map((d) => <EntradaHistorial key={d.id} d={d} />)}
+                </div>
+              ))}
               {!historial.length && <Vacio>Todavía no hay decisiones resueltas, archivadas ni cerradas.</Vacio>}
             </>
           )}

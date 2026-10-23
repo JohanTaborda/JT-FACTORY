@@ -3,8 +3,8 @@
 // las muestra deshabilitadas con su fase). En modo Demostración se resuelven en el navegador con
 // los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
-import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Corrida, Decision, EstadoServidor, Junta, Mensaje, OpinionFormal, Peticion } from '@jt/shared';
-import { ahora } from '@jt/shared';
+import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Corrida, Decision, EstadoServidor, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion } from '@jt/shared';
+import { ahora, msDe } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { useVisual } from '@/store/visual';
@@ -196,6 +196,19 @@ async function enviarJson<T>(url: string, cuerpo?: unknown): Promise<{ ok: true;
     if (r.status === 401) { s().setSesion('requerida'); return { ok: false, error: 'Tu sesión venció.' }; }
     const datos = await r.json().catch(() => null);
     if (!r.ok) return { ok: false, error: (datos as { error?: string } | null)?.error ?? 'No se pudo completar.' };
+    return { ok: true, datos: datos as T };
+  } catch {
+    return { ok: false, error: 'El servidor no responde.' };
+  }
+}
+
+/** GET con la sesión; devuelve los datos o el error para mostrarlo. */
+async function leerJson<T>(url: string): Promise<{ ok: true; datos: T } | { ok: false; error: string }> {
+  try {
+    const r = await fetch(url, { credentials: 'same-origin' });
+    if (r.status === 401) { s().setSesion('requerida'); return { ok: false, error: 'Tu sesión venció.' }; }
+    const datos = await r.json().catch(() => null);
+    if (!r.ok) return { ok: false, error: (datos as { error?: string } | null)?.error ?? 'No se pudo leer.' };
     return { ok: true, datos: datos as T };
   } catch {
     return { ok: false, error: 'El servidor no responde.' };
@@ -570,18 +583,24 @@ export async function enviarMensajeJunta(texto: string) {
   useUi.getState().setEscribiendo('junta', false);
 }
 
-/** Termina la junta: todos vuelven caminando a sus puestos y siguen con lo que tenían. */
+/**
+ * Termina la junta: todos vuelven caminando a sus puestos y siguen con lo que tenían. No hay
+ * discurso de cierre: con el servidor, Haiku genera el resumen en segundo plano y llega por
+ * WebSocket (junta.actualizada); queda en el historial de juntas.
+ */
 export function terminarJunta() {
   const junta = juntaActiva();
   if (!junta) return;
   if (!DEMOSTRACION) {
-    // El servidor la termina, devuelve a cada uno a su puesto y Juan resume las conclusiones.
     void enviarJson(`/api/juntas/${encodeURIComponent(junta.id)}/terminar`).then((r) => {
       if (!r.ok) useUi.getState().setAvisoChat('junta', r.error);
     });
     return;
   }
-  emitir({ tipo: 'junta.actualizada', junta: { ...junta, estado: 'terminada', fin: ahora() } });
+  emitir({
+    tipo: 'junta.actualizada',
+    junta: { ...junta, estado: 'terminada', fin: ahora(), resumenEstado: 'no_disponible', resumenMotivo: 'En la Demostración no se generan resúmenes.' },
+  });
   for (const id of ['johan', ...junta.participantes]) {
     const previo = s().previoJunta[id] ?? { estado: id === 'johan' ? 'trabajando' : 'inactivo' };
     // Directo al store: el filtro de la fuente frena a quien sigue en junta.
@@ -590,3 +609,27 @@ export function terminarJunta() {
   }
 }
 
+
+// ---------------------------------------------------------------------------------------
+// Historial de juntas (GET /api/juntas y /api/juntas/:id): solo lee lo guardado, sin IA
+// ---------------------------------------------------------------------------------------
+
+const enHistorial = (j: Junta): JuntaEnHistorial => ({
+  id: j.id, tema: j.tema, inicio: j.inicio, fin: j.fin, participantes: j.participantes, resumenEstado: j.resumenEstado,
+  duracionMin: j.fin ? Math.max(0, Math.round((msDe(j.fin) - msDe(j.inicio)) / 60_000)) : 0,
+});
+
+/** Las juntas terminadas, la más reciente primero. En la Demostración, las de esta sesión. */
+export async function cargarHistorialJuntas() {
+  if (DEMOSTRACION) return { ok: true as const, datos: s().juntasTerminadas.map(enHistorial) };
+  const r = await leerJson<{ juntas: JuntaEnHistorial[] }>('/api/juntas');
+  return r.ok ? { ok: true as const, datos: r.datos.juntas } : r;
+}
+
+/** Una junta con su resumen y la conversación completa. */
+export async function cargarJunta(id: string) {
+  const local = s().juntasTerminadas.find((j) => j.id === id);
+  if (DEMOSTRACION) return local ? { ok: true as const, datos: local } : { ok: false as const, error: 'La junta no existe.' };
+  const r = await leerJson<{ junta: Junta }>(`/api/juntas/${encodeURIComponent(id)}`);
+  return r.ok ? { ok: true as const, datos: r.datos.junta } : r;
+}

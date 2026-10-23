@@ -1,7 +1,8 @@
 // "Junta en curso": participantes, tema y chat grupal. Con el servidor cada participante responde
-// en su turno, desde su área y por partes; al terminar, Juan resume las conclusiones. En la
-// Demostración las respuestas son de ejemplo.
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+// en su turno, desde su área y por partes; al terminar no hay discurso de cierre: el resumen se
+// genera en segundo plano y queda en el historial de juntas (clic en Johan). En la Demostración
+// las respuestas son de ejemplo. El chat se lee como el de un personaje y también se expande.
+import { useState, type CSSProperties } from 'react';
 import { DoorOpen, Send } from 'lucide-react';
 import { hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
@@ -14,6 +15,7 @@ import { enviarMensajeJunta, terminarJunta } from '@/net/api';
 import { faseDe } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { Panel } from './Panel';
+import { BotonExpandir, Burbuja, ChatExpandible, teclasDelCampo, useScrollPegado } from './chatComun';
 
 export function MeetingPanel() {
   const junta = useMundo((s) => s.junta);
@@ -22,10 +24,10 @@ export function MeetingPanel() {
   const enSala = useVisual((s) => s.enSala);
   const respondiendo = useUi((s) => !!s.escribiendo.junta);
   const aviso = useUi((s) => s.avisoChat.junta);
+  const escribiendo = useUi((s) => s.escribiendo);
+  const expandido = useUi((s) => s.chatExpandido);
   const [texto, setTexto] = useState('');
-  const fin = useRef<HTMLDivElement>(null);
-
-  useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }); }, [junta?.mensajes]);
+  const scroll = useScrollPegado();
   if (!junta || junta.estado === 'terminada') return null;
 
   const todos = ['johan', ...junta.participantes];
@@ -35,12 +37,14 @@ export function MeetingPanel() {
     if (!texto.trim()) return;
     void enviarMensajeJunta(texto);
     setTexto('');
+    scroll.pegar();
   };
+  const ultimo = junta.mensajes.length - 1;
 
   return (
     <Panel titulo={junta.estado === 'convocando' ? `Convocando junta · ${sentados} de ${todos.length} en la sala` : 'Junta en curso'}
       className="min-h-[260px] flex-[1.6]"
-      extra={<span className="text-[10px] text-neutral-500">desde {hora(junta.inicio)}</span>}>
+      extra={<span className="flex items-center gap-1 text-[10px] text-neutral-500">desde {hora(junta.inicio)} <BotonExpandir /></span>}>
       <div className="px-3 pb-2">
         <div className="text-[12.5px] font-semibold">{junta.tema ?? 'Junta sin tema'}</div>
         <div className="mt-1.5 flex flex-wrap gap-1">
@@ -58,35 +62,40 @@ export function MeetingPanel() {
           })}
         </div>
       </div>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto border-t border-white/8 px-3 py-2">
-        {junta.mensajes.map((m, i) => {
-          const autor = personajes[m.autorId ?? 'johan'];
-          const esJohan = m.rol === 'gerente';
-          return (
-            <div key={i} className={cn('flex flex-col', esJohan ? 'items-end' : 'items-start')}>
-              {!esJohan && <span className="mb-0.5 text-[10px] font-semibold" style={{ color: colorDe(autor?.id ?? '') }}>{autor?.nombre}</span>}
-              <div className={cn('max-w-[88%] rounded-2xl px-2.5 py-1.5 text-[12px] leading-snug',
-                esJohan ? 'rounded-br-sm bg-[#E0B43C] text-neutral-900' : 'rounded-bl-sm bg-white/10 text-neutral-100')}>
-                {m.texto || '…'}
-              </div>
-            </div>
-          );
-        })}
-        {!junta.mensajes.length && (
-          <p className="py-3 text-center text-[11.5px] text-neutral-500">
-            {junta.estado === 'convocando' ? 'Esperando a que todos lleguen a la sala…' : 'Plantea el tema y cada coordinador responderá en su turno.'}
-          </p>
+      <ChatExpandible>
+        {expandido && (
+          <div className="flex items-center gap-2 px-4 pb-2">
+            <span className="text-[13.5px] font-semibold text-neutral-200">Junta · {junta.tema ?? 'sin tema'}</span>
+            <span className="ml-auto"><BotonExpandir /></span>
+          </div>
         )}
-        {aviso && !respondiendo && <p className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] leading-snug text-amber-200 ring-1 ring-amber-400/30">{aviso}</p>}
-        <div ref={fin} />
-      </div>
-      <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
-        <Input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
-          disabled={!!faseDe('juntaChat')} placeholder={faseDe('juntaChat') ? `El chat de la junta se conecta en la fase ${faseDe('juntaChat')}` : 'Mensaje para la junta…'} className="h-8 border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
-        <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || respondiendo} aria-label="Enviar">
-          <Send />
-        </Button>
-      </form>
+        <div ref={scroll.ref} className={cn('min-h-0 flex-1 overflow-y-auto border-t border-white/8 py-2', expandido ? 'px-5' : 'px-3')}>
+          <div className="space-y-3">
+            {junta.mensajes.map((m, i) => {
+              const autor = personajes[m.autorId ?? 'johan'];
+              const deJohan = m.rol === 'gerente';
+              return (
+                <Burbuja key={i} deJohan={deJohan} texto={m.texto} vivo={!deJohan && i === ultimo && !!escribiendo[m.autorId ?? '']}
+                  encabezado={!deJohan && <span className="mb-1 text-[11.5px] font-semibold" style={{ color: colorDe(autor?.id ?? '') }}>{autor?.nombre}</span>} />
+              );
+            })}
+            {!junta.mensajes.length && (
+              <p className="py-3 text-center text-[12.5px] text-neutral-500">
+                {junta.estado === 'convocando' ? 'Esperando a que todos lleguen a la sala…' : 'Plantea el tema y cada participante responderá en su turno.'}
+              </p>
+            )}
+            {aviso && !respondiendo && <p className="rounded-md bg-amber-500/10 px-2.5 py-1.5 text-[12.5px] leading-snug text-amber-200 ring-1 ring-amber-400/30">{aviso}</p>}
+          </div>
+        </div>
+        <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
+          <Input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclasDelCampo}
+            disabled={!!faseDe('juntaChat')} placeholder={faseDe('juntaChat') ? `El chat de la junta se conecta en la fase ${faseDe('juntaChat')}` : 'Mensaje para la junta…'}
+            className={cn('border-white/10 bg-white/5 text-neutral-100 placeholder:text-neutral-500', expandido ? 'h-10 text-[14px]' : 'h-8 text-[12.5px]')} />
+          <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || respondiendo} aria-label="Enviar">
+            <Send />
+          </Button>
+        </form>
+      </ChatExpandible>
       <div className="px-2 pb-2">
         <Button size="sm" className="h-8 w-full bg-red-500/85 text-[12px] font-semibold text-white hover:bg-red-500" onClick={terminarJunta}>
           <DoorOpen /> Terminar junta
