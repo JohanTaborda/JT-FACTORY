@@ -660,6 +660,41 @@ describe('propuestas y preguntas para Johan en las juntas', () => {
   });
 });
 
+describe('juntas: supuestos, preguntas en el contexto y métricas de la ronda', () => {
+  it('cada participante recibe las preguntas abiertas y los supuestos de la junta', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Piloto');
+    s.ia.respuestas = ['Va.\nPREGUNTA PARA JOHAN: ¿Cuál es el presupuesto de la campaña?\nSUPUESTO: piloto con 20 clientes.', 'Ok.'];
+    await s.asistente.mensajeJunta(j.id, '¿Hacemos un piloto?', undefined, { aclaraciones: false });
+    const luisa = s.ia.llamadas.find((l) => l.personajeId === 'luisa')!.mensaje;
+    expect(luisa).toContain('- Mariana: ¿Cuál es el presupuesto de la campaña?');
+    expect(luisa).toContain('- Mariana: piloto con 20 clientes.');
+  });
+
+  it('todos los de una ronda ven las mismas métricas (las del inicio de la ronda)', async () => {
+    const s = montar({ alertas: { ...ALERTAS, usoPlanTopeSemanal: 10_000 } });
+    const j = s.asistente.convocar(['mariana', 'luisa', 'brayan'], 'Cifras');
+    s.ia.llamadas = [];
+    await s.asistente.mensajeJunta(j.id, '¿Cómo vamos?', undefined, { aclaraciones: false });
+    const uso = s.ia.llamadas.map((l) => /Uso del plan: ([^.]+)\./.exec(l.mensaje)?.[1]);
+    expect(new Set(uso).size).toBe(1);
+    // Y en la ronda siguiente, ya con lo que se consumió.
+    s.ia.llamadas = [];
+    await s.asistente.mensajeJunta(j.id, '¿Y ahora?', undefined, { aclaraciones: false });
+    expect(/Uso del plan: ([^.]+)\./.exec(s.ia.llamadas[0].mensaje)?.[1]).not.toBe(uso[0]);
+  });
+
+  it('al terminar, la tarjeta trae los supuestos usados', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana'], 'Piloto');
+    s.ia.respuestas = ['Va.\nSUPUESTO: piloto con 20 clientes.\nPROPUESTA: Lanzar el piloto.'];
+    await s.asistente.mensajeJunta(j.id, '¿Hacemos un piloto?', undefined, { aclaraciones: false });
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;
+    expect(s.almacen.decisiones.find((d) => d.tipo === 'propuesta')!.supuestos).toEqual([{ autorId: 'mariana', texto: 'piloto con 20 clientes.' }]);
+  });
+});
+
 describe('uso del plan', () => {
   it('cada llamada suma su consumo (entrada + salida + escritura de caché) y se publica, con la lectura aparte', async () => {
     const s = montar();

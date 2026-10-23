@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Junta, Mensaje } from '@jt/shared';
 import { AHORA } from '../../../test/datos';
-import { armarResumenJunta, consolidarJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta, propuestasDeJunta, type ParticipanteJunta } from './juntas';
+import { armarResumenJunta, consolidarJunta, contextoPreguntasJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta, propuestasDeJunta, supuestosDeJunta, type ParticipanteJunta } from './juntas';
 
 const PARTICIPANTES: ParticipanteJunta[] = [
   { id: 'mariana', nombre: 'Mariana', cargo: 'Coordinadora de RevOps', areaId: 'revops' },
@@ -130,7 +130,7 @@ describe('al terminar: propuestas y preguntas de la junta en una sola tarjeta', 
   });
 
   it('las preguntas para Johan sin responder quedan como pendientes; las respondidas no', () => {
-    expect(consolidarJunta(junta({ mensajes: PROPUESTAS }), null, ids()).preguntas).toEqual([{ indice: 2, autorId: 'luisa', texto: '¿Aprobamos la ventana del lunes?' }]);
+    expect(consolidarJunta(junta({ mensajes: PROPUESTAS }), null, ids()).preguntas).toEqual([{ indice: 2, autorId: 'luisa', autores: ['luisa'], texto: '¿Aprobamos la ventana del lunes?' }]);
     const respondida = [...PROPUESTAS, msj('johan', 'Sí, aprobada.', { respondeA: 2 })];
     expect(consolidarJunta(junta({ mensajes: respondida }), null, ids()).preguntas).toEqual([]);
   });
@@ -173,5 +173,65 @@ describe('al terminar: propuestas y preguntas de la junta en una sola tarjeta', 
     expect(p).toContain('<propuestas>\n- mariana: Lanzar la campaña el viernes con descuento.\n- luisa: Lanzar el lunes temprano.');
     expect(p).toContain('"propuestas"');
     expect(pedidoResumenJunta(junta(), PARTICIPANTES, 10_000)).not.toContain('<propuestas>');
+  });
+});
+
+describe('supuestos y preguntas de la junta', () => {
+  const ids = () => { let n = 0; return () => `i${++n}`; };
+  const nombre = (id: string) => ({ mariana: 'Mariana', luisa: 'Luisa', brayan: 'Brayan', emanuel: 'Emanuel' } as Record<string, string>)[id] ?? id;
+
+  it('los supuestos de los participantes, una vez cada uno', () => {
+    const j = junta({ mensajes: [
+      msj('mariana', 'Va.\nSUPUESTO: piloto con 20 clientes.'), msj('luisa', 'Ok.\nSUPUESTO: ventana el lunes temprano.'),
+      msj('mariana', 'Repito.\nSUPUESTO: Piloto con 20 clientes'), msj('johan', 'SUPUESTO: no cuenta'),
+    ] });
+    expect(supuestosDeJunta(j)).toEqual([{ autorId: 'mariana', texto: 'piloto con 20 clientes.' }, { autorId: 'luisa', texto: 'ventana el lunes temprano.' }]);
+  });
+
+  it('al terminar, las preguntas pendientes parecidas se fusionan en una, con todos sus autores', () => {
+    // Lo bastante distintas para no descartarse al llegar, pero sobre lo mismo: al final van juntas.
+    const j = junta({ mensajes: [
+      msj('mariana', 'PREGUNTA PARA JOHAN: ¿Usamos clientes reales en el piloto?'),
+      msj('brayan', 'PREGUNTA PARA JOHAN: ¿Cuántos clientes entran al piloto?'),
+    ] });
+    expect(consolidarJunta(j, null, ids()).preguntas).toEqual([
+      { indice: 0, autorId: 'mariana', autores: ['mariana', 'brayan'], texto: '¿Usamos clientes reales en el piloto?' },
+    ]);
+  });
+
+  it('la tarjeta muestra los supuestos usados', () => {
+    const j = junta({ mensajes: [msj('mariana', 'Va.\nSUPUESTO: piloto con 20 clientes.\nPROPUESTA: Lanzar el piloto.')] });
+    const c = consolidarJunta(j, null, ids());
+    expect(c.supuestos).toEqual([{ autorId: 'mariana', texto: 'piloto con 20 clientes.' }]);
+    expect(decisionDeJunta(j, c, 'd', AHORA)!.supuestos).toEqual(c.supuestos);
+    // Solo supuestos, sin propuestas ni preguntas: no hay tarjeta (van al resumen).
+    const solo = junta({ mensajes: [msj('mariana', 'SUPUESTO: piloto con 20 clientes.')] });
+    expect(decisionDeJunta(solo, consolidarJunta(solo, null, ids()), 'd', AHORA)).toBeNull();
+  });
+
+  it('el resumen guarda los supuestos', () => {
+    const j = junta({ mensajes: [msj('luisa', 'SUPUESTO: ventana el lunes temprano.')] });
+    expect(armarResumenJunta({ tema: 'x', aportes: [{ areaId: 'devsecops', aporte: 'y' }], acuerdos: [], pendientes: [] }, j, PARTICIPANTES, AHORA).supuestos)
+      .toEqual([{ autorId: 'luisa', texto: 'ventana el lunes temprano.' }]);
+  });
+
+  it('cada participante recibe las preguntas abiertas y respondidas y los supuestos; con 2 abiertas, que siga con un supuesto', () => {
+    const ms = [
+      msj('mariana', 'PREGUNTA PARA JOHAN: ¿Cuál es el presupuesto de la campaña?\nSUPUESTO: piloto con 20 clientes.'),
+      msj('luisa', 'PREGUNTA PARA JOHAN: ¿Aprobamos la ventana del lunes?'),
+      msj('johan', '@Mariana 500 USD como máximo.', { menciones: ['mariana'] }),
+    ];
+    const c = contextoPreguntasJunta(ms, nombre, 'brayan');
+    expect(c).toContain('Abiertas (1 de 2):\n- Luisa: ¿Aprobamos la ventana del lunes?');
+    expect(c).toContain('Respondidas:\n- Mariana: ¿Cuál es el presupuesto de la campaña? → Johan: @Mariana 500 USD como máximo.');
+    expect(c).toContain('<supuestos>\n- Mariana: piloto con 20 clientes.');
+    expect(c).toContain('No repitas ni reformules');
+    expect(c).not.toContain('Ya hay 2 preguntas abiertas');
+
+    const llenas = [...ms.slice(0, 2)];
+    expect(contextoPreguntasJunta(llenas, nombre, 'brayan')).toContain('Ya hay 2 preguntas abiertas: no hagas preguntas para Johan; si te falta un dato, sigue con un SUPUESTO.');
+    // A quien Johan acaba de responder: que conteste sin abrir otra pregunta.
+    expect(contextoPreguntasJunta(ms, nombre, 'mariana')).toContain('Johan respondió tu pregunta: contesta sin abrir otra, salvo que su respuesta cree un bloqueo nuevo.');
+    expect(contextoPreguntasJunta([msj('johan', 'Hola')], nombre, 'brayan')).toBe('');
   });
 });

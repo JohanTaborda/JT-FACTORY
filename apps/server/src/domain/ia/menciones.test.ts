@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Mensaje } from '@jt/shared';
-import { extraerMarcas, mencionesDe, preguntasDeJunta, turnosDe } from '@jt/shared';
+import { extraerMarcas, mencionesDe, preguntaParecida, preguntasDeJunta, turnosDe } from '@jt/shared';
 
 const PARTICIPANTES = [
   { id: 'asley', nombre: 'Asley' },
@@ -41,10 +41,10 @@ describe('menciones en la junta: a quién le toca responder', () => {
 describe('preguntas para Johan', () => {
   it('se marcan con una línea "PREGUNTA PARA JOHAN:" y no son propuestas', () => {
     expect(extraerMarcas('Necesito tu visto bueno.\nPREGUNTA PARA JOHAN: ¿Usamos el presupuesto de marketing?')).toEqual({
-      cuerpo: 'Necesito tu visto bueno.', propuestas: [], preguntas: ['¿Usamos el presupuesto de marketing?'],
+      cuerpo: 'Necesito tu visto bueno.', propuestas: [], preguntas: ['¿Usamos el presupuesto de marketing?'], supuestos: [],
     });
     expect(extraerMarcas('Ok.\n**Pregunta para Johan:** ¿lanzamos el lunes?\nPROPUESTA: Lanzar el lunes.')).toEqual({
-      cuerpo: 'Ok.', propuestas: ['Lanzar el lunes.'], preguntas: ['¿lanzamos el lunes?'],
+      cuerpo: 'Ok.', propuestas: ['Lanzar el lunes.'], preguntas: ['¿lanzamos el lunes?'], supuestos: [],
     });
     expect(extraerMarcas('Tengo una pregunta para Johan: ¿sí?').preguntas).toEqual([]);   // dentro de una frase, no
   });
@@ -54,7 +54,7 @@ describe('preguntas para Johan', () => {
 
   it('queda respondida si Johan la responde con el botón (respondeA)', () => {
     const ms = [m('johan', 'Hola'), m('luisa', 'Va.\nPREGUNTA PARA JOHAN: ¿Despliego el lunes?'), m('asley', 'Listo.'), m('johan', 'Sí, el lunes.', { respondeA: 1 })];
-    expect(preguntasDeJunta(ms)).toEqual([{ indice: 1, autorId: 'luisa', texto: '¿Despliego el lunes?', respondida: true }]);
+    expect(preguntasDeJunta(ms)).toEqual([{ indice: 1, autorId: 'luisa', texto: '¿Despliego el lunes?', respondida: true, estado: 'respondida' }]);
   });
 
   it('queda respondida si el siguiente mensaje de Johan menciona a quien la hizo', () => {
@@ -77,5 +77,53 @@ describe('preguntas para Johan', () => {
       m('johan', 'PREGUNTA PARA JOHAN: esto no cuenta'),
     ];
     expect(preguntasDeJunta(ms).map((x) => [x.autorId, x.respondida])).toEqual([['luisa', true], ['asley', true]]);
+  });
+});
+
+describe('supuestos', () => {
+  it('"SUPUESTO: …" se separa del texto, como las propuestas', () => {
+    expect(extraerMarcas('Sigo con esto.\nSUPUESTO: piloto con 20 clientes y tope de 500 USD.\nPROPUESTA: Lanzar el piloto.')).toEqual({
+      cuerpo: 'Sigo con esto.', propuestas: ['Lanzar el piloto.'], preguntas: [], supuestos: ['piloto con 20 clientes y tope de 500 USD.'],
+    });
+    expect(extraerMarcas('**Supuesto:** ventana el lunes').supuestos).toEqual(['ventana el lunes']);
+    expect(extraerMarcas('Mi supuesto: que sí.').supuestos).toEqual([]);
+  });
+});
+
+describe('preguntas para Johan: tope de 2 abiertas, una por intervención y sin repetidas', () => {
+  const m = (autorId: string, texto: string, extra: Partial<Mensaje> = {}): Mensaje =>
+    ({ rol: autorId === 'johan' ? 'gerente' : 'coordinador', autorId, texto, fecha: '2026-10-23T10:00', ...extra });
+  const q = (autorId: string, pregunta: string) => m(autorId, `Texto.\nPREGUNTA PARA JOHAN: ${pregunta}`);
+  const estados = (ms: Mensaje[]) => preguntasDeJunta(ms).map((x) => [x.autorId, x.estado, x.motivo ?? null]);
+
+  it('parecidas: comparten las palabras que importan, sin mayúsculas, tildes ni signos', () => {
+    expect(preguntaParecida('¿Cuál es el presupuesto máximo para la campaña?', '¿Qué presupuesto máximo tenemos para la campaña piloto?')).toBe(true);
+    expect(preguntaParecida('¿Aprobamos la ventana del lunes?', '¿Cuál es el presupuesto de la campaña?')).toBe(false);
+    expect(preguntaParecida('¿Usamos clientes reales en el piloto?', '¿Cuántos clientes entran al piloto?', 0.5)).toBe(true);
+    expect(preguntaParecida('¿Usamos clientes reales en el piloto?', '¿Cuántos clientes entran al piloto?')).toBe(false);
+  });
+
+  it('como máximo 2 abiertas a la vez: la tercera no cuenta como pregunta', () => {
+    const ms = [m('johan', 'Arranquemos'), q('mariana', '¿Cuál es el presupuesto de la campaña?'), q('luisa', '¿Aprobamos la ventana del lunes?'), q('brayan', '¿Probamos con tarjetas reales?')];
+    expect(estados(ms)).toEqual([['mariana', 'abierta', null], ['luisa', 'abierta', null], ['brayan', 'descartada', 'tope']]);
+  });
+
+  it('cuando Johan responde una, vuelve a haber lugar', () => {
+    const ms = [
+      q('mariana', '¿Cuál es el presupuesto de la campaña?'), q('luisa', '¿Aprobamos la ventana del lunes?'),
+      m('johan', '@Mariana 500 USD', { menciones: ['mariana'] }),
+      q('brayan', '¿Probamos con tarjetas reales?'),
+    ];
+    expect(estados(ms)).toEqual([['mariana', 'respondida', null], ['luisa', 'abierta', null], ['brayan', 'abierta', null]]);
+  });
+
+  it('una pregunta parecida a una abierta se descarta (Mariana y Emanuel preguntaban casi lo mismo)', () => {
+    const ms = [q('mariana', '¿Cuál es el presupuesto máximo para la campaña?'), q('emanuel', '¿Qué presupuesto máximo tenemos para la campaña piloto?')];
+    expect(estados(ms)).toEqual([['mariana', 'abierta', null], ['emanuel', 'descartada', 'repetida']]);
+  });
+
+  it('una sola pregunta por intervención', () => {
+    const ms = [m('luisa', 'Dos cosas.\nPREGUNTA PARA JOHAN: ¿Aprobamos la ventana del lunes?\nPREGUNTA PARA JOHAN: ¿Usamos el servidor nuevo?')];
+    expect(estados(ms)).toEqual([['luisa', 'abierta', null], ['luisa', 'descartada', 'una_por_intervencion']]);
   });
 });
