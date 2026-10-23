@@ -889,6 +889,18 @@ La sala de juntas sirve para reunir a varios coordinadores y discutir algo con t
 - En la Etapa A, el chat responde con mensajes de ejemplo, uno por coordinador.
 - En la Etapa B (fase 9), cada coordinador responde en su turno, desde su área y sus prioridades, con streaming. Al terminar no hay un discurso de cierre en la sala: en segundo plano, Haiku 5.5 con esfuerzo bajo genera un resumen (tema, participantes, lo que aportó cada área, acuerdos y decisiones pendientes) y la junta queda en tu historial de juntas.
 
+### Aclaraciones entre áreas
+
+Después de que todos responden a tu mensaje, hay una ronda corta de aclaraciones: un participante puede preguntarle a otro algo que dijo, solo si es crítico para el trabajo de su área en este proyecto.
+
+1. Cada participante revisa las respuestas de los demás desde su área y devuelve un JSON: {pregunta, para, cita, impacto, motivo}. Si no tiene nada crítico, devuelve pregunta nula, que es lo esperado la mayoría de las veces.
+2. Solo pasa una pregunta que cita algo concreto que dijo otro participante y que afecta el alcance, el costo, el plazo, el riesgo o la forma de implementar del proyecto (impacto alto). Preguntas de conocimiento general del otro oficio (por ejemplo, qué es la colorimetría) se descartan.
+3. Máximo 2 preguntas por ronda en toda la junta; si hay más, pasan las de mayor impacto. Un participante no pregunta dos veces en la misma ronda.
+4. El participante preguntado responde en el chat, con streaming. No hay repreguntas: la ronda termina ahí y la conversación vuelve a ti.
+5. En el chat se ve como "Asley → Carolina", con el color de cada área, y solo anima quien habla.
+6. La revisión usa Sonnet 5.5 con esfuerzo bajo y una salida corta; las respuestas, la entrada conversacion. Todo cuenta en "Juntas" en el detalle de Uso del plan.
+7. Puedes apagar las aclaraciones en el panel de la junta (vienen encendidas). El máximo por ronda vive en data/modelos.json, en la entrada de juntas.
+
 ### Historial de juntas
 
 - Un clic en tu figura (Johan) abre tu panel con el historial de juntas, de la más reciente a la más antigua: fecha y hora, tema, duración y participantes con el color de su área.
@@ -901,6 +913,7 @@ La sala de juntas sirve para reunir a varios coordinadores y discutir algo con t
 - La duración se cuenta desde que convocas, así que incluye la caminata hasta la sala.
 - En el modo Demostración no se generan resúmenes y el historial solo muestra las juntas de esa sesión.
 - Con Johan seleccionado, su campo "Ahora" dice "Revisa la bandeja: N decisiones esperan" cuando hay decisiones pendientes.
+- Eliminar una junta: cada junta del historial tiene un menú ⋯ con la opción Eliminar, y el clic derecho abre el mismo menú. Un cuadro de confirmación muestra el tema y la fecha y avisa qué se borra: la junta, sus mensajes, su resumen y las memorias que dejó en los participantes. Una junta en curso no se puede eliminar. El borrado queda en el registro de eventos sin el contenido.
 
 ## Estructura del proyecto
 
