@@ -294,6 +294,52 @@ describe('junta con IA', () => {
     expect(reiniciado.ia.llamadas).toEqual([]);
   });
 
+  it('"Generar resumen" lo pide a mano para una junta sin resumen; sin intervenciones o con resumen, no', async () => {
+    const s = montar();
+    const j = await juntaConMensajes(s);
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;                 // falló: queda sin resumen
+    s.ia.llamadas = [];
+    s.publicador.mensajes = [];
+
+    s.ia.respuestas = [RESUMEN];
+    const { junta, resumen } = s.asistente.generarResumen(j.id);
+    expect(junta).toMatchObject({ resumenEstado: 'generando' });
+    expect(junta.resumenMotivo).toBeUndefined();
+    expect(s.publicador.ultimo('junta.actualizada')!.junta.resumenEstado).toBe('generando');
+    const final = await resumen;
+    expect(s.ia.llamadas.map((l) => [l.uso, l.modelo])).toEqual([['memoria', MODELOS.usos.memoria]]);
+    expect(final).toMatchObject({ resumenEstado: 'listo', resumen: { acuerdos: ['Lanzar el lunes'] } });
+    expect(s.almacen.leerJunta(j.id)!.resumenEstado).toBe('listo');
+    expect(s.almacen.memorias.map((m) => m.coordinadorId)).toEqual(['mariana', 'luisa']);
+
+    expect(() => s.asistente.generarResumen(j.id)).toThrow('ya tiene resumen');
+    const vacia = s.asistente.convocar(['mariana'], 'Nada');
+    await s.asistente.terminarJunta(vacia.id).resumen;
+    expect(() => s.asistente.generarResumen(vacia.id)).toThrow('Nadie intervino');
+    const activa = s.asistente.convocar(['luisa'], 'En curso');
+    expect(() => s.asistente.generarResumen(activa.id)).toThrow('no ha terminado');
+    expect(() => s.asistente.generarResumen('j-no-existe')).toThrow('no existe');
+  });
+
+  it('"Generar resumen" sin IA disponible avisa por qué y no llama; nunca se reintenta solo', async () => {
+    const s = montar();
+    const j = await juntaConMensajes(s);
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;
+    s.ia.llamadas = [];
+    // Reiniciar no lo reintenta.
+    const reiniciado = montar({ almacen: s.almacen });
+    reiniciado.asistente.alArrancar();
+    expect(reiniciado.ia.llamadas).toEqual([]);
+    expect(s.almacen.leerJunta(j.id)!.resumenEstado).toBe('no_disponible');
+    // Con ANTHROPIC_API_KEY no hay IA: error claro, sin llamadas.
+    const apagada = montar({ almacen: s.almacen, entorno: { apiKey: true } });
+    expect(() => apagada.asistente.generarResumen(j.id)).toThrow('ANTHROPIC_API_KEY');
+    expect(apagada.ia.llamadas).toEqual([]);
+    expect(s.almacen.leerJunta(j.id)!.resumenEstado).toBe('no_disponible');
+  });
+
   it('el historial de juntas va de la más reciente a la más antigua y abrirlo no llama a la IA', async () => {
     const s = montar();
     const vieja = await juntaConMensajes(s);
