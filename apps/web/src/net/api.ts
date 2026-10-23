@@ -291,17 +291,19 @@ export async function pedirOpinion(coordinadorId: string, idea?: string) {
   const ui = useUi.getState();
   if (ui.escribiendo[coordinadorId]) return;
   ui.setEscribiendo(coordinadorId, true);
+  ui.setOpinando(coordinadorId, true);
+  const terminar = () => { useUi.getState().setEscribiendo(coordinadorId, false); useUi.getState().setOpinando(coordinadorId, false); };
   if (!DEMOSTRACION) {
     ui.setAvisoChat(coordinadorId, null);
     const r = await enviarJson<{ opinion: OpinionFormal }>(`/api/chat/${encodeURIComponent(coordinadorId)}/opinion`, idea?.trim() ? { idea: idea.trim() } : {});
     if (r.ok) s().agregarOpinion(coordinadorId, r.datos.opinion);
     else useUi.getState().setAvisoChat(coordinadorId, r.error);
-    useUi.getState().setEscribiendo(coordinadorId, false);
+    terminar();
     return;
   }
   await esperar(1500);
   s().agregarOpinion(coordinadorId, opinionesMock[coordinadorId] ?? opinionesMock.juan);
-  useUi.getState().setEscribiendo(coordinadorId, false);
+  terminar();
 }
 
 /**

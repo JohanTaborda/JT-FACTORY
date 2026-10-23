@@ -24,6 +24,8 @@ interface UiState {
   focoVersion: number;
   /** Coordinadores con una respuesta en curso: muestran la burbuja "escribiendo". */
   escribiendo: Record<string, boolean>;
+  /** Coordinadores que preparan una opinión formal (llega entera, como tarjeta). */
+  opinando: Record<string, boolean>;
   /** Aviso del chat de cada personaje (por ejemplo, si la IA no está disponible). */
   avisoChat: Record<string, string | null>;
   hoverId: string | null;
@@ -48,6 +50,7 @@ interface UiState {
   setChat: (abierto: boolean) => void;
   setContemplar: (v: boolean) => void;
   setEscribiendo: (id: string, v: boolean) => void;
+  setOpinando: (id: string, v: boolean) => void;
   setAvisoChat: (id: string, aviso: string | null) => void;
   setHover: (id: string | null) => void;
   setMenuJunta: (abierto: boolean) => void;
@@ -67,6 +70,7 @@ export const useUi = create<UiState>()((set) => ({
   foco: { tipo: 'general' },
   focoVersion: 0,
   escribiendo: {},
+  opinando: {},
   avisoChat: {},
   hoverId: null,
   menuJunta: false,
@@ -96,6 +100,7 @@ export const useUi = create<UiState>()((set) => ({
     ...(contemplar ? {} : { foco: { tipo: 'general' as const }, focoVersion: s.focoVersion + 1 }),
   })),
   setEscribiendo: (id, v) => set((s) => ({ escribiendo: { ...s.escribiendo, [id]: v } })),
+  setOpinando: (id, v) => set((s) => ({ opinando: { ...s.opinando, [id]: v } })),
   setAvisoChat: (id, aviso) => set((s) => ({ avisoChat: { ...s.avisoChat, [id]: aviso } })),
   setHover: (hoverId) => set({ hoverId }),
   setMenuJunta: (menuJunta) => set({ menuJunta }),

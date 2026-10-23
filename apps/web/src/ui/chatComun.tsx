@@ -32,6 +32,18 @@ export function TextoEscrito({ texto, vivo }: { texto: string; vivo: boolean }) 
   );
 }
 
+/** "Mariana está escribiendo…" mientras la respuesta no tiene texto todavía (en lugar de una burbuja vacía). */
+export function Escribiendo({ nombre, color }: { nombre: string; color?: string }) {
+  return (
+    <div className="flex items-center gap-2 text-[13px] text-neutral-300" role="status">
+      <span className="flex gap-1 rounded-2xl rounded-bl-sm bg-neutral-800 px-3 py-2.5 ring-1 ring-white/10">
+        {[0, 150, 300].map((d) => <span key={d} className="size-1.5 animate-bounce rounded-full bg-neutral-300" style={{ animationDelay: `${d}ms` }} />)}
+      </span>
+      <span><span className="font-semibold" style={color ? { color } : undefined}>{nombre}</span> está escribiendo…</span>
+    </div>
+  );
+}
+
 /** Burbuja de ancho fijo (las líneas no saltan mientras crece), letra de 15 px e interlineado amplio. */
 export function Burbuja({ deJohan, texto, vivo = false, encabezado, pie }: {
   deJohan: boolean; texto: string; vivo?: boolean; encabezado?: ReactNode; pie?: ReactNode;

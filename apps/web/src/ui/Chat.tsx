@@ -13,7 +13,7 @@ import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { enviarMensaje, pedirOpinion } from '@/net/api';
 import { faseDe } from '@/net/modo';
-import { BotonExpandir, Burbuja, ChatExpandible, teclasDelCampo, useScrollPegado } from './chatComun';
+import { BotonExpandir, Burbuja, ChatExpandible, Escribiendo, teclasDelCampo, useScrollPegado } from './chatComun';
 
 const VEREDICTO: Record<OpinionFormal['veredicto'], string> = {
   buena: 'bg-emerald-500/20 text-emerald-300 ring-emerald-400/40',
@@ -42,6 +42,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
   const conversacion = useMundo((s) => s.conversaciones[coordinadorId]);
   const opiniones = useMundo((s) => s.opiniones[coordinadorId]);
   const escribiendo = useUi((s) => !!s.escribiendo[coordinadorId]);
+  const opinando = useUi((s) => !!s.opinando[coordinadorId]);
   const aviso = useUi((s) => s.avisoChat[coordinadorId]);
   const expandido = useUi((s) => s.chatExpandido);
   const [texto, setTexto] = useState('');
@@ -54,6 +55,10 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
     return [...ms, ...os].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
   }, [conversacion, opiniones]);
   const ultimo = items.at(-1);
+  // La respuesta en curso es el último mensaje del personaje mientras escribe (no una opinión, que llega entera).
+  const enCurso = escribiendo && !opinando && ultimo?.tipo === 'm' && ultimo.m.rol !== 'gerente' ? ultimo : null;
+  // Mientras no hay texto, en lugar de una burbuja vacía se ve "Mariana está escribiendo…".
+  const esperando = escribiendo && (opinando || !enCurso || !enCurso.m.texto);
 
   const enviar = () => {
     if (!texto.trim()) return;
@@ -79,15 +84,14 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
         </div>
         <div ref={scroll.ref} className={cn('min-h-0 flex-1 overflow-y-auto pb-2', expandido ? 'px-5' : 'px-3')}>
           <div className="space-y-3">
-            {items.map((it) => it.tipo === 'o' ? (
+            {items.filter((it) => !(it === enCurso && !it.m.texto)).map((it) => it.tipo === 'o' ? (
               <TarjetaOpinion key={`o${it.orden}`} o={it.o} nombre={c?.nombre ?? ''} />
             ) : (
               <Burbuja key={`m${it.orden}`} deJohan={it.m.rol === 'gerente'} texto={it.m.texto}
-                vivo={escribiendo && it === ultimo && it.m.rol !== 'gerente'}
+                vivo={it === enCurso}
                 pie={<span className="mt-1 text-[10.5px] text-neutral-500">{it.m.rol === 'gerente' ? 'Johan' : c?.nombre} · {hora(it.m.fecha)}</span>} />
             ))}
-            {escribiendo && ultimo?.tipo !== 'm' && <div className="text-[12px] text-neutral-400 italic">{c?.nombre} está pensando…</div>}
-            {escribiendo && ultimo?.tipo === 'm' && ultimo.m.rol === 'gerente' && <div className="text-[12px] text-neutral-400 italic">{c?.nombre} está escribiendo…</div>}
+            {esperando && <Escribiendo nombre={c?.nombre ?? ''} />}
             {aviso && !escribiendo && <p className="rounded-md bg-amber-500/10 px-2.5 py-1.5 text-[12.5px] leading-snug text-amber-200 ring-1 ring-amber-400/30">{aviso}</p>}
             {!items.length && !escribiendo && <p className="py-4 text-center text-[12.5px] text-neutral-500">Escríbele a {c?.nombre}. Recordará la conversación.</p>}
           </div>

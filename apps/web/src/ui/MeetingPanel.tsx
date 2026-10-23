@@ -15,7 +15,7 @@ import { enviarMensajeJunta, terminarJunta } from '@/net/api';
 import { faseDe } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { Panel } from './Panel';
-import { BotonExpandir, Burbuja, ChatExpandible, teclasDelCampo, useScrollPegado } from './chatComun';
+import { BotonExpandir, Burbuja, ChatExpandible, Escribiendo, teclasDelCampo, useScrollPegado } from './chatComun';
 
 export function MeetingPanel() {
   const junta = useMundo((s) => s.junta);
@@ -40,6 +40,12 @@ export function MeetingPanel() {
     scroll.pegar();
   };
   const ultimo = junta.mensajes.length - 1;
+  // Responden en orden: quien sigue es el participante después de los que ya respondieron a Johan.
+  const desdeJohan = junta.mensajes.slice(junta.mensajes.map((m) => m.rol).lastIndexOf('gerente') + 1);
+  const siguiente = junta.participantes[desdeJohan.filter((m) => m.texto).length];
+  const ultimoMsj = junta.mensajes[ultimo];
+  const conTexto = !!ultimoMsj && ultimoMsj.rol !== 'gerente' && !!ultimoMsj.texto && !!escribiendo[ultimoMsj.autorId ?? ''];
+  const esperando = respondiendo && !conTexto && !!siguiente;
 
   return (
     <Panel titulo={junta.estado === 'convocando' ? `Convocando junta · ${sentados} de ${todos.length} en la sala` : 'Junta en curso'}
@@ -74,11 +80,13 @@ export function MeetingPanel() {
             {junta.mensajes.map((m, i) => {
               const autor = personajes[m.autorId ?? 'johan'];
               const deJohan = m.rol === 'gerente';
+              if (!deJohan && !m.texto) return null;        // su turno aún sin texto: se ve "está escribiendo…"
               return (
                 <Burbuja key={i} deJohan={deJohan} texto={m.texto} vivo={!deJohan && i === ultimo && !!escribiendo[m.autorId ?? '']}
                   encabezado={!deJohan && <span className="mb-1 text-[11.5px] font-semibold" style={{ color: colorDe(autor?.id ?? '') }}>{autor?.nombre}</span>} />
               );
             })}
+            {esperando && <Escribiendo nombre={personajes[siguiente]?.nombre ?? ''} color={colorDe(siguiente)} />}
             {!junta.mensajes.length && (
               <p className="py-3 text-center text-[12.5px] text-neutral-500">
                 {junta.estado === 'convocando' ? 'Esperando a que todos lleguen a la sala…' : 'Plantea el tema y cada participante responderá en su turno.'}
