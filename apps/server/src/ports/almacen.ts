@@ -44,6 +44,8 @@ export interface Almacen {
   /** La conversación abierta con un personaje, si hay. */
   leerConversacion(personajeId: string): ConversacionGuardada | null;
   leerConversacionesAbiertas(): ConversacionGuardada[];
+  /** Una conversación por su id, abierta o cerrada. */
+  leerConversacionPorId(id: string): ConversacionGuardada | null;
   leerMemorias(personajeId: string): Memoria[];
   leerJunta(id: string): Junta | null;
   /** La junta que no ha terminado, si hay (solo hay una a la vez). */

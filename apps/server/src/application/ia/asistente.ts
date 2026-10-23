@@ -2,8 +2,9 @@
 // memoria al cerrar, opinión formal, juntas (con aclaraciones entre áreas) y su historial. Cada llamada lleva el prompt de sistema del personaje
 // (prompt base + perfil), el contexto real de la fábrica y el historial corto; su consumo se
 // registra. Si Claude rechaza el token, se marca al momento y llega la alerta.
-import type { AreaId, ConfigModelos, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
-import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion } from '@jt/shared';
+import type { AreaId, ConfigModelos, Conversacion, Decision, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
+import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion, extraerPropuestas } from '@jt/shared';
+import { decisionesDePropuestas } from '../../domain/ia/propuestas';
 import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
@@ -13,7 +14,7 @@ import { armarSistema, caracteresDe } from '../../domain/ia/prompt';
 import { FUENTES_PENDIENTES } from '../../domain/office/metrics';
 import type { ConversacionGuardada } from '../../ports/almacen';
 import { ErrorAccesoIA, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../ports/modelo-ia';
-import { contadores } from '../consultar-metricas';
+import { contadores, estadoContadores } from '../consultar-metricas';
 import type { DepsOficina } from '../dependencias';
 import { crearRegistrarConsumo } from './consumo';
 import type { MonitorClaude } from './monitor-claude';
@@ -135,6 +136,25 @@ export function crearAsistente(deps: DepsAsistente) {
     return null;
   }
 
+  /**
+   * Las líneas PROPUESTA de un mensaje se vuelven decisiones de la bandeja (del área de quien la
+   * hizo, con el enlace a su origen). Una misma propuesta no se repite.
+   */
+  function registrarPropuestas(m: Mensaje, x: PersonajeIA, origen: NonNullable<Decision['origen']>, donde: string) {
+    const { propuestas } = extraerPropuestas(m.texto);
+    if (!propuestas.length) return;
+    const ahora = reloj.ahora();
+    const nuevas = decisionesDePropuestas(propuestas, x, origen, donde, almacen.leerDecisiones(), ahora, () => `d-${nuevoId()}`);
+    if (!nuevas.length) return;
+    almacen.guardar({
+      decisiones: nuevas,
+      actividad: nuevas.map((d) => ({ id: `a-${nuevoId()}`, fecha: ahora, areaId: d.areaOrigenId, texto: `Llegó a la bandeja: ${d.titulo}`, etiqueta: 'DECISIÓN' as const })),
+    });
+    for (const d of nuevas) publicador.publicar({ tipo: 'decision.nueva', decision: d });
+    const { metricas, niveles } = estadoContadores(almacen, ahora, alertas);
+    publicador.publicar({ tipo: 'metricas.actualizadas', metricas, niveles });
+  }
+
   // -------------------------------------------------------------------------------------
   // Chat
   // -------------------------------------------------------------------------------------
@@ -170,7 +190,15 @@ export function crearAsistente(deps: DepsAsistente) {
     c.mensajes.push(respuesta);
     c.actualizada = respuesta.fecha;
     almacen.guardar({ conversaciones: [c] });
+    registrarPropuestas(respuesta, x, { tipo: 'conversacion', id: c.id, personajeId: x.id }, 'el chat');
     return respuesta;
+  }
+
+  /** Una conversación por su id, abierta o cerrada (el enlace de una propuesta). Solo lee. */
+  function conversacion(id: string): Conversacion {
+    const c = almacen.leerConversacionPorId(id);
+    if (!c) throw new ErrorAsistente('La conversación no existe.', 404);
+    return { id: c.id, coordinadorId: c.coordinadorId, mensajes: c.mensajes, resumida: c.resumida };
   }
 
   /** Cierra la conversación: Haiku la resume y extrae los hechos clave, que quedan como memoria. */
@@ -243,6 +271,7 @@ export function crearAsistente(deps: DepsAsistente) {
     if (!j || j.estado === 'terminada') throw new ErrorAsistente('La junta no existe o ya terminó.', 404);
     return j;
   };
+  const dondeJunta = (j: Junta) => (j.tema ? `la junta «${j.tema}»` : 'una junta');
   const encabezadoJunta = (j: Junta) =>
     `<junta>\nTema: ${j.tema ?? 'sin tema definido'}.\nParticipantes: Johan, ${j.participantes.map(nombreDe).join(', ')}.\n</junta>`;
 
@@ -262,9 +291,11 @@ export function crearAsistente(deps: DepsAsistente) {
       const mensaje = `${contextoDe(x)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(recientes)}\n</mensajes>\n`
         + `Es tu turno en la junta. Responde como ${x.nombre}, desde tu área, en un párrafo corto; no repitas lo que ya dijeron.`;
       const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x), mensaje }, (t) => alFragmento?.(x.id, t));
-      j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() }] };
+      const turno: Mensaje = { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() };
+      j = { ...j, mensajes: [...j.mensajes, turno] };
       almacen.guardar({ juntas: [j] });
       publicarJunta(j);
+      registrarPropuestas(turno, x, { tipo: 'junta', id: j.id, personajeId: x.id }, dondeJunta(j));
     }
     const respuestas = j.mensajes.slice(-j.participantes.length);
     if (opciones.aclaraciones === false || j.participantes.length < 2) return j;
@@ -302,9 +333,11 @@ export function crearAsistente(deps: DepsAsistente) {
       publicarJunta(j);
       opciones.alPregunta?.(pregunta);
       const r = await responderAclaracion(j, a, alFragmento);
-      j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: a.paraId, paraId: a.autorId, aclaracion: 'respuesta', texto: r, fecha: reloj.ahora() }] };
+      const respuesta: Mensaje = { rol: 'coordinador', autorId: a.paraId, paraId: a.autorId, aclaracion: 'respuesta', texto: r, fecha: reloj.ahora() };
+      j = { ...j, mensajes: [...j.mensajes, respuesta] };
       almacen.guardar({ juntas: [j] });
       publicarJunta(j);
+      registrarPropuestas(respuesta, personaje(a.paraId), { tipo: 'junta', id: j.id, personajeId: a.paraId }, dondeJunta(j));
     }
     return j;
   }
@@ -314,7 +347,8 @@ export function crearAsistente(deps: DepsAsistente) {
     const x = personaje(a.paraId);
     const mensaje = `${contextoDe(x)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(j.mensajes.slice(-p.maxMensajes))}\n</mensajes>\n`
       + `${nombreDe(a.autorId)} te pregunta, citando lo que dijiste («${a.cita}»): «${a.pregunta}». `
-      + `Responde solo esa pregunta, como ${x.nombre} y desde tu área, en un párrafo corto. No hagas preguntas de vuelta.`;
+      + `Responde como ${x.nombre} y desde tu área. Empieza con la respuesta directa a la pregunta, en la primera frase; `
+      + 'después, si hace falta, agrega como máximo 3 o 4 frases. No repitas la pregunta ni hagas preguntas de vuelta.';
     const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.conversacion, sistema: sistemaDe(x), mensaje }, (t) => alFragmento?.(x.id, t, a.autorId));
     return r.texto.trim();
   }
@@ -422,7 +456,7 @@ export function crearAsistente(deps: DepsAsistente) {
     });
   }
 
-  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, generarResumen, eliminarJunta, alArrancar };
+  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, generarResumen, eliminarJunta, conversacion, alArrancar };
 }
 
 export type Asistente = ReturnType<typeof crearAsistente>;

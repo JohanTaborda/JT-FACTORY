@@ -29,6 +29,7 @@ export function crearAlmacenSqlite(ruta: string): Almacen & { cerrar(): void } {
       .orderBy(desc(t.conversaciones.actualizada)).limit(1).all()[0]?.datos ?? null,
     leerConversacionesAbiertas: () => db.select({ datos: t.conversaciones.datos }).from(t.conversaciones)
       .where(eq(t.conversaciones.estado, 'abierta')).all().map((r) => r.datos),
+    leerConversacionPorId: (id) => db.select({ datos: t.conversaciones.datos }).from(t.conversaciones).where(eq(t.conversaciones.id, id)).all()[0]?.datos ?? null,
     leerMemorias: (personajeId) => db.select({ datos: t.memorias.datos }).from(t.memorias)
       .where(eq(t.memorias.personajeId, personajeId)).orderBy(desc(t.memorias.importancia), desc(t.memorias.fecha)).all().map((r) => r.datos),
     leerJunta: (id) => db.select({ datos: t.juntas.datos }).from(t.juntas).where(eq(t.juntas.id, id)).all()[0]?.datos ?? null,

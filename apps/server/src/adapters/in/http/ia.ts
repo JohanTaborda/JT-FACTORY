@@ -2,6 +2,7 @@
 // conversación, terminar la junta (su resumen sigue en segundo plano), el historial de juntas y
 // verificar la conexión con Claude. Todas exigen la sesión (lo revisa el servidor).
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { Conversacion } from '@jt/shared';
 import { esquemaConvocarJunta, esquemaMensajeChat, esquemaMensajeJunta, esquemaPedirOpinion, type EstadoServidor, type Junta, type JuntaEnHistorial, type Mensaje, type OpinionFormal } from '@jt/shared';
 import { ErrorAsistente, type OpcionesMensajeJunta } from '../../../application/ia/asistente';
 import { ErrorAccesoIA } from '../../../ports/modelo-ia';
@@ -15,6 +16,7 @@ export interface RutasIA {
   terminarJunta(id: string): { junta: Junta; resumen: Promise<Junta> };
   generarResumen(id: string): { junta: Junta; resumen: Promise<Junta> };
   eliminarJunta(id: string): { memorias: number };
+  conversacion(id: string): Conversacion;
   historialJuntas(): JuntaEnHistorial[];
   junta(id: string): Junta;
   verificarClaude(): Promise<EstadoServidor>;
@@ -130,6 +132,16 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
   api.get<{ Params: { id: string } }>('/api/juntas/:id', async (req, reply) => {
     try {
       return { junta: ia.junta(req.params.id) };
+    } catch (e) {
+      const { status, mensaje } = errorParaJohan(e);
+      return reply.code(status).send({ error: mensaje });
+    }
+  });
+
+  // La conversación de origen de una propuesta (solo lectura, sin IA).
+  api.get<{ Params: { id: string } }>('/api/conversaciones/:id', async (req, reply) => {
+    try {
+      return { conversacion: ia.conversacion(req.params.id) };
     } catch (e) {
       const { status, mensaje } = errorParaJohan(e);
       return reply.code(status).send({ error: mensaje });

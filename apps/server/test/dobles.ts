@@ -32,6 +32,7 @@ export class AlmacenMemoria implements Almacen {
   leerConversacion(personajeId: string) {
     return structuredClone(this.conversaciones.find((c) => c.coordinadorId === personajeId && c.estado === 'abierta') ?? null);
   }
+  leerConversacionPorId(id: string) { return structuredClone(this.conversaciones.find((c) => c.id === id) ?? null); }
   leerConversacionesAbiertas() { return structuredClone(this.conversaciones.filter((c) => c.estado === 'abierta')); }
   leerMemorias(personajeId: string) { return structuredClone(this.memorias.filter((m) => m.coordinadorId === personajeId)); }
   leerJunta(id: string) { return structuredClone(this.juntas.find((j) => j.id === id) ?? null); }
