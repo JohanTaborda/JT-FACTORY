@@ -10,7 +10,7 @@ La especificación completa está en [`docs/oficina-factory.md`](docs/oficina-fa
 - **Etapa B (servicio):** en curso.
   - **Fase 7:** servidor, motor de la oficina e inicio de sesión. La barra superior y la bandeja leen tus PRs reales de GitHub.
   - **Fase 8:** bandeja de decisiones real. Cada acción ejecuta su caso de uso (las de fases futuras se ven deshabilitadas con su fase), Juan ordena la bandeja por reglas y el Historial guarda lo resuelto, archivado y cerrado. Alertas de PRs estancados, CI en rojo y token de GitHub (por vencer, inválido o sin acceso). Fuera del modo Demostración la oficina está quieta: nadie camina ni teclea sin un evento real, y las pantallas de los puestos se encienden solo con trabajo.
-  - **Fase 9:** coordinadores con IA (tu plan, con el Claude Agent SDK). Chat con streaming, opinión formal, memoria entre conversaciones y juntas con IA, con el estado real de la fábrica como contexto. Modelo y esfuerzo por uso en `data/modelos.json`; prompts en `data/prompts/`. El contador "Uso del plan" muestra el consumo propio de la fábrica frente a un tope semanal.
+  - **Fase 9:** coordinadores con IA (tu plan, con el Claude Agent SDK). Chat con streaming, opinión formal, memoria entre conversaciones y juntas con IA, con el estado real de la fábrica como contexto. Al terminar una junta, Haiku la resume en segundo plano; con un clic en tu figura ves el historial de juntas con su resumen y la conversación completa. El chat se puede expandir. Modelo y esfuerzo por uso en `data/modelos.json`; prompts en `data/prompts/`. El contador "Uso del plan" muestra el consumo propio de la fábrica frente a un tope semanal.
 
 ## Requisitos
 
