@@ -4,7 +4,7 @@
 // los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
 import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Conversacion, Corrida, Decision, EstadoServidor, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion } from '@jt/shared';
-import { ahora, msDe } from '@jt/shared';
+import { ahora, mencionesDe, msDe, turnosDe } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { useVisual } from '@/store/visual';
@@ -519,8 +519,17 @@ export function convocarJunta(participantes: string[], tema?: string) {
   esperarLlegada(junta);
 }
 
+/** El mensaje de Johan a la junta, con sus @menciones y la pregunta que responde. */
+function mensajeDeJohan(junta: Junta, texto: string, respondeA?: number): Mensaje {
+  const menciones = mencionesDe(texto, junta.participantes.map((id) => ({ id, nombre: s().personajes[id]?.nombre ?? id })));
+  return {
+    rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: ahora(),
+    ...(menciones.length ? { menciones } : {}), ...(respondeA !== undefined ? { respondeA } : {}),
+  };
+}
+
 /** En modo real cada participante responde en orden, por partes; solo anima quien habla. */
-async function enviarMensajeJuntaReal(junta: Junta, texto: string) {
+async function enviarMensajeJuntaReal(junta: Junta, texto: string, respondeA?: number) {
   const ui = useUi.getState();
   ui.setAvisoChat('junta', null);
   ui.setEscribiendo('junta', true);
@@ -528,11 +537,11 @@ async function enviarMensajeJuntaReal(junta: Junta, texto: string) {
     const j = juntaActiva();
     if (j) s().aplicar({ tipo: 'junta.actualizada', junta: cambio(j) });
   };
-  local((j) => ({ ...j, mensajes: [...j.mensajes, { rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: ahora() }] }));
+  local((j) => ({ ...j, mensajes: [...j.mensajes, mensajeDeJohan(j, texto, respondeA)] }));
   let quien = '';
   let parcial = '';
   const callar = () => { if (quien) useUi.getState().setEscribiendo(quien, false); quien = ''; };
-  const cuerpo = { texto: texto.trim(), aclaraciones: ui.aclaracionesJunta };
+  const cuerpo = { texto: texto.trim(), aclaraciones: ui.aclaracionesJunta, ...(respondeA !== undefined ? { respondeA } : {}) };
   juntaEnVivo.id = junta.id;
   juntaEnVivo.ultima = null;
   // Los eventos se procesan en orden; una pregunta se toma su tiempo ("está escribiendo…").
@@ -601,20 +610,21 @@ async function enviarMensajeJuntaReal(junta: Junta, texto: string) {
   if (error ?? errorEnRonda) useUi.getState().setAvisoChat('junta', error ?? errorEnRonda);
 }
 
-/** Johan escribe en el chat grupal; cada participante responde en su turno. */
-export async function enviarMensajeJunta(texto: string) {
+/** Johan escribe en el chat grupal; cada participante (o solo los @mencionados) responde en su turno. */
+export async function enviarMensajeJunta(texto: string, respondeA?: number) {
   const junta = juntaActiva();
   if (!junta || !texto.trim() || useUi.getState().escribiendo.junta || faseDe('juntaChat')) return;
-  if (!DEMOSTRACION) return enviarMensajeJuntaReal(junta, texto);
+  if (!DEMOSTRACION) return enviarMensajeJuntaReal(junta, texto, respondeA);
   const actualizar = (cambios: Partial<Junta>) => {
     const j = juntaActiva();
     if (j) emitir({ tipo: 'junta.actualizada', junta: { ...j, ...cambios } });
     return j;
   };
-  actualizar({ mensajes: [...junta.mensajes, { rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: ahora() }] });
+  const deJohan = mensajeDeJohan(junta, texto, respondeA);
+  actualizar({ mensajes: [...junta.mensajes, deJohan] });
   useUi.getState().setEscribiendo('junta', true);
   const tema = junta.tema ?? 'esto';
-  for (const id of junta.participantes) {
+  for (const id of turnosDe(junta.participantes, deJohan.menciones)) {
     useUi.getState().setEscribiendo(id, true);
     await esperar(700 + Math.random() * 500);
     const frase = (frasesJuntaMock[id] ?? 'Sobre {tema}, estoy de acuerdo en revisarlo.').replaceAll('{tema}', tema);

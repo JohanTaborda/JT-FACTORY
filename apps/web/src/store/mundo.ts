@@ -295,7 +295,10 @@ export const useMundo = create<MundoState>()((set, get) => {
         case 'decision.nueva':
           if (s.decisiones.some((d) => d.id === m.decision.id)) return;
           set({ decisiones: [...s.decisiones, m.decision] });
-          s.agregarActividad({ areaId: m.decision.areaOrigenId, texto: `Llegó a la bandeja: ${m.decision.titulo}`, etiqueta: 'DECISIÓN' });
+          // La tarjeta de una junta no anota línea propia: su hito ("Junta terminada…") llega aparte.
+          if (m.decision.origen?.tipo !== 'junta') {
+            s.agregarActividad({ areaId: m.decision.areaOrigenId, texto: `Llegó a la bandeja: ${m.decision.titulo}`, etiqueta: 'DECISIÓN' });
+          }
           break;
         case 'decision.actualizada':
           set({ decisiones: s.decisiones.map((d) => (d.id === m.decision.id ? m.decision : d)) });
