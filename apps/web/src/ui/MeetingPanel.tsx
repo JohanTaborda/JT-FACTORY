@@ -149,12 +149,12 @@ export function MeetingPanel() {
               const autor = personajes[m.autorId ?? 'johan'];
               const deJohan = m.rol === 'gerente';
               if (!deJohan && !m.texto) return null;        // su turno aún sin texto: se ve "está escribiendo…"
-              const suPregunta = preguntas.find((q) => q.indice === i);
+              const susPreguntas = preguntas.filter((q) => q.indice === i);
               const respondida = deJohan && m.respondeA !== undefined ? preguntas.find((q) => q.indice === m.respondeA) : undefined;
               return (
                 <Burbuja key={i} deJohan={deJohan} texto={m.texto} vivo={!deJohan && i === ultimo && !!escribiendo[m.autorId ?? '']}
                   enJunta
-                  pregunta={suPregunta && { respondida: suPregunta.respondida, alResponder: () => responder(i, suPregunta.autorId) }}
+                  preguntas={susPreguntas.map((q) => ({ estado: q.estado, motivo: q.motivo, alResponder: () => responder(i, q.autorId) }))}
                   cuerpoJohan={deJohan ? <ConMenciones texto={m.texto} participantes={participantes} colorDe={colorDe} /> : undefined}
                   encabezado={deJohan ? (respondida && (
                     <span className="mb-1 flex items-center gap-1 text-[11px] text-neutral-400">

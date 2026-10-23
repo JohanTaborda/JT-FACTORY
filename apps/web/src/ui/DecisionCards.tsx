@@ -177,7 +177,19 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
           <p className="text-[9.5px] font-bold tracking-wide text-sky-300 uppercase">Pendiente de tu respuesta</p>
           {d.preguntas!.map((q) => (
             <p key={q.indice} className="mt-0.5 text-[11px] leading-snug text-sky-50">
-              <span className="font-semibold" style={{ color: colorDe(q.autorId) }}>{nombre(q.autorId)}:</span> {q.texto}
+              {(q.autores ?? [q.autorId]).map((a, k) => (
+                <span key={a}>{k > 0 && ', '}<span className="font-semibold" style={{ color: colorDe(a) }}>{nombre(a)}</span></span>
+              ))}: {q.texto}
+            </p>
+          ))}
+        </div>
+      )}
+      {(d.supuestos ?? []).length > 0 && (
+        <div className="rounded-lg border border-dashed border-violet-300/40 bg-violet-400/8 px-2 py-1.5">
+          <p className="text-[9.5px] font-bold tracking-wide text-violet-300 uppercase">Supuestos usados</p>
+          {d.supuestos!.map((s, k) => (
+            <p key={k} className="mt-0.5 text-[11px] leading-snug text-violet-50">
+              <span className="font-semibold" style={{ color: colorDe(s.autorId) }}>{nombre(s.autorId)}:</span> {s.texto}
             </p>
           ))}
         </div>

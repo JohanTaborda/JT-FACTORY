@@ -256,6 +256,11 @@ export function JuntaDialog() {
                 <Seccion icono={<ListTodo className="size-3.5" />} titulo="Decisiones pendientes">
                   <Lista items={r.pendientes} vacio="No quedaron decisiones pendientes." />
                 </Seccion>
+                {r.supuestos && r.supuestos.length > 0 && (
+                  <Seccion icono={<ListTodo className="size-3.5" />} titulo="Supuestos usados">
+                    <Lista items={r.supuestos.map((s) => `${personajes[s.autorId]?.nombre ?? s.autorId}: ${s.texto}`)} vacio="" />
+                  </Seccion>
+                )}
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-2 rounded-md bg-white/5 px-2.5 py-1.5 text-[12.5px] text-neutral-300 ring-1 ring-white/10">

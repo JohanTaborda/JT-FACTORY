@@ -3,14 +3,22 @@
 // estás al final y el panel grande (Expandir), que se abre sobre la escena atenuada.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, CircleHelp, CornerDownRight, Lightbulb, Maximize2, Minimize2 } from 'lucide-react';
+import { CheckCircle2, CircleHelp, CornerDownRight, Lightbulb, Maximize2, Minimize2, Milestone } from 'lucide-react';
 import { extraerMarcas } from '@jt/shared';
 
 /** Marcas de un mensaje de la junta: la propuesta se junta al terminar; la pregunta se responde ahí. */
 export interface MarcasJunta {
   enJunta?: boolean;
-  pregunta?: { respondida: boolean; alResponder?: () => void };
+  /** El estado de cada "Pregunta para Johan" del mensaje, en orden (en la junta). */
+  preguntas?: { estado: 'abierta' | 'respondida' | 'descartada'; motivo?: 'tope' | 'repetida' | 'una_por_intervencion'; alResponder?: () => void }[];
 }
+
+/** Por qué una pregunta no cuenta como pregunta en la junta. */
+const DESCARTE: Record<'tope' | 'repetida' | 'una_por_intervencion', string> = {
+  tope: 'En espera: ya hay 2 preguntas abiertas, sigue con un supuesto',
+  repetida: 'Ya hay una pregunta abierta parecida',
+  una_por_intervencion: 'Solo cuenta una pregunta por intervención',
+};
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useUi } from '@/store/ui';
@@ -33,7 +41,7 @@ export function TextoEscrito({ texto, vivo, marcas }: { texto: string; vivo: boo
   }, [faltan, n]);
   // Mientras se escribe, una línea que empieza a ser "PROPUESTA" o "PREGUNTA PARA JOHAN" no se muestra como texto.
   const visible = palabras.slice(0, n).join('').trimStart()
-    .replace(/\n\s*[*_]*\s*(propuesta|pregunta(\s+para(\s+johan)?)?)\s*[*_]*\s*$/i, '');
+    .replace(/\n\s*[*_]*\s*(propuesta|supuesto|pregunta(\s+para(\s+johan)?)?)\s*[*_]*\s*$/i, '');
   return <TextoConPropuestas texto={visible} cursor={vivo || faltan} marcas={marcas} />;
 }
 
@@ -42,11 +50,11 @@ export function TextoEscrito({ texto, vivo, marcas }: { texto: string; vivo: boo
  * junta, se junta con las demás al terminar) y PREGUNTA PARA JOHAN (se responde en la junta).
  */
 export function TextoConPropuestas({ texto, cursor = false, marcas }: { texto: string; cursor?: boolean; marcas?: MarcasJunta }) {
-  const { cuerpo, propuestas, preguntas } = extraerMarcas(texto);
+  const { cuerpo, propuestas, preguntas, supuestos } = extraerMarcas(texto);
   return (
     <>
       {cuerpo}
-      {cursor && !propuestas.length && !preguntas.length && <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[2px] animate-pulse rounded-full bg-current opacity-80" />}
+      {cursor && !propuestas.length && !preguntas.length && !supuestos.length && <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[2px] animate-pulse rounded-full bg-current opacity-80" />}
       {propuestas.map((p, i) => (
         <span key={`p${i}`} className="mt-2 flex items-start gap-2 rounded-lg bg-amber-400/10 px-2.5 py-2 text-[13.5px] leading-snug whitespace-normal text-amber-50 ring-1 ring-amber-300/35">
           <Lightbulb className="mt-0.5 size-4 shrink-0 text-amber-300" />
@@ -58,25 +66,44 @@ export function TextoConPropuestas({ texto, cursor = false, marcas }: { texto: s
           </span>
         </span>
       ))}
-      {preguntas.map((q, i) => (
-        <span key={`q${i}`} className="mt-2 flex items-start gap-2 rounded-lg bg-sky-400/10 px-2.5 py-2 text-[13.5px] leading-snug whitespace-normal text-sky-50 ring-1 ring-sky-300/40">
-          <CircleHelp className="mt-0.5 size-4 shrink-0 text-sky-300" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[10px] font-bold tracking-wide text-sky-300 uppercase">Pregunta para Johan</span>
-            {q}
-            {marcas?.pregunta && (
-              marcas.pregunta.respondida
-                ? <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-300"><CheckCircle2 className="size-3.5" /> Respondida</span>
-                : marcas.pregunta.alResponder && (
-                  <button type="button" onClick={marcas.pregunta.alResponder}
-                    className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-sky-300/90 px-2 py-0.5 text-[11.5px] font-semibold text-neutral-950 hover:bg-sky-200">
-                    <CornerDownRight className="size-3.5" /> Responder
-                  </button>
-                )
-            )}
+      {supuestos.map((s, i) => (
+        <span key={`s${i}`} className="mt-2 flex items-start gap-2 rounded-lg border border-dashed border-violet-300/45 bg-violet-400/8 px-2.5 py-1.5 text-[13px] leading-snug whitespace-normal text-violet-50">
+          <Milestone className="mt-0.5 size-4 shrink-0 text-violet-300" />
+          <span>
+            <span className="block text-[10px] font-bold tracking-wide text-violet-300 uppercase">Supuesto · corrígelo si no te sirve</span>
+            {s}
           </span>
         </span>
       ))}
+      {preguntas.map((q, i) => {
+        const info = marcas?.preguntas?.[i];
+        // En la junta, una pregunta que no cuenta (tope, repetida o segunda del mensaje) no se muestra como pregunta.
+        if (info?.estado === 'descartada') {
+          return (
+            <span key={`q${i}`} className="mt-2 block text-[12px] leading-snug whitespace-normal text-neutral-500 italic">
+              {DESCARTE[info.motivo ?? 'tope']}: «{q}»
+            </span>
+          );
+        }
+        return (
+          <span key={`q${i}`} className="mt-2 flex items-start gap-2 rounded-lg bg-sky-400/10 px-2.5 py-2 text-[13.5px] leading-snug whitespace-normal text-sky-50 ring-1 ring-sky-300/40">
+            <CircleHelp className="mt-0.5 size-4 shrink-0 text-sky-300" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[10px] font-bold tracking-wide text-sky-300 uppercase">Pregunta para Johan</span>
+              {q}
+              {info?.estado === 'respondida' && <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-300"><CheckCircle2 className="size-3.5" /> Respondida</span>}
+              {info?.estado === 'abierta' && info.alResponder && (
+                <span className="mt-1.5 block">
+                  <button type="button" onClick={info.alResponder}
+                    className="inline-flex items-center gap-1 rounded-md bg-sky-300/90 px-2 py-0.5 text-[11.5px] font-semibold text-neutral-950 hover:bg-sky-200">
+                    <CornerDownRight className="size-3.5" /> Responder
+                  </button>
+                </span>
+              )}
+            </span>
+          </span>
+        );
+      })}
     </>
   );
 }
