@@ -13,7 +13,7 @@ import { crearMonitorClaude } from './monitor-claude';
 const MODELOS: ConfigModelos = {
   usos: {
     conversacion: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium', respaldo: ['claude-haiku-5-5'] },
-    junta: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    junta: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium', aclaraciones: { maxPorRonda: 2, revision: { modelo: 'claude-sonnet-5-5', esfuerzo: 'low' } } },
     opinion: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
     memoria: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
     bandeja: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
@@ -209,7 +209,7 @@ describe('junta con IA', () => {
     const j = s.asistente.convocar(['mariana', 'luisa', 'brayan'], 'Lanzamiento');
     s.ia.respuestas = ['Mariana opina.', 'Luisa opina.', 'Brayan opina.'];
     const turnos: string[] = [];
-    await s.asistente.mensajeJunta(j.id, '¿Lanzamos el viernes?', (autorId, t) => { if (!turnos.includes(autorId)) turnos.push(autorId); void t; });
+    await s.asistente.mensajeJunta(j.id, '¿Lanzamos el viernes?', (autorId, t) => { if (!turnos.includes(autorId)) turnos.push(autorId); void t; }, { aclaraciones: false });
     expect(turnos).toEqual(['mariana', 'luisa', 'brayan']);
     expect(s.ia.llamadas.map((l) => [l.uso, l.personajeId])).toEqual([['junta', 'mariana'], ['junta', 'luisa'], ['junta', 'brayan']]);
     expect(s.ia.llamadas[1].sistema).toContain('Eres Luisa');
@@ -340,6 +340,51 @@ describe('junta con IA', () => {
     expect(s.almacen.leerJunta(j.id)!.resumenEstado).toBe('no_disponible');
   });
 
+  it('eliminar una junta borra la junta, sus mensajes, su resumen y las memorias que dejó; nada más', async () => {
+    const s = montar();
+    const j = await juntaConMensajes(s);
+    s.ia.respuestas = [RESUMEN];
+    await s.asistente.terminarJunta(j.id).resumen;
+    s.reloj.fecha = '2026-10-21T09:00';
+    const otra = await juntaConMensajes(s);
+    s.ia.respuestas = [RESUMEN];
+    await s.asistente.terminarJunta(otra.id).resumen;
+    s.ia.respuestas = ['Hola Johan.', JSON.stringify({ resumen: 'Hablamos de precios.', hechos: [], importancia: 3 })];
+    await s.asistente.conversar('mariana', 'Hola');
+    await s.asistente.cerrar('mariana');
+    const antes = s.almacen.memorias.length;
+    const deLaJunta = s.almacen.memorias.filter((m) => m.origenId === j.id);
+    expect(deLaJunta.map((m) => m.coordinadorId)).toEqual(['mariana', 'luisa']);
+    s.publicador.mensajes = [];
+    s.ia.llamadas = [];
+
+    expect(s.asistente.eliminarJunta(j.id)).toEqual({ memorias: 2 });
+    expect(s.almacen.leerJunta(j.id)).toBeNull();
+    expect(s.asistente.historialJuntas().map((h) => h.id)).toEqual([otra.id]);
+    expect(s.almacen.memorias).toHaveLength(antes - 2);
+    expect(s.almacen.memorias.some((m) => m.origenId === j.id)).toBe(false);
+    expect(s.almacen.memorias.filter((m) => m.origenId === otra.id)).toHaveLength(2);    // las de otra junta quedan
+    expect(s.almacen.memorias.some((m) => m.contenido === 'Hablamos de precios.')).toBe(true);   // y las del chat
+    expect(s.publicador.ultimo('junta.eliminada')).toEqual({ tipo: 'junta.eliminada', id: j.id });
+    expect(s.ia.llamadas).toEqual([]);
+
+    // El borrado queda en el registro de eventos, sin el contenido.
+    const evento = s.almacen.eventos.find((e) => e.tipo === 'junta.eliminada')!;
+    expect(evento.payload).toEqual({ id: j.id, inicio: j.inicio, participantes: ['mariana', 'luisa'], mensajes: 3, memorias: 2 });
+    const texto = JSON.stringify(evento.payload);
+    for (const contenido of ['Lanzamiento', 'campaña', '¿Lanzamos?', 'Lanzar el lunes']) expect(texto).not.toContain(contenido);
+
+    expect(() => s.asistente.eliminarJunta(j.id)).toThrow('no existe');
+  });
+
+  it('una junta en curso no se puede eliminar', () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana'], 'En curso');
+    expect(() => s.asistente.eliminarJunta(j.id)).toThrow('en curso');
+    expect(s.almacen.leerJunta(j.id)).not.toBeNull();
+    expect(s.almacen.eventos.some((e) => e.tipo === 'junta.eliminada')).toBe(false);
+  });
+
   it('el historial de juntas va de la más reciente a la más antigua y abrirlo no llama a la IA', async () => {
     const s = montar();
     const vieja = await juntaConMensajes(s);
@@ -358,6 +403,99 @@ describe('junta con IA', () => {
     expect(detalle.resumen!.aportes).toHaveLength(2);
     expect(() => s.asistente.junta('j-no-existe')).toThrow('no existe');
     expect(s.ia.llamadas).toEqual([]);
+  });
+});
+
+describe('aclaraciones entre áreas en la junta', () => {
+  const REVISION_NULA = JSON.stringify({ pregunta: null, para: null, cita: null, impacto: null, motivo: null });
+
+  /** Junta de tres con una ronda: cada uno responde y luego viene la revisión. */
+  function ronda(s: ReturnType<typeof montar>, revisiones: string[], extra: string[] = []) {
+    const j = s.asistente.convocar(['mariana', 'luisa', 'brayan'], 'Lanzamiento');
+    s.ia.respuestas = [
+      'La campaña está lista para el viernes.',
+      'El pipeline está en verde y el PR de pagos sigue abierto.',
+      'Faltan pruebas del pago con tarjeta.',
+      ...revisiones, ...extra,
+    ];
+    s.ia.llamadas = [];
+    return j;
+  }
+
+  it('después de que todos responden, cada uno revisa; pasa la pregunta crítica y el preguntado responde con streaming', async () => {
+    const s = montar();
+    const j = ronda(s, [
+      JSON.stringify({ pregunta: '¿Lanzar con el PR de pagos abierto cambia la fecha?', para: 'luisa', cita: 'el PR de pagos sigue abierto', impacto: 5, motivo: 'plazo' }),
+      REVISION_NULA,
+      JSON.stringify({ pregunta: '¿Qué es una campaña?', para: 'mariana', cita: 'La campaña está lista', impacto: 2, motivo: 'curiosidad' }),
+    ], ['Sí: sin ese PR fusionado no despliego el viernes.']);
+    const fragmentos: string[] = [];
+    const eventos: string[] = [];
+    const final = await s.asistente.mensajeJunta(j.id, '¿Lanzamos el viernes?', (autorId, t, paraId) => {
+      const clave = `${autorId}${paraId ? `→${paraId}` : ''}`;
+      if (!fragmentos.includes(clave)) fragmentos.push(clave);
+      void t;
+    }, { alRevision: () => eventos.push('revision'), alPregunta: (m) => eventos.push(`pregunta ${m.autorId}→${m.paraId}`) });
+
+    // Orden: los tres turnos, las tres revisiones y la respuesta del preguntado. Sin repreguntas.
+    expect(s.ia.llamadas.map((l) => [l.personajeId, l.modelo])).toEqual([
+      ['mariana', MODELOS.usos.junta], ['luisa', MODELOS.usos.junta], ['brayan', MODELOS.usos.junta],
+      ['mariana', MODELOS.usos.junta.aclaraciones.revision], ['luisa', MODELOS.usos.junta.aclaraciones.revision], ['brayan', MODELOS.usos.junta.aclaraciones.revision],
+      ['luisa', MODELOS.usos.conversacion],
+    ]);
+    expect(s.ia.llamadas.every((l) => l.uso === 'junta')).toBe(true);           // todo cuenta en "Juntas"
+    expect(s.ia.llamadas[3].mensaje).toContain('Luisa (luisa, área devsecops): El pipeline está en verde');
+    expect(s.ia.llamadas[6].mensaje).toContain('¿Lanzar con el PR de pagos abierto cambia la fecha?');
+    expect(s.ia.llamadas[6].sistema).toContain('Eres Luisa');
+    expect(eventos).toEqual(['revision', 'pregunta mariana→luisa']);
+    expect(fragmentos).toEqual(['mariana', 'luisa', 'brayan', 'luisa→mariana']);
+
+    expect(final.mensajes.slice(-2)).toEqual([
+      { rol: 'coordinador', autorId: 'mariana', paraId: 'luisa', aclaracion: 'pregunta', texto: '¿Lanzar con el PR de pagos abierto cambia la fecha?', fecha: AHORA },
+      { rol: 'coordinador', autorId: 'luisa', paraId: 'mariana', aclaracion: 'respuesta', texto: 'Sí: sin ese PR fusionado no despliego el viernes.', fecha: AHORA },
+    ]);
+    expect(s.almacen.leerJunta(j.id)!.mensajes).toHaveLength(6);
+    expect(s.publicador.ultimo('consumo.actualizado')!.consumo.porUso).toEqual({ junta: 7 * 1300 });
+  });
+
+  it('lo normal: nadie tiene nada crítico y la conversación vuelve a Johan sin más llamadas', async () => {
+    const s = montar();
+    const j = ronda(s, [REVISION_NULA, 'esto no es JSON', REVISION_NULA]);
+    const final = await s.asistente.mensajeJunta(j.id, '¿Lanzamos?');
+    expect(s.ia.llamadas).toHaveLength(6);
+    expect(final.mensajes.map((m) => m.autorId)).toEqual(['johan', 'mariana', 'luisa', 'brayan']);
+  });
+
+  it('con el interruptor apagado no hay revisión', async () => {
+    const s = montar();
+    const j = ronda(s, []);
+    let revisaron = false;
+    await s.asistente.mensajeJunta(j.id, '¿Lanzamos?', undefined, { aclaraciones: false, alRevision: () => { revisaron = true; } });
+    expect(s.ia.llamadas).toHaveLength(3);
+    expect(revisaron).toBe(false);
+  });
+
+  it('con un solo participante no hay a quién preguntarle: no se revisa', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana'], 'Sola');
+    s.ia.llamadas = [];
+    await s.asistente.mensajeJunta(j.id, 'Hola');
+    expect(s.ia.llamadas).toHaveLength(1);
+  });
+
+  it('máximo 2 por ronda (data/modelos.json): pasan las de mayor impacto', async () => {
+    const s = montar();
+    const j = ronda(s, [
+      JSON.stringify({ pregunta: 'P de Mariana', para: 'luisa', cita: 'el PR de pagos sigue abierto', impacto: 4, motivo: 'plazo' }),
+      JSON.stringify({ pregunta: 'P de Luisa', para: 'brayan', cita: 'pruebas del pago con tarjeta', impacto: 5, motivo: 'riesgo' }),
+      JSON.stringify({ pregunta: 'P de Brayan', para: 'mariana', cita: 'lista para el viernes', impacto: 4, motivo: 'plazo' }),
+    ], ['Respuesta de Brayan.', 'Respuesta de Luisa.']);
+    const final = await s.asistente.mensajeJunta(j.id, '¿Lanzamos?');
+    expect(final.mensajes.slice(4).map((m) => `${m.autorId}→${m.paraId}: ${m.texto}`)).toEqual([
+      'luisa→brayan: P de Luisa', 'brayan→luisa: Respuesta de Brayan.',
+      'mariana→luisa: P de Mariana', 'luisa→mariana: Respuesta de Luisa.',
+    ]);
+    expect(s.ia.llamadas).toHaveLength(8);
   });
 });
 

@@ -67,7 +67,7 @@ describe('resumen de una junta', () => {
     const ms = memoriasDeJunta(junta(), r, AHORA, () => ids.shift()!);
     expect(ms.map((m) => m.coordinadorId)).toEqual(['mariana', 'luisa', 'brayan']);
     expect(ms[0]).toEqual({
-      id: 'm-1', coordinadorId: 'mariana', tipo: 'resumen', importancia: 3, fecha: AHORA,
+      id: 'm-1', coordinadorId: 'mariana', tipo: 'resumen', importancia: 3, fecha: AHORA, origenId: 'j-1',
       contenido: 'Junta del 20 oct sobre «Lanzamiento de Delta». Acuerdos: Lanzar el lunes. Pendientes: Aprobar el presupuesto.',
     });
     const sinNada = memoriasDeJunta(junta(), { ...r, acuerdos: [], pendientes: [] }, AHORA, () => 'm');

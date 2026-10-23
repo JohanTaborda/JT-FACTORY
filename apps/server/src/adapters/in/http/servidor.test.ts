@@ -129,8 +129,13 @@ describe('rutas de IA', () => {
       cerrar: async () => ({ memorias: 2 }),
       opinion: async () => ({ veredicto: 'buena', razones: ['r'], riesgos: ['x'], recomendacion: 'y' }),
       convocar: (participantes) => ({ id: 'j-1', participantes, estado: 'convocando', mensajes: [], inicio: '2026-10-20T10:00' }),
-      async mensajeJunta(_id, _t, alFragmento) {
+      async mensajeJunta(_id, _t, alFragmento, opciones) {
         alFragmento?.('mariana', 'Yo '); alFragmento?.('mariana', 'opino'); alFragmento?.('luisa', 'Yo también');
+        if (opciones?.aclaraciones !== false) {
+          opciones?.alRevision?.();
+          opciones?.alPregunta?.({ rol: 'coordinador', autorId: 'mariana', paraId: 'luisa', aclaracion: 'pregunta', texto: '¿Cambia la fecha?', fecha: '2026-10-20T10:00' });
+          alFragmento?.('luisa', 'Sí', 'mariana');
+        }
         return { id: 'j-1', participantes: ['mariana', 'luisa'], estado: 'en_curso', mensajes: [], inicio: '2026-10-20T10:00' };
       },
       terminarJunta: () => ({
@@ -142,6 +147,11 @@ describe('rutas de IA', () => {
         return { junta: { id: 'j-1', participantes: [], estado: 'terminada', mensajes: [], inicio: '2026-10-20T10:00', resumenEstado: 'generando' }, resumen: new Promise(() => {}) };
       },
       historialJuntas: () => [{ id: 'j-1', tema: 'Delta', inicio: '2026-10-20T10:00', fin: '2026-10-20T10:30', duracionMin: 30, participantes: ['mariana'], resumenEstado: 'listo' }],
+      eliminarJunta(id) {
+        if (id === 'j-activa') throw new ErrorAsistente('No se puede eliminar una junta en curso.', 409);
+        if (id !== 'j-1') throw new ErrorAsistente('La junta no existe.', 404);
+        return { memorias: 2 };
+      },
       junta(id) {
         if (id !== 'j-1') throw new ErrorAsistente('La junta no existe.', 404);
         return { id: 'j-1', participantes: ['mariana'], estado: 'terminada', mensajes: [], inicio: '2026-10-20T10:00' };
@@ -192,8 +202,15 @@ describe('rutas de IA', () => {
     const r = await s.app.inject({ method: 'POST', url: '/api/juntas/j-1/mensajes', headers: { cookie }, payload: { texto: '¿Lanzamos?' } });
     expect(eventos(r.body)).toEqual([
       { tipo: 'turno', autorId: 'mariana' }, { tipo: 'fragmento', autorId: 'mariana', texto: 'Yo ' }, { tipo: 'fragmento', autorId: 'mariana', texto: 'opino' },
-      { tipo: 'turno', autorId: 'luisa' }, { tipo: 'fragmento', autorId: 'luisa', texto: 'Yo también' }, { tipo: 'fin' },
+      { tipo: 'turno', autorId: 'luisa' }, { tipo: 'fragmento', autorId: 'luisa', texto: 'Yo también' },
+      { tipo: 'revision' },
+      { tipo: 'pregunta', mensaje: { rol: 'coordinador', autorId: 'mariana', paraId: 'luisa', aclaracion: 'pregunta', texto: '¿Cambia la fecha?', fecha: '2026-10-20T10:00' } },
+      // Luisa ya tenía el turno, pero ahora responde a Mariana: es un turno nuevo.
+      { tipo: 'turno', autorId: 'luisa', paraId: 'mariana' }, { tipo: 'fragmento', autorId: 'luisa', paraId: 'mariana', texto: 'Sí' },
+      { tipo: 'fin' },
     ]);
+    const sin = await s.app.inject({ method: 'POST', url: '/api/juntas/j-1/mensajes', headers: { cookie }, payload: { texto: '¿Lanzamos?', aclaraciones: false } });
+    expect(eventos(sin.body).map((e) => e.tipo)).toEqual(['turno', 'fragmento', 'fragmento', 'turno', 'fragmento', 'fin']);
     expect((await s.app.inject({ method: 'POST', url: '/api/juntas', headers: { cookie }, payload: { participantes: [] } })).statusCode).toBe(400);
   });
 
@@ -211,6 +228,10 @@ describe('rutas de IA', () => {
     expect((await s.app.inject({ method: 'POST', url: '/api/juntas/j-1/resumen', headers: { cookie } })).json())
       .toMatchObject({ junta: { resumenEstado: 'generando' } });     // responde sin esperar el resumen
     expect((await s.app.inject({ method: 'POST', url: '/api/juntas/j-9/resumen', headers: { cookie } })).statusCode).toBe(404);
+    expect((await s.app.inject({ method: 'DELETE', url: '/api/juntas/j-1' })).statusCode).toBe(401);
+    expect((await s.app.inject({ method: 'DELETE', url: '/api/juntas/j-1', headers: { cookie } })).json()).toEqual({ memorias: 2 });
+    const activa = await s.app.inject({ method: 'DELETE', url: '/api/juntas/j-activa', headers: { cookie } });
+    expect([activa.statusCode, activa.json()]).toEqual([409, { error: 'No se puede eliminar una junta en curso.' }]);
   });
 
   it('opinión, cerrar y verificar la conexión responden JSON', async () => {

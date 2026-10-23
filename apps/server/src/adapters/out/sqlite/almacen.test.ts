@@ -121,6 +121,12 @@ describe('almacén SQLite', () => {
     a.guardar({ juntas: [{ ...j, id: 'j-2', estado: 'terminada', inicio: '2026-10-21T09:00' }, { ...j, id: 'j-3', inicio: '2026-10-22T09:00' }] });
     expect(a.leerJuntas(10).map((x) => x.id)).toEqual(['j-2', 'j-1']);     // solo las terminadas, la más reciente primero
     expect(a.leerJuntas(1).map((x) => x.id)).toEqual(['j-2']);
+    a.guardar({ memorias: [{ ...m('m3', 'mariana'), origenId: 'j-2' }] });
+    expect(a.leerMemorias('mariana').find((x) => x.id === 'm3')!.origenId).toBe('j-2');
+    a.guardar({ borrar: { juntas: ['j-2'], memorias: ['m3'] } });
+    expect(a.leerJunta('j-2')).toBeNull();
+    expect(a.leerJunta('j-1')).not.toBeNull();
+    expect(a.leerMemorias('mariana').map((x) => x.id)).toEqual(['m1']);
     const r = { uso: 'conversacion' as const, modelo: 'claude-sonnet-5-5', entrada: 1, salida: 2, cacheEscritura: 3, cacheLectura: 4 };
     a.guardar({ consumo: [{ ...r, fecha: '2026-10-18T10:00', personajeId: 'mariana' }, { ...r, fecha: AHORA }] });
     expect(a.leerConsumo('2026-10-19T00:00')).toEqual([{ ...r, fecha: AHORA }]);
