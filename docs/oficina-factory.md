@@ -533,7 +533,7 @@ Cuando pides una evaluación formal de una idea, el coordinador responde con una
 }
 ```
 
-El formato JSON se pide en el prompt y la respuesta se valida con Zod antes de usarla; si no cumple, reintenta una vez y exige al menos un riesgo. No se usa la salida estructurada del SDK porque necesita un turno extra y el chat corre en un solo turno, sin herramientas.
+El formato JSON se pide en el prompt y la respuesta se valida con Zod antes de usarla; si no cumple, reintenta una vez y exige al menos un riesgo. No se usa la salida estructurada del SDK porque necesita un turno extra y el chat corre en un solo turno, sin herramientas. Si pides la opinión desde una tarjeta de la bandeja ("Pedir opinión a …"), no hace falta escribir nada: la idea que se evalúa es la tarjeta misma, con su contexto (las propuestas, supuestos y preguntas de una junta y su resumen, o el PR, la alerta o el hallazgo), más un campo opcional para agregar un matiz. La opinión se muestra en la tarjeta.
 
 ### Memoria
 
@@ -597,6 +597,10 @@ Reglas para que consuma poco:
 - **Carriles con tope:** cada carril tiene un máximo de corridas por semana y nunca corren más de 2 a la vez. Los trabajos pesados, como la revisión de Auditoría, corren de noche.
 - **Control visible:** el HUD muestra el uso del plan (corridas y tokens de la semana). Al llegar al tope semanal se pausan los carriles; el chat sigue funcionando.
 - **Streaming en el chat** para que la respuesta aparezca mientras se escribe.
+- **Sin llamadas de fondo:** el entorno aislado que recibe el SDK lleva CLAUDE\_CODE\_DISABLE\_TERMINAL\_TITLE=1 y CLAUDE\_CODE\_DISABLE\_NONESSENTIAL\_TRAFFIC=1. Sin ellas, cada llamada disparaba otra a Haiku (el título de la sesión) que era casi la mitad del consumo. Solo en ese entorno, nunca en el sistema.
+- **Caché bien ordenada:** lo fijo va primero en el prompt de sistema (prompt base y perfil, idéntico entre llamadas, sin hora ni métricas) y lo variable después (métricas, memorias, preguntas e historial), para que desde el segundo turno el prefijo se lea de la caché. Una prueba garantiza que el prefijo de un personaje no cambia entre llamadas.
+- **Revisión de aclaraciones con prompt corto:** nombre, cargo, área, dominio técnico y punto de control del bloque \<trabajo>; sin el prompt base de conversación ni el bloque \<conversacion>.
+- **Referencia medida en la fase 9:** un turno de junta cuenta entre 3.600 y 4.600 tokens, una revisión unos 1.400 y una ronda de 3 participantes con aclaraciones entre 16.000 y 18.000 (antes, unos 32.000).
 
 La fábrica y tu Claude Code comparten el mismo límite: si la fábrica consume mucho, te queda menos margen para programar. Por eso los topes empiezan bajos y se suben cuando veas el consumo real.
 
@@ -905,7 +909,7 @@ Después de que todos responden a tu mensaje, hay una ronda corta de aclaracione
 
 La junta avanza con supuestos, no con preguntas: un participante solo te pregunta algo cuando la respuesta cambia la decisión y no se puede seguir con un supuesto.
 
-- **Supuestos primero:** si falta un dato, el participante propone un supuesto ("SUPUESTO: piloto con 20 clientes y tope de 500 USD") y sigue. Los supuestos se ven resaltados y van al resumen, para que los corrijas si no te sirven.
+- **Supuestos primero:** si falta un dato, el participante propone un supuesto ("SUPUESTO: piloto con 20 clientes y tope de 500 USD") y sigue. Los supuestos se ven resaltados y van al resumen, para que los corrijas si no te sirven. Cada supuesto tiene un botón Corregir: durante la junta llena el campo con "@Nombre sobre tu supuesto «…»: " y solo responde esa persona; desde la tarjeta, al terminar, abre el chat individual con ese texto. Lo que digas queda en su memoria.
 - **Tope de preguntas:** como máximo una pregunta para Johan por intervención y 2 preguntas abiertas a la vez en toda la junta. Mientras haya 2 abiertas, los demás siguen con supuestos.
 - **Sin repetidas:** cada participante recibe la lista de preguntas abiertas y respondidas, y no repite ni reformula una que ya esté ahí. El servidor descarta las que se parecen a una abierta.
 - **Al responder:** tu respuesta cierra la pregunta. Quien la hizo contesta sin abrir otra, salvo que tu respuesta cree un bloqueo nuevo.
