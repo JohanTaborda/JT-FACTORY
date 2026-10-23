@@ -300,6 +300,26 @@ export function crearAsistente(deps: DepsAsistente) {
     return final;
   }
 
+  /**
+   * "Generar resumen": Johan lo pide a mano para una junta terminada sin resumen. Es la única forma
+   * de volver a intentarlo; nunca se reintenta solo.
+   */
+  function generarResumen(id: string): { junta: Junta; resumen: Promise<Junta> } {
+    const actual = junta(id);
+    if (actual.estado !== 'terminada') throw new ErrorAsistente('La junta no ha terminado.', 409);
+    if (actual.resumenEstado === 'listo') throw new ErrorAsistente('La junta ya tiene resumen.', 409);
+    if (actual.resumenEstado === 'generando') throw new ErrorAsistente('El resumen ya se está generando.', 409);
+    if (!actual.mensajes.some((m) => m.rol === 'coordinador')) throw new ErrorAsistente('Nadie intervino en la junta: no hay nada que resumir.', 400);
+    const disponible = monitor.disponible();
+    if (!disponible.ok) throw new ErrorAsistente(disponible.motivo, 503);
+    if (!ia) throw new ErrorAsistente('La IA no está conectada.', 503);
+    const { resumenMotivo: _motivo, ...resto } = actual;
+    const j: Junta = { ...resto, resumenEstado: 'generando' };
+    almacen.guardar({ juntas: [j] });
+    publicarJunta(j);
+    return { junta: j, resumen: resumirJunta(j) };
+  }
+
   /** El historial de Johan: lo guardado, sin llamar a la IA. */
   const historial = (): JuntaEnHistorial[] => historialJuntas(almacen.leerJuntas(MAX_HISTORIAL_JUNTAS));
 
@@ -319,7 +339,7 @@ export function crearAsistente(deps: DepsAsistente) {
     });
   }
 
-  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, alArrancar };
+  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, generarResumen, alArrancar };
 }
 
 export type Asistente = ReturnType<typeof crearAsistente>;

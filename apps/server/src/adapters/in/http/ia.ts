@@ -13,6 +13,7 @@ export interface RutasIA {
   convocar(participantes: string[], tema?: string): Junta;
   mensajeJunta(id: string, texto: string, alFragmento?: (autorId: string, t: string) => void): Promise<Junta>;
   terminarJunta(id: string): { junta: Junta; resumen: Promise<Junta> };
+  generarResumen(id: string): { junta: Junta; resumen: Promise<Junta> };
   historialJuntas(): JuntaEnHistorial[];
   junta(id: string): Junta;
   verificarClaude(): Promise<EstadoServidor>;
@@ -122,6 +123,16 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
   api.get<{ Params: { id: string } }>('/api/juntas/:id', async (req, reply) => {
     try {
       return { junta: ia.junta(req.params.id) };
+    } catch (e) {
+      const { status, mensaje } = errorParaJohan(e);
+      return reply.code(status).send({ error: mensaje });
+    }
+  });
+
+  // "Generar resumen" a mano para una junta sin resumen; el resumen llega por WebSocket.
+  api.post<{ Params: { id: string } }>('/api/juntas/:id/resumen', async (req, reply) => {
+    try {
+      return { junta: ia.generarResumen(req.params.id).junta };
     } catch (e) {
       const { status, mensaje } = errorParaJohan(e);
       return reply.code(status).send({ error: mensaje });
