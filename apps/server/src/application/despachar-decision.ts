@@ -40,6 +40,11 @@ export function crearDespacharDecision(deps: DepsOficina) {
     const opcion = d.opciones.find((o) => o.id === opcionId);
     if (!opcion) return { ok: false, codigo: 'opcion_invalida', mensaje: 'La opción no existe en esta decisión.' };
 
+    // "Propuestas de la junta": cada propuesta tiene sus botones (item:<id>:<acción>).
+    const item = opcionId.startsWith('item:') ? d.items?.find((i) => i.id === opcionId.split(':')[1]) : undefined;
+    if (opcionId.startsWith('item:') && !item) return { ok: false, codigo: 'opcion_invalida', mensaje: 'Esa propuesta no está en la tarjeta.' };
+    if (item && item.estado !== 'pendiente') return { ok: false, codigo: 'ya_resuelta', mensaje: 'Esa propuesta ya está archivada.' };
+
     const pendiente = accionPendiente(d.tipo, opcion.accion);
     const caso = CASOS[opcion.accion];
     if (pendiente || !caso) {
@@ -48,7 +53,21 @@ export function crearDespacharDecision(deps: DepsOficina) {
     }
 
     const ahora = reloj.ahora();
-    const { estado, resultado } = caso(d);
+    if (item) {
+      const items = d.items!.map((i) => (i.id === item.id ? { ...i, estado: 'archivada' as const } : i));
+      // Mientras queden propuestas o preguntas pendientes, la tarjeta sigue en la bandeja.
+      if (items.some((i) => i.estado === 'pendiente') || d.preguntas?.length) {
+        const actualizada: Decision = { ...d, items };
+        almacen.guardar({
+          decisiones: [actualizada],
+          eventos: [{ tipo: 'decision.item_archivado', payload: { id, itemId: item.id }, fecha: ahora }],
+        });
+        publicador.publicar({ tipo: 'decision.actualizada', decision: actualizada });
+        return { ok: true };
+      }
+      d.items = items;
+    }
+    const { estado, resultado } = item ? { estado: 'archivada' as const, resultado: 'Johan archivó todas las propuestas.' } : caso(d);
     const resuelta: Decision = { ...d, estado, eleccion: opcionId, resueltaEn: ahora, resultado };
     // La decisión queda como memoria del coordinador del área afectada (sección Memoria).
     const coordinador = deps.coordinadorDe?.(d.areaOrigenId);

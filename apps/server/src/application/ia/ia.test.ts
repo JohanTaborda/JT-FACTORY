@@ -549,7 +549,7 @@ describe('propuestas en el chat y en las juntas', () => {
 describe('propuestas y preguntas para Johan en las juntas', () => {
   const PROP_MARIANA = 'La campaña está lista.\nPROPUESTA: Lanzar la campaña el viernes con descuento.';
   const PROP_LUISA = 'Prefiero el lunes.\nPROPUESTA: Lanzar el lunes temprano.\nPREGUNTA PARA JOHAN: ¿Aprobamos la ventana del lunes?';
-  const sinPregunta = (s: ReturnType<typeof montar>) => s.ia.llamadas.filter((l) => l.modelo === MODELOS.usos.junta);
+  const turnosDeJunta = (s: ReturnType<typeof montar>) => s.ia.llamadas.filter((l) => l.uso === 'junta');
   const RESUMEN = JSON.stringify({ tema: 'Lanzamiento', aportes: [{ areaId: 'revops', aporte: 'Campaña lista.' }], acuerdos: [], pendientes: [] });
   async function juntaConMensajes(s: ReturnType<typeof montar>) {
     const j = s.asistente.convocar(['mariana', 'luisa'], 'Lanzamiento');
@@ -571,7 +571,7 @@ describe('propuestas y preguntas para Johan en las juntas', () => {
     await juntaConPropuestas(s);
     expect(s.almacen.decisiones).toEqual([]);
     expect(s.publicador.ultimo('decision.nueva')).toBeUndefined();
-    expect(sinPregunta(s)[0].mensaje).toContain('PREGUNTA PARA JOHAN:');
+    expect(turnosDeJunta(s)[0].mensaje).toContain('PREGUNTA PARA JOHAN:');
   });
 
   it('al terminar: una sola tarjeta con las propuestas fusionadas por Haiku, las preguntas pendientes y un solo hito', async () => {

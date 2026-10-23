@@ -6,6 +6,8 @@
 
 /** Una línea que empieza con PROPUESTA: (con o sin negritas de Markdown, sin importar mayúsculas). */
 const PROPUESTA = /^\s*[*_>-]*\s*propuesta\s*[*_]*\s*:\s*[*_]*\s*(.*?)\s*[*_]*\s*$/i;
+/** Una línea que empieza con PREGUNTA PARA JOHAN: (igual de flexible). */
+const PREGUNTA = /^\s*[*_>-]*\s*pregunta\s+para\s+johan\s*[*_]*\s*:\s*[*_]*\s*(.*?)\s*[*_]*\s*$/i;
 
 /** El mensaje sin las líneas marcadas, sus propuestas y sus preguntas para Johan, en orden. */
 export function extraerMarcas(texto: string): { cuerpo: string; propuestas: string[]; preguntas: string[] } {
@@ -14,8 +16,10 @@ export function extraerMarcas(texto: string): { cuerpo: string; propuestas: stri
   const cuerpo: string[] = [];
   for (const linea of texto.split('\n')) {
     const p = PROPUESTA.exec(linea);
-    if (p && p[1]) propuestas.push(p[1]);
-    else if (!p) cuerpo.push(linea);
+    const q = p ? null : PREGUNTA.exec(linea);
+    if (p?.[1]) propuestas.push(p[1]);
+    else if (q?.[1]) preguntas.push(q[1]);
+    else if (!p && !q) cuerpo.push(linea);
   }
   return { cuerpo: cuerpo.join('\n').trim(), propuestas, preguntas };
 }

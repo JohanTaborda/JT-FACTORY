@@ -104,6 +104,7 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
         sse.enviar({ tipo: 'fragmento', autorId, ...destino, texto });
       }, {
         aclaraciones: cuerpo.data.aclaraciones,
+        ...(cuerpo.data.respondeA !== undefined ? { respondeA: cuerpo.data.respondeA } : {}),
         alRevision: () => sse.enviar({ tipo: 'revision' }),
         alPregunta: (mensaje) => { turno = ''; sse.enviar({ tipo: 'pregunta', mensaje }); },
       });

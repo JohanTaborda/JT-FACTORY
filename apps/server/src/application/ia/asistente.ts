@@ -3,12 +3,12 @@
 // (prompt base + perfil), el contexto real de la fábrica y el historial corto; su consumo se
 // registra. Si Claude rechaza el token, se marca al momento y llega la alerta.
 import type { AreaId, ConfigModelos, Conversacion, Decision, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
-import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion, extraerPropuestas } from '@jt/shared';
+import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion, extraerPropuestas, mencionesDe, preguntasDeJunta, turnosDe } from '@jt/shared';
 import { decisionesDePropuestas } from '../../domain/ia/propuestas';
 import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
-import { armarResumenJunta, historialJuntas, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
+import { armarResumenJunta, consolidarJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
 import { memoriasDeResumen, seleccionarMemorias } from '../../domain/ia/memorias';
 import { armarSistema, caracteresDe } from '../../domain/ia/prompt';
 import { FUENTES_PENDIENTES } from '../../domain/office/metrics';
@@ -273,7 +273,6 @@ export function crearAsistente(deps: DepsAsistente) {
     if (!j || j.estado === 'terminada') throw new ErrorAsistente('La junta no existe o ya terminó.', 404);
     return j;
   };
-  const dondeJunta = (j: Junta) => (j.tema ? `la junta «${j.tema}»` : 'una junta');
   const encabezadoJunta = (j: Junta) =>
     `<junta>\nTema: ${j.tema ?? 'sin tema definido'}.\nParticipantes: Johan, ${j.participantes.map(nombreDe).join(', ')}.\n</junta>`;
 
@@ -284,23 +283,33 @@ export function crearAsistente(deps: DepsAsistente) {
     let j = juntaAbierta(id);
     const disponible = monitor.disponible();
     if (!disponible.ok) throw new ErrorAsistente(disponible.motivo, 503);
-    j = { ...j, estado: 'en_curso', mensajes: [...j.mensajes, { rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: reloj.ahora() }] };
+    // "@Nombre": solo responden los mencionados, en su orden, y no hay ronda de aclaraciones.
+    const menciones = mencionesDe(texto, j.participantes.map((pid) => personaje(pid)));
+    const respondeA = opciones.respondeA !== undefined && preguntasDeJunta(j.mensajes).some((q) => q.indice === opciones.respondeA) ? opciones.respondeA : undefined;
+    const deJohan: Mensaje = {
+      rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: reloj.ahora(),
+      ...(menciones.length ? { menciones } : {}), ...(respondeA !== undefined ? { respondeA } : {}),
+    };
+    j = { ...j, estado: 'en_curso', mensajes: [...j.mensajes, deJohan] };
     almacen.guardar({ juntas: [j] });
     publicarJunta(j);
-    for (const pid of j.participantes) {
+    const turnos = turnosDe(j.participantes, menciones);
+    for (const pid of turnos) {
       const x = personaje(pid);
       const recientes = j.mensajes.slice(-p.maxMensajes);
       const mensaje = `${contextoDe(x)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(recientes)}\n</mensajes>\n`
-        + `Es tu turno en la junta. Responde como ${x.nombre}, desde tu área, en un párrafo corto; no repitas lo que ya dijeron.`;
+        + `Es tu turno en la junta${menciones.includes(x.id) ? ' (Johan te habló directamente)' : ''}. `
+        + `Responde como ${x.nombre}, desde tu área, en un párrafo corto; no repitas lo que ya dijeron. `
+        + 'Si necesitas que Johan confirme algo para seguir, termina con una línea: PREGUNTA PARA JOHAN: <una pregunta>. '
+        + 'Es distinto de una propuesta, que sigue con PROPUESTA:.';
       const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x), mensaje }, (t) => alFragmento?.(x.id, t));
-      const turno: Mensaje = { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() };
-      j = { ...j, mensajes: [...j.mensajes, turno] };
+      // Las propuestas de una junta no van a la bandeja mientras dura: se juntan al terminar.
+      j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() }] };
       almacen.guardar({ juntas: [j] });
       publicarJunta(j);
-      registrarPropuestas(turno, x, { tipo: 'junta', id: j.id, personajeId: x.id }, dondeJunta(j));
     }
-    const respuestas = j.mensajes.slice(-j.participantes.length);
-    if (opciones.aclaraciones === false || j.participantes.length < 2) return j;
+    const respuestas = j.mensajes.slice(-turnos.length);
+    if (menciones.length || opciones.aclaraciones === false || turnos.length < 2) return j;
     return rondaAclaraciones(j, respuestas, alFragmento, opciones);
   }
 
@@ -339,7 +348,6 @@ export function crearAsistente(deps: DepsAsistente) {
       j = { ...j, mensajes: [...j.mensajes, respuesta] };
       almacen.guardar({ juntas: [j] });
       publicarJunta(j);
-      registrarPropuestas(respuesta, personaje(a.paraId), { tipo: 'junta', id: j.id, personajeId: a.paraId }, dondeJunta(j));
     }
     return j;
   }
@@ -375,17 +383,44 @@ export function crearAsistente(deps: DepsAsistente) {
     almacen.guardar({ juntas: [j] });
     publicarJunta(j);
     for (const pid of ['johan', ...j.participantes]) publicador.publicar({ tipo: 'personaje.estado', id: pid, estado: 'inactivo' });
-    return { junta: j, resumen: motivo ? Promise.resolve(j) : resumirJunta(j) };
+    // Sin resumen posible, la tarjeta de propuestas sale ya, sin fusionar.
+    if (motivo) cerrarJunta(j, null);
+    return { junta: j, resumen: motivo ? Promise.resolve(j) : resumirJunta(j, true) };
   }
 
-  async function resumirJunta(j: Junta): Promise<Junta> {
+  /**
+   * Al terminar, un solo hito de Actividad y, si quedaron propuestas o preguntas para Johan sin
+   * responder, una sola tarjeta "Propuestas de la junta «tema»". Solo una vez por junta.
+   */
+  function cerrarJunta(j: Junta, fusion: Parameters<typeof consolidarJunta>[1]) {
+    if (almacen.leerDecisiones().some((d) => d.origen?.tipo === 'junta' && d.origen.id === j.id)) return;
+    const ahora = reloj.ahora();
+    const consolidado = consolidarJunta(j, fusion, () => `i-${nuevoId()}`);
+    const d = decisionDeJunta(j, consolidado, `d-${nuevoId()}`, ahora);
+    const hito = hitoJunta(j, consolidado);
+    almacen.guardar({
+      decisiones: d ? [d] : [],
+      actividad: [{ id: `a-${nuevoId()}`, fecha: ahora, areaId: 'gerencia', texto: hito }],
+    });
+    if (d) publicador.publicar({ tipo: 'decision.nueva', decision: d });
+    publicador.publicar({ tipo: 'notificacion', areaId: 'gerencia', texto: hito });
+    if (d) {
+      const { metricas, niveles } = estadoContadores(almacen, ahora, alertas);
+      publicador.publicar({ tipo: 'metricas.actualizadas', metricas, niveles });
+    }
+  }
+
+  /** Haiku resume la junta y fusiona sus propuestas; con `alTerminar`, después sale la tarjeta. */
+  async function resumirJunta(j: Junta, alTerminar = false): Promise<Junta> {
     const participantes = j.participantes.map((pid) => personajes[pid]).filter((x): x is PersonajeIA => !!x);
     let final: Junta;
+    let fusion: Parameters<typeof consolidarJunta>[1] = null;
     try {
       const r = await pedirJson({
         uso: 'memoria', modelo: modelos.usos.memoria, sistema: SISTEMA_RESUMEN_JUNTA,
         mensaje: pedidoResumenJunta(j, participantes, caracteresDe(p.historial * 4)),
       }, (v) => esquemaResumenJunta.safeParse(v));
+      fusion = r?.propuestas ?? null;
       final = r
         ? { ...j, resumenEstado: 'listo', resumen: armarResumenJunta(r, j, participantes, reloj.ahora()) }
         : { ...j, resumenEstado: 'no_disponible', resumenMotivo: 'El resumen no llegó en el formato esperado.' };
@@ -397,6 +432,7 @@ export function crearAsistente(deps: DepsAsistente) {
       ...(final.resumen ? { memorias: memoriasDeJunta(final, final.resumen, reloj.ahora(), () => `m-${nuevoId()}`) } : {}),
     });
     publicarJunta(final);
+    if (alTerminar) cerrarJunta(final, fusion);
     return final;
   }
 

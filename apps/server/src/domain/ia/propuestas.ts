@@ -44,7 +44,7 @@ export function decisionesDePropuestas(
       titulo: recortar(`Propuesta de ${autor.nombre}: ${texto}`, MAX_TITULO),
       contexto: `${autor.nombre} lo propuso en ${donde}. Necesita tu aprobación.`,
       opciones: [
-        { id: 'crear_peticion', texto: 'Convertir en petición', accion: 'crear_peticion' },
+        { id: 'crear_peticion', texto: 'A petición', accion: 'crear_peticion' },
         { id: 'archivar', texto: 'Archivar', accion: 'archivar' },
       ],
       propuesta: { clave, autorId: autor.id, texto },
