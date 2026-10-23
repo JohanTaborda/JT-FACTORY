@@ -43,6 +43,8 @@ interface UiState {
   juntaAbierta: string | null;
   /** Conversación abierta en solo lectura (el origen de una propuesta). */
   conversacionAbierta: string | null;
+  /** Texto con el que se abre el chat de un personaje (por ejemplo, "Corregir" un supuesto). */
+  borradorChat: { personajeId: string; texto: string } | null;
   /** Interruptor "Aclaraciones" del panel de la junta (encendido por defecto). */
   aclaracionesJunta: boolean;
   /** Las áreas revisan si hay algo crítico que aclarar (ronda de aclaraciones). */
@@ -66,6 +68,7 @@ interface UiState {
   setChatExpandido: (v: boolean) => void;
   abrirJunta: (id: string | null) => void;
   abrirConversacion: (id: string | null) => void;
+  setBorradorChat: (b: { personajeId: string; texto: string } | null) => void;
   setAclaracionesJunta: (v: boolean) => void;
   setRevisandoJunta: (v: boolean) => void;
 }
@@ -89,6 +92,7 @@ export const useUi = create<UiState>()((set) => ({
   chatExpandido: false,
   juntaAbierta: null,
   conversacionAbierta: null,
+  borradorChat: null,
   aclaracionesJunta: true,
   revisandoJunta: false,
 
@@ -122,6 +126,7 @@ export const useUi = create<UiState>()((set) => ({
   setChatExpandido: (chatExpandido) => set({ chatExpandido }),
   abrirJunta: (juntaAbierta) => set({ juntaAbierta }),
   abrirConversacion: (conversacionAbierta) => set({ conversacionAbierta }),
+  setBorradorChat: (borradorChat) => set({ borradorChat }),
   setAclaracionesJunta: (aclaracionesJunta) => set({ aclaracionesJunta }),
   setRevisandoJunta: (revisandoJunta) => set({ revisandoJunta }),
 }));

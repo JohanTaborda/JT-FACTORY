@@ -308,6 +308,28 @@ export async function pedirOpinion(coordinadorId: string, idea?: string) {
 }
 
 /**
+ * Opinión formal desde una tarjeta de la bandeja: la idea es la tarjeta con su contexto y `matiz` es
+ * opcional. La opinión llega en la tarjeta misma (decision.actualizada). Devuelve el error, o null.
+ */
+export async function pedirOpinionTarjeta(coordinadorId: string, decisionId: string, matiz?: string): Promise<string | null> {
+  if (faseDe('opinion')) return null;
+  const ui = useUi.getState();
+  if (ui.escribiendo[coordinadorId]) return null;
+  ui.setEscribiendo(coordinadorId, true);
+  let error: string | null = null;
+  if (DEMOSTRACION) {
+    await esperar(1500);
+    const d = s().decisiones.find((x) => x.id === decisionId);
+    if (d) emitir({ tipo: 'decision.actualizada', decision: { ...d, opinion: { personajeId: coordinadorId, fecha: ahora(), opinion: opinionesMock[coordinadorId] ?? opinionesMock.juan, ...(matiz?.trim() ? { matiz: matiz.trim() } : {}) } } });
+  } else {
+    const r = await enviarJson<{ opinion: OpinionFormal }>(`/api/chat/${encodeURIComponent(coordinadorId)}/opinion`, { decisionId, ...(matiz?.trim() ? { idea: matiz.trim() } : {}) });
+    if (!r.ok) error = r.error;
+  }
+  useUi.getState().setEscribiendo(coordinadorId, false);
+  return error;
+}
+
+/**
  * POST /api/chat/:coordinadorId/cerrar: la conversación se resume como memoria del personaje y el
  * chat empieza de nuevo la próxima vez (el personaje la recuerda por su memoria).
  */

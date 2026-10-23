@@ -2,7 +2,7 @@
 // Claude por partes (streaming), con su perfil, su memoria y el estado real de la fábrica; en la
 // Demostración las respuestas son de ejemplo. El texto aparece por palabras a ritmo constante y el
 // chat se puede expandir. Al salir del chat, la conversación queda como memoria.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Send, Sparkles } from 'lucide-react';
 import type { OpinionFormal } from '@jt/shared';
 import { hora } from '@jt/shared';
@@ -21,7 +21,7 @@ const VEREDICTO: Record<OpinionFormal['veredicto'], string> = {
   mala: 'bg-red-500/20 text-red-300 ring-red-400/40',
 };
 
-function TarjetaOpinion({ o, nombre }: { o: OpinionFormal; nombre: string }) {
+export function TarjetaOpinion({ o, nombre }: { o: OpinionFormal; nombre: string }) {
   return (
     <div className="rounded-lg bg-white/5 p-3 text-[13.5px] leading-relaxed ring-1 ring-white/10">
       <div className="flex items-center gap-2">
@@ -46,6 +46,15 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
   const aviso = useUi((s) => s.avisoChat[coordinadorId]);
   const expandido = useUi((s) => s.chatExpandido);
   const [texto, setTexto] = useState('');
+  const campo = useRef<HTMLInputElement>(null);
+  // "Corregir" un supuesto desde la bandeja abre este chat con el texto listo.
+  const borrador = useUi((s) => (s.borradorChat?.personajeId === coordinadorId ? s.borradorChat.texto : null));
+  useEffect(() => {
+    if (borrador === null) return;
+    setTexto(borrador);
+    useUi.getState().setBorradorChat(null);
+    requestAnimationFrame(() => { campo.current?.focus(); campo.current?.setSelectionRange(borrador.length, borrador.length); });
+  }, [borrador]);
   const scroll = useScrollPegado();
 
   // Mensajes y opiniones en orden de llegada.
@@ -97,7 +106,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
           </div>
         </div>
         <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
-          <Input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclasDelCampo}
+          <Input ref={campo} value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclasDelCampo}
             disabled={!!faseDe('chat')} placeholder={faseDe('chat') ? `El chat se conecta en la fase ${faseDe('chat')}` : `Mensaje para ${c?.nombre}…`}
             className={cn('border-white/10 bg-white/5 text-neutral-100 placeholder:text-neutral-500', expandido ? 'h-10 text-[14px]' : 'h-8 text-[12.5px]')} />
           <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || escribiendo} aria-label="Enviar">

@@ -17,6 +17,7 @@ import { enviarMensajeJunta, terminarJunta } from '@/net/api';
 import { faseDe } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { Panel } from './Panel';
+import { textoCorregir } from './formato';
 import { BotonExpandir, Burbuja, ChatExpandible, Escribiendo, teclasDelCampo, useScrollPegado } from './chatComun';
 
 const normalizar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -77,13 +78,13 @@ export function MeetingPanel() {
     setCursor(pos);
     requestAnimationFrame(() => { campo.current?.focus(); campo.current?.setSelectionRange(pos, pos); });
   };
-  const responder = (indice: number, autorId: string) => {
-    const t = `@${nombre(autorId)} `;
+  const llenar = (t: string, indice: number | null = null) => {
     setTexto(t);
     setRespondeA(indice);
     setCursor(t.length);
     requestAnimationFrame(() => { campo.current?.focus(); campo.current?.setSelectionRange(t.length, t.length); });
   };
+  const responder = (indice: number, autorId: string) => llenar(`@${nombre(autorId)} `, indice);
   const enviar = () => {
     if (!texto.trim()) return;
     void enviarMensajeJunta(texto, respondeA ?? undefined);
@@ -155,6 +156,7 @@ export function MeetingPanel() {
                 <Burbuja key={i} deJohan={deJohan} texto={m.texto} vivo={!deJohan && i === ultimo && !!escribiendo[m.autorId ?? '']}
                   enJunta
                   preguntas={susPreguntas.map((q) => ({ estado: q.estado, motivo: q.motivo, alResponder: () => responder(i, q.autorId) }))}
+                  alCorregir={deJohan || !m.autorId ? undefined : (s) => llenar(textoCorregir(nombre(m.autorId) ?? '', s))}
                   cuerpoJohan={deJohan ? <ConMenciones texto={m.texto} participantes={participantes} colorDe={colorDe} /> : undefined}
                   encabezado={deJohan ? (respondida && (
                     <span className="mb-1 flex items-center gap-1 text-[11px] text-neutral-400">

@@ -75,6 +75,9 @@ export function agruparPorDia<T>(items: T[], fechaDe: (x: T) => string | undefin
   return grupos;
 }
 
+/** El texto con el que Johan corrige un supuesto (en la junta, solo responde esa persona). */
+export const textoCorregir = (nombre: string, supuesto: string) => `@${nombre} sobre tu supuesto «${supuesto.replace(/\.$/, '')}»: `;
+
 /** Cómo salió una decisión de la bandeja (Historial): resuelta o archivada por Johan, o cerrada por un evento real. */
 export const ESTADO_DECISION: Record<Exclude<EstadoDecision, 'pendiente'>, { texto: string; clase: string }> = {
   resuelta: { texto: 'Resuelta', clase: 'bg-emerald-500/80 text-white' },

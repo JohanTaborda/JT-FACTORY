@@ -3,12 +3,14 @@
 // estás al final y el panel grande (Expandir), que se abre sobre la escena atenuada.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, CircleHelp, CornerDownRight, Lightbulb, Maximize2, Minimize2, Milestone } from 'lucide-react';
+import { CheckCircle2, CircleHelp, CornerDownRight, Lightbulb, Maximize2, Minimize2, Milestone, Pencil } from 'lucide-react';
 import { extraerMarcas } from '@jt/shared';
 
 /** Marcas de un mensaje de la junta: la propuesta se junta al terminar; la pregunta se responde ahí. */
 export interface MarcasJunta {
   enJunta?: boolean;
+  /** "Corregir" un supuesto (en la junta en curso). */
+  alCorregir?: (supuesto: string) => void;
   /** El estado de cada "Pregunta para Johan" del mensaje, en orden (en la junta). */
   preguntas?: { estado: 'abierta' | 'respondida' | 'descartada'; motivo?: 'tope' | 'repetida' | 'una_por_intervencion'; alResponder?: () => void }[];
 }
@@ -72,6 +74,14 @@ export function TextoConPropuestas({ texto, cursor = false, marcas }: { texto: s
           <span>
             <span className="block text-[10px] font-bold tracking-wide text-violet-300 uppercase">Supuesto · corrígelo si no te sirve</span>
             {s}
+            {marcas?.alCorregir && (
+              <span className="mt-1 block">
+                <button type="button" onClick={() => marcas.alCorregir!(s)}
+                  className="inline-flex items-center gap-1 rounded-md bg-violet-300/90 px-2 py-0.5 text-[11.5px] font-semibold text-neutral-950 hover:bg-violet-200">
+                  <Pencil className="size-3.5" /> Corregir
+                </button>
+              </span>
+            )}
           </span>
         </span>
       ))}

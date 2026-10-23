@@ -3,6 +3,7 @@
 // la acción real; las que llegan en una fase posterior se ven deshabilitadas con su fase. Las
 // tarjetas se ven compactas; un clic despliega su detalle, y solo una puede estar desplegada a la vez.
 import { useState, type MouseEvent, type ReactNode } from 'react';
+import { ChevronRight, Pencil } from 'lucide-react';
 import {
   AlertTriangle, Bug, ChevronDown, ExternalLink, FileCheck2, FileSearch, GitPullRequest, Megaphone, MessageCircleQuestion,
   MessagesSquare, RotateCcw, ScrollText, Send, Lightbulb,
@@ -16,11 +17,13 @@ import { cn } from '@/lib/utils';
 import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
 import { historialDecisiones, ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
-import { pedirOpinion, resolverDecision } from '@/net/api';
+import { pedirOpinionTarjeta, resolverDecision } from '@/net/api';
+import { Input } from '@/components/ui/input';
+import { TarjetaOpinion } from './Chat';
 import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { Icono } from './Icono';
 import { ICONO_AREA } from './iconos';
-import { agruparPorDia, CI, ESTADO_DECISION, TIPO_DECISION } from './formato';
+import { agruparPorDia, CI, ESTADO_DECISION, textoCorregir, TIPO_DECISION } from './formato';
 import { SeparadorDia } from './SeparadorDia';
 
 const PRIORIDAD: Record<Decision['prioridad'], string> = {
@@ -184,16 +187,81 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
           ))}
         </div>
       )}
-      {(d.supuestos ?? []).length > 0 && (
-        <div className="rounded-lg border border-dashed border-violet-300/40 bg-violet-400/8 px-2 py-1.5">
-          <p className="text-[9.5px] font-bold tracking-wide text-violet-300 uppercase">Supuestos usados</p>
-          {d.supuestos!.map((s, k) => (
-            <p key={k} className="mt-0.5 text-[11px] leading-snug text-violet-50">
-              <span className="font-semibold" style={{ color: colorDe(s.autorId) }}>{nombre(s.autorId)}:</span> {s.texto}
-            </p>
-          ))}
+      {(d.supuestos ?? []).length > 0 && <SupuestosUsados d={d} colorDe={colorDe} nombre={nombre} />}
+    </div>
+  );
+}
+
+/**
+ * "N supuestos usados", plegado; al desplegarlo, uno por línea con "Corregir", que abre el chat
+ * individual con quien lo hizo y el texto listo (lo que le digas queda en su memoria).
+ */
+function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: string) => string; nombre: (id: string) => string }) {
+  const [abierto, setAbierto] = useState(false);
+  const n = d.supuestos!.length;
+  const corregir = (autorId: string, texto: string) => {
+    const ui = useUi.getState();
+    ui.seleccionarPersonaje(autorId);
+    ui.setChat(true);
+    ui.setBorradorChat({ personajeId: autorId, texto: textoCorregir(nombre(autorId), texto) });
+  };
+  return (
+    <div className="rounded-lg border border-dashed border-violet-300/40 bg-violet-400/8 px-2 py-1.5">
+      <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto}
+        className="flex w-full items-center gap-1 text-left text-[9.5px] font-bold tracking-wide text-violet-300 uppercase">
+        <ChevronRight className={cn('size-3 transition-transform', abierto && 'rotate-90')} />
+        {n} {n === 1 ? 'supuesto usado' : 'supuestos usados'}
+      </button>
+      {abierto && d.supuestos!.map((s, k) => (
+        <div key={k} className="mt-1 flex items-start gap-1.5 text-[11px] leading-snug text-violet-50">
+          <p className="min-w-0 flex-1"><span className="font-semibold" style={{ color: colorDe(s.autorId) }}>{nombre(s.autorId)}:</span> {s.texto}</p>
+          <button type="button" title={`Corregir: abre el chat con ${nombre(s.autorId)}`} onClick={() => corregir(s.autorId, s.texto)}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] font-semibold text-violet-200 ring-1 ring-violet-300/40 hover:bg-violet-300/15">
+            <Pencil className="size-3" /> Corregir
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** "Pedir opinión a …" en la tarjeta: la idea es la tarjeta misma; el matiz es opcional. La opinión se ve aquí. */
+function OpinionDeTarjeta({ d, coordinadorId, nombre }: { d: Decision; coordinadorId: string; nombre: string }) {
+  const opinando = useUi((s) => !!s.escribiendo[coordinadorId]);
+  const [abierto, setAbierto] = useState(false);
+  const [matiz, setMatiz] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const fase = faseDe('opinion');
+  const pedir = async () => {
+    setError(null);
+    setError(await pedirOpinionTarjeta(coordinadorId, d.id, matiz));
+    setAbierto(false);
+    setMatiz('');
+  };
+  return (
+    <div className="mt-2 space-y-1.5">
+      {d.opinion && (
+        <div className="text-neutral-200">
+          {d.opinion.matiz && <p className="mb-1 text-[10.5px] text-neutral-400">Le preguntaste: «{d.opinion.matiz}»</p>}
+          <TarjetaOpinion o={d.opinion.opinion} nombre={nombre} />
         </div>
       )}
+      {opinando ? (
+        <p className="text-[11px] text-neutral-400 italic">{nombre} está escribiendo su opinión…</p>
+      ) : abierto ? (
+        <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void pedir(); }}>
+          <Input autoFocus value={matiz} onChange={(e) => setMatiz(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+            placeholder="Matiz opcional: ¿cuál harías primero?" className="h-7 border-white/10 bg-white/5 text-[11.5px] text-neutral-100 placeholder:text-neutral-500" />
+          <Button type="submit" size="sm" className="h-7 shrink-0 bg-white px-2 text-[11px] font-semibold text-neutral-900 hover:bg-white/90">Pedir</Button>
+        </form>
+      ) : (
+        <button type="button" disabled={!!fase} title={fase ? `Se conecta en la fase ${fase}` : 'Evalúa esta tarjeta con su contexto; no hace falta escribir la idea'}
+          onClick={() => setAbierto(true)}
+          className="inline-flex items-center gap-1 text-[10.5px] text-neutral-400 hover:text-white disabled:opacity-60">
+          <MessageCircleQuestion className="size-3.5" /> {d.opinion ? `Pedir otra opinión a ${nombre}` : `Pedir opinión a ${nombre}`}
+        </button>
+      )}
+      {error && <p className="text-[10.5px] text-amber-300">{error}</p>}
     </div>
   );
 }
@@ -224,7 +292,6 @@ const BotonEnlace = ({ url, children, className }: { url: string; children: Reac
 function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alternar: () => void }) {
   const coordinadorId = useMundo((s) => s.areas.find((a) => a.id === d.areaOrigenId)?.coordinadorId ?? 'juan');
   const coordinador = useMundo((s) => s.personajes[coordinadorId]);
-  const opinando = useUi((s) => !!s.escribiendo[coordinadorId]);
   const critico = useMundo((s) => d.hallazgoId ? s.hallazgos.find((h) => h.id === d.hallazgoId)?.severidad === 'critica' : false);
   const pr = useMundo((s) => (d.prUrl ? s.prs.find((p) => p.url === d.prUrl) : undefined));
   const ciRojo = pr?.estado === 'abierto' && pr.ci === 'rojo';
@@ -334,21 +401,8 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
                 <ExternalLink className="size-3.5" /> Abrir en GitHub
               </a>
             )}
-            {coordinador && (
-              <button
-                className="inline-flex items-center gap-1 text-[10.5px] text-neutral-400 hover:text-white disabled:opacity-60"
-                disabled={opinando || !!faseDe('opinion')} title={faseDe('opinion') ? `Se conecta en la fase ${faseDe('opinion')}` : undefined}
-                onClick={() => {
-                  useUi.getState().seleccionarPersonaje(coordinadorId);
-                  useUi.getState().setChat(true);
-                  void pedirOpinion(coordinadorId);
-                }}
-              >
-                <MessageCircleQuestion className="size-3.5" />
-                {opinando ? `${coordinador.nombre} está escribiendo…` : `Pedir opinión a ${coordinador.nombre}`}
-              </button>
-            )}
           </div>
+          {coordinador && <OpinionDeTarjeta d={d} coordinadorId={coordinadorId} nombre={coordinador.nombre} />}
         </div>
       )}
 
