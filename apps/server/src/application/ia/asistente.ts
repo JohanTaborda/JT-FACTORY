@@ -310,7 +310,12 @@ export function crearAsistente(deps: DepsAsistente) {
     const fecha = reloj.ahora();
     const actualizada: Decision = {
       ...d,
-      supuestos: d.supuestos!.map((x, i) => (i === indice ? { ...x, correccion: { texto: correccion, fecha } } : x)),
+      // Una corrección nueva deja sin efecto la revisión anterior ("Pedir que revise" vuelve a aparecer).
+      supuestos: d.supuestos!.map((x, i) => {
+        if (i !== indice) return x;
+        const { revision: _, ...resto } = x;
+        return { ...resto, correccion: { texto: correccion, fecha } };
+      }),
       ...(d.opinion ? { opinion: { ...d.opinion, anteriorACorreccion: true } } : {}),
     };
     const j = d.origen?.tipo === 'junta' ? almacen.leerJunta(d.origen.id) : null;
@@ -346,8 +351,10 @@ export function crearAsistente(deps: DepsAsistente) {
     // El consumo de los intentos fallidos ya quedó registrado en Uso del plan (cada llamada lo registra).
     if (!r) throw new ErrorAsistente(`${x.nombre} no pudo revisar sus propuestas: la respuesta no llegó en el formato esperado dos veces. Reintenta.`, 502);
     const revision = new Map(r.propuestas.filter((p) => suyas.some((i) => i.id === p.id)).map((p) => [p.id, p]));
+    const resultados = [...revision.values()].map((p) => (p.cambia === false ? { itemId: p.id, cambio: false, motivo: p.motivo! } : { itemId: p.id, cambio: true }));
     const actualizada: Decision = {
       ...d,
+      supuestos: d.supuestos!.map((x, i) => (i === indice ? { ...x, revision: { correccionFecha: s.correccion!.fecha, fecha: reloj.ahora(), resultados } } : x)),
       items: d.items!.map((i) => {
         const p = revision.get(i.id);
         if (!p) return i;

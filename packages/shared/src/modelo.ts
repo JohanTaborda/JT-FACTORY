@@ -143,6 +143,8 @@ export interface SupuestoJunta {
   texto: string;
   /** Johan lo corrigió en la tarjeta: su valor reemplaza al supuesto. */
   correccion?: { texto: string; fecha: string };
+  /** "Pedir que revise" para esa corrección: qué pasó con cada propuesta (se borra si Johan vuelve a corregir). */
+  revision?: { correccionFecha: string; fecha: string; resultados: { itemId: string; cambio: boolean; motivo?: string }[] };
 }
 export interface Conversacion { id: string; coordinadorId: string; mensajes: Mensaje[]; resumida: boolean }
 
