@@ -16,7 +16,13 @@ const JSON_RESUMEN_JUNTA = 'Responde solo con un objeto JSON, sin texto antes ni
   + '"acuerdos": ["acuerdo concreto"], "pendientes": ["decisión que quedó pendiente"]}. '
   + 'Un aporte por área que habló, con el id de área de la lista. Usa solo lo que está en la conversación; si no hubo acuerdos o pendientes, deja la lista vacía. '
   + 'Agrega "propuestas": [{"texto": "la propuesta", "autores": ["id de quien la propuso"], "matices": [{"personajeId": "id", "matiz": "lo que aportó"}]}] '
-  + 'con las de la lista de propuestas: fusiona las parecidas en una sola, con todos sus autores, y anota el matiz que aportó cada uno; no inventes propuestas (lista vacía si no hay).';
+  + 'con las de la lista de propuestas. Fusiona en una sola, con todos sus autores y todas sus condiciones, las que apuntan al mismo objetivo, '
+  + 'incluso si una es condición o parte de la otra; anota el matiz que aportó cada uno. Solo deja separadas las que son decisiones distintas. '
+  + 'Ejemplo de fusión: «Piloto de reservas condicionado a fusionar el PR de pagos» y «Condiciones de salida del piloto: cero errores de pago» '
+  + '→ «Piloto de reservas, condicionado a fusionar el PR de pagos y con salida si hay errores de pago». '
+  + 'Ejemplo de propuestas separadas: «Piloto de reservas con 20 clientes» y «Subir el precio del plan Pro»: son decisiones distintas. '
+  + 'No inventes propuestas (lista vacía si no hay). '
+  + 'Agrega "supuestos": [{"autorId": "id", "texto": "el supuesto"}] con los de la lista de supuestos, cada uno resumido en una sola línea corta (lista vacía si no hay).';
 
 /** El pedido a Haiku: tema, participantes con su área y la conversación (lo más reciente, si no cabe). */
 export function pedidoResumenJunta(j: Junta, participantes: ParticipanteJunta[], maxCaracteres: number): string {
@@ -26,6 +32,7 @@ export function pedidoResumenJunta(j: Junta, participantes: ParticipanteJunta[],
   let largo = lineas.reduce((n, l) => n + l.length + 1, 0);
   while (largo > maxCaracteres && desde < lineas.length - 1) largo -= lineas[desde++].length + 1;
   const propuestas = propuestasDeJunta(j);
+  const supuestos = supuestosDeJunta(j);
   const conversacion = [
     ...(desde ? [`(…se omiten los primeros ${desde} mensajes)`] : []),
     ...lineas.slice(desde),
@@ -38,6 +45,7 @@ export function pedidoResumenJunta(j: Junta, participantes: ParticipanteJunta[],
     '</junta>',
     `<conversacion>\n${conversacion}\n</conversacion>`,
     ...(propuestas.length ? [`<propuestas>\n${propuestas.map((x) => `- ${x.autorId}: ${x.texto}`).join('\n')}\n</propuestas>`] : []),
+    ...(supuestos.length ? [`<supuestos>\n${supuestos.map((x) => `- ${x.autorId}: ${x.texto}`).join('\n')}\n</supuestos>`] : []),
     `La junta terminó. Resúmela para el historial de Johan. ${JSON_RESUMEN_JUNTA}`,
   ].join('\n');
 }
@@ -46,7 +54,7 @@ export function pedidoResumenJunta(j: Junta, participantes: ParticipanteJunta[],
  * El resumen que se guarda: los participantes salen de la junta (no de la IA) y los aportes solo
  * de sus áreas, uno por área y en el orden de los participantes. El tema de Johan manda.
  */
-export function armarResumenJunta(r: Omit<ResumenJuntaIA, 'propuestas'>, j: Junta, participantes: ParticipanteJunta[], fecha: string): ResumenJunta {
+export function armarResumenJunta(r: Omit<ResumenJuntaIA, 'propuestas' | 'supuestos'> & { supuestos?: SupuestoJunta[] }, j: Junta, participantes: ParticipanteJunta[], fecha: string): ResumenJunta {
   const enJunta = j.participantes.map((id) => participantes.find((p) => p.id === id)).filter((p): p is ParticipanteJunta => !!p);
   const areas = [...new Set(enJunta.map((p) => p.areaId))];
   return {
@@ -58,7 +66,7 @@ export function armarResumenJunta(r: Omit<ResumenJuntaIA, 'propuestas'>, j: Junt
     }),
     acuerdos: r.acuerdos,
     pendientes: r.pendientes,
-    ...(supuestosDeJunta(j).length ? { supuestos: supuestosDeJunta(j) } : {}),
+    ...(elegirSupuestos(j, r.supuestos).length ? { supuestos: elegirSupuestos(j, r.supuestos) } : {}),
     generado: fecha,
   };
 }
@@ -175,7 +183,20 @@ export function propuestasDeJunta(j: Junta): { autorId: string; texto: string }[
  * de verdad propusieron); si la fusión deja fuera a alguien o no hay fusión, una por propuesta.
  * Las preguntas para Johan que no respondió quedan pendientes.
  */
-export function consolidarJunta(j: Junta, fusion: ResumenJuntaIA['propuestas'] | null, nuevoId: () => string): ConsolidadoJunta {
+/**
+ * Los supuestos que se muestran: los resumidos por Haiku (una línea cada uno) si cubren a todos los
+ * que supusieron y solo a ellos; si no, los originales.
+ */
+export function elegirSupuestos(j: Junta, resumidos: SupuestoJunta[] | null | undefined): SupuestoJunta[] {
+  const originales = supuestosDeJunta(j);
+  const autores = new Set(originales.map((s) => s.autorId));
+  const validos = (resumidos ?? []).filter((s) => autores.has(s.autorId));
+  return validos.length && [...autores].every((a) => validos.some((s) => s.autorId === a)) ? validos : originales;
+}
+
+export function consolidarJunta(
+  j: Junta, fusion: ResumenJuntaIA['propuestas'] | null, nuevoId: () => string, supuestosResumidos?: SupuestoJunta[] | null,
+): ConsolidadoJunta {
   const crudas = propuestasDeJunta(j);
   const proponentes = new Set(crudas.map((p) => p.autorId));
   const fusionadas = (fusion ?? [])
@@ -183,7 +204,7 @@ export function consolidarJunta(j: Junta, fusion: ResumenJuntaIA['propuestas'] |
     .filter((f) => f.autores.length);
   const cubre = fusionadas.length > 0 && [...proponentes].every((a) => fusionadas.some((f) => f.autores.includes(a)));
   const base = cubre ? fusionadas : crudas.map((p) => ({ texto: p.texto, autores: [p.autorId], matices: [] }));
-  const supuestos = supuestosDeJunta(j);
+  const supuestos = elegirSupuestos(j, supuestosResumidos);
   return {
     items: base.map((x): ItemPropuesta => ({ id: nuevoId(), ...x, estado: 'pendiente' })),
     preguntas: preguntasPendientes(j.mensajes),

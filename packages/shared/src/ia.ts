@@ -94,6 +94,8 @@ export const esquemaResumenJunta = z.object({
     autores: z.array(z.string().min(1)).min(1),
     matices: z.array(z.object({ personajeId: z.string().min(1), matiz: z.string().min(1) })).default([]),
   })).default([]),
+  /** Los supuestos de la junta, cada uno resumido en una sola línea. */
+  supuestos: z.array(z.object({ autorId: z.string().min(1), texto: z.string().min(1) })).default([]),
 });
 
 export type ResumenJuntaIA = z.infer<typeof esquemaResumenJunta>;

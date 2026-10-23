@@ -5,6 +5,7 @@
 import type { AreaId, ConfigModelos, Metricas, Conversacion, Decision, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
 import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion, extraerPropuestas, mencionesDe, preguntasDeJunta, turnosDe } from '@jt/shared';
 import { decisionesDePropuestas } from '../../domain/ia/propuestas';
+import { ideaDeTarjeta } from '../../domain/ia/opinion';
 import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
@@ -233,23 +234,43 @@ export function crearAsistente(deps: DepsAsistente) {
     return { memorias: memorias.length };
   }
 
-  /** Opinión formal: JSON validado con Zod (al menos un riesgo); si no cumple, un reintento. */
-  async function opinion(personajeId: string, idea?: string): Promise<OpinionFormal> {
+  /**
+   * Opinión formal: JSON validado con Zod (al menos un riesgo); si no cumple, un reintento. Desde
+   * una tarjeta (`decisionId`), la idea es la tarjeta con su contexto, `idea` es un matiz opcional y
+   * la opinión queda en la tarjeta.
+   */
+  async function opinion(personajeId: string, idea?: string, decisionId?: string): Promise<OpinionFormal> {
     const x = personaje(personajeId);
-    const c = almacen.leerConversacion(x.id);
-    const sobre = idea?.trim() || [...(c?.mensajes ?? [])].reverse().find((m) => m.rol === 'gerente')?.texto;
+    const tarjeta = decisionId ? almacen.leerDecisiones().find((d) => d.id === decisionId) : undefined;
+    if (decisionId && !tarjeta) throw new ErrorAsistente('La tarjeta no existe.', 404);
+    let sobre: string | undefined;
+    if (tarjeta) {
+      sobre = ideaDeTarjeta(tarjeta, {
+        junta: tarjeta.origen?.tipo === 'junta' ? almacen.leerJunta(tarjeta.origen.id) : null,
+        pr: tarjeta.prUrl ? almacen.leerPrs().find((pr) => pr.url === tarjeta.prUrl) : undefined,
+        nombreDe: (id) => nombreDe(id), ahora: reloj.ahora(), matiz: idea,
+      });
+    } else {
+      const c = almacen.leerConversacion(x.id);
+      sobre = idea?.trim() || [...(c?.mensajes ?? [])].reverse().find((m) => m.rol === 'gerente')?.texto;
+    }
     if (!sobre) throw new ErrorAsistente('Escribe primero la idea que quieres que evalúe.', 400);
     const o = await pedirJson({
       uso: 'opinion', personajeId: x.id, modelo: modelos.usos.opinion, sistema: sistemaDe(x),
-      mensaje: `${contextoDe(x)}\n<idea>\n${sobre}\n</idea>\nJohan te pide tu opinión formal sobre esta idea, desde tu área. ${JSON_OPINION}`,
+      mensaje: `${contextoDe(x)}\n<idea>\n${sobre}\n</idea>\n`
+        + `Johan te pide tu opinión formal sobre ${tarjeta ? 'esta tarjeta de su bandeja' : 'esta idea'}, desde tu área. ${JSON_OPINION}`,
     }, (v) => esquemaOpinionFormal.safeParse(v));
     if (!o) throw new ErrorAsistente('La opinión no llegó en el formato esperado. Intenta de nuevo.', 502);
+    const fecha = reloj.ahora();
+    const conOpinion = tarjeta && { ...tarjeta, opinion: { personajeId: x.id, fecha, opinion: o, ...(idea?.trim() ? { matiz: idea.trim() } : {}) } };
     almacen.guardar({
+      ...(conOpinion ? { decisiones: [conOpinion] } : {}),
       memorias: [{
-        id: `m-${nuevoId()}`, coordinadorId: x.id, tipo: 'opinion', importancia: 3, fecha: reloj.ahora(),
-        contenido: `Opinión formal sobre «${sobre.slice(0, 120)}»: ${o.veredicto}. ${o.recomendacion}`,
+        id: `m-${nuevoId()}`, coordinadorId: x.id, tipo: 'opinion', importancia: 3, fecha,
+        contenido: `Opinión formal sobre ${tarjeta ? `la tarjeta «${tarjeta.titulo}»` : `«${sobre.slice(0, 120)}»`}: ${o.veredicto}. ${o.recomendacion}`,
       }],
     });
+    if (conOpinion) publicador.publicar({ tipo: 'decision.actualizada', decision: conOpinion });
     return o;
   }
 
@@ -399,10 +420,10 @@ export function crearAsistente(deps: DepsAsistente) {
    * Al terminar, un solo hito de Actividad y, si quedaron propuestas o preguntas para Johan sin
    * responder, una sola tarjeta "Propuestas de la junta «tema»". Solo una vez por junta.
    */
-  function cerrarJunta(j: Junta, fusion: Parameters<typeof consolidarJunta>[1]) {
+  function cerrarJunta(j: Junta, fusion: Parameters<typeof consolidarJunta>[1], supuestosResumidos: Parameters<typeof consolidarJunta>[3] = null) {
     if (almacen.leerDecisiones().some((d) => d.origen?.tipo === 'junta' && d.origen.id === j.id)) return;
     const ahora = reloj.ahora();
-    const consolidado = consolidarJunta(j, fusion, () => `i-${nuevoId()}`);
+    const consolidado = consolidarJunta(j, fusion, () => `i-${nuevoId()}`, supuestosResumidos);
     const d = decisionDeJunta(j, consolidado, `d-${nuevoId()}`, ahora);
     const hito = hitoJunta(j, consolidado);
     almacen.guardar({
@@ -422,12 +443,14 @@ export function crearAsistente(deps: DepsAsistente) {
     const participantes = j.participantes.map((pid) => personajes[pid]).filter((x): x is PersonajeIA => !!x);
     let final: Junta;
     let fusion: Parameters<typeof consolidarJunta>[1] = null;
+    let supuestosResumidos: Parameters<typeof consolidarJunta>[3] = null;
     try {
       const r = await pedirJson({
         uso: 'memoria', modelo: modelos.usos.memoria, sistema: SISTEMA_RESUMEN_JUNTA,
         mensaje: pedidoResumenJunta(j, participantes, caracteresDe(p.historial * 4)),
       }, (v) => esquemaResumenJunta.safeParse(v));
       fusion = r?.propuestas ?? null;
+      supuestosResumidos = r?.supuestos ?? null;
       final = r
         ? { ...j, resumenEstado: 'listo', resumen: armarResumenJunta(r, j, participantes, reloj.ahora()) }
         : { ...j, resumenEstado: 'no_disponible', resumenMotivo: 'El resumen no llegó en el formato esperado.' };
@@ -439,7 +462,7 @@ export function crearAsistente(deps: DepsAsistente) {
       ...(final.resumen ? { memorias: memoriasDeJunta(final, final.resumen, reloj.ahora(), () => `m-${nuevoId()}`) } : {}),
     });
     publicarJunta(final);
-    if (alTerminar) cerrarJunta(final, fusion);
+    if (alTerminar) cerrarJunta(final, fusion, supuestosResumidos);
     return final;
   }
 

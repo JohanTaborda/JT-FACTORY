@@ -1,6 +1,8 @@
 // Modelo de datos de JT Factory (sección "Modelo de datos" del documento): 14 entidades,
 // sin tareas ni métricas simuladas. Lo usan el servidor, la base de datos y la escena 3D.
 
+import type { OpinionFormal } from './vista';
+
 export type AreaId =
   | 'gerencia' | 'producto' | 'desarrollo' | 'qa' | 'auditoria'
   | 'devsecops' | 'revops' | 'administracion';
@@ -92,6 +94,8 @@ export interface Decision {
   preguntas?: PreguntaJohan[];
   /** "Supuestos usados" en la junta, para que Johan los corrija si no le sirven. */
   supuestos?: SupuestoJunta[];
+  /** La opinión formal pedida desde la tarjeta: se muestra en la tarjeta misma. */
+  opinion?: { personajeId: string; fecha: string; opinion: OpinionFormal; matiz?: string };
   resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 

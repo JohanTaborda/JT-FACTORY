@@ -10,7 +10,7 @@ import { ErrorAccesoIA } from '../../../ports/modelo-ia';
 export interface RutasIA {
   conversar(personajeId: string, texto: string, alFragmento?: (t: string) => void): Promise<Mensaje>;
   cerrar(personajeId: string): Promise<{ memorias: number }>;
-  opinion(personajeId: string, idea?: string): Promise<OpinionFormal>;
+  opinion(personajeId: string, idea?: string, decisionId?: string): Promise<OpinionFormal>;
   convocar(participantes: string[], tema?: string): Junta;
   mensajeJunta(id: string, texto: string, alFragmento?: (autorId: string, t: string, paraId?: string) => void, opciones?: OpcionesMensajeJunta): Promise<Junta>;
   terminarJunta(id: string): { junta: Junta; resumen: Promise<Junta> };
@@ -64,7 +64,7 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
     const cuerpo = esquemaPedirOpinion.safeParse(req.body ?? {});
     if (!cuerpo.success) return reply.code(400).send({ error: 'La idea es demasiado larga.' });
     try {
-      return { opinion: await ia.opinion(req.params.id, cuerpo.data.idea) };
+      return { opinion: await ia.opinion(req.params.id, cuerpo.data.idea, cuerpo.data.decisionId) };
     } catch (e) {
       const { status, mensaje } = errorParaJohan(e);
       return reply.code(status).send({ error: mensaje });

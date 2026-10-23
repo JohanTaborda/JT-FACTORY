@@ -26,6 +26,8 @@ export const esquemaMensajeJunta = esquemaMensajeChat.extend({
 /** Opinión formal sobre una idea (si no viene, se evalúa lo último de la conversación). */
 export const esquemaPedirOpinion = z.object({
   idea: z.string().trim().max(4000).optional(),
+  /** Desde una tarjeta de la bandeja: la idea es la tarjeta y `idea` es un matiz opcional. */
+  decisionId: z.string().min(1).max(100).optional(),
 });
 
 export const esquemaConvocarJunta = z.object({
