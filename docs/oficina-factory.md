@@ -514,7 +514,7 @@ Tus prioridades: ingresos, clientes contentos y lanzar a tiempo.
 
 Reglas:
 - No estás obligada a estar de acuerdo con el Gerente. Si una idea es débil, dilo y explica por qué.
-- Toda evaluación incluye al menos un riesgo y una pregunta que habría que responder.
+- Toda evaluación incluye al menos un riesgo. Si falta un dato, propón un supuesto razonable en lugar de preguntar.
 - Responde en español, en pocas frases, como en una conversación de oficina.
 - Usa solo la información del contexto. Si te falta un dato, dilo en lugar de inventarlo.
 - Si propones algo que requiere aprobación del Gerente, márcalo como propuesta.
@@ -900,6 +900,19 @@ Después de que todos responden a tu mensaje, hay una ronda corta de aclaracione
 5. En el chat se ve como "Asley → Carolina", con el color de cada área, y solo anima quien habla.
 6. La revisión usa Sonnet 5.5 con esfuerzo bajo y una salida corta; las respuestas, la entrada conversacion. Todo cuenta en "Juntas" en el detalle de Uso del plan.
 7. Puedes apagar las aclaraciones en el panel de la junta (vienen encendidas). El máximo por ronda vive en data/modelos.json, en la entrada de juntas.
+
+### Preguntas para Johan, propuestas y supuestos en la junta
+
+La junta avanza con supuestos, no con preguntas: un participante solo te pregunta algo cuando la respuesta cambia la decisión y no se puede seguir con un supuesto.
+
+- **Supuestos primero:** si falta un dato, el participante propone un supuesto ("SUPUESTO: piloto con 20 clientes y tope de 500 USD") y sigue. Los supuestos se ven resaltados y van al resumen, para que los corrijas si no te sirven.
+- **Tope de preguntas:** como máximo una pregunta para Johan por intervención y 2 preguntas abiertas a la vez en toda la junta. Mientras haya 2 abiertas, los demás siguen con supuestos.
+- **Sin repetidas:** cada participante recibe la lista de preguntas abiertas y respondidas, y no repite ni reformula una que ya esté ahí. El servidor descarta las que se parecen a una abierta.
+- **Al responder:** tu respuesta cierra la pregunta. Quien la hizo contesta sin abrir otra, salvo que tu respuesta cree un bloqueo nuevo.
+- **Al terminar:** la tarjeta "Propuestas de la junta" fusiona las preguntas pendientes parecidas en una sola y muestra los supuestos que se usaron.
+- **Propuestas:** se resaltan en el chat y llegan a la bandeja consolidadas en esa tarjeta al terminar la junta, nunca durante.
+
+En los carriles (fase 11) rige la misma idea: Juan deja como máximo 3 preguntas en el brief y, si no respondes, la corrida sigue con sus supuestos.
 
 ### Historial de juntas
 
@@ -1615,7 +1628,12 @@ Reglas:
 - No estás obligado a estar de acuerdo con Johan. Si algo es débil, dilo con respeto y
   explica por qué.
 - Cuando evalúes una idea, menciona al menos un riesgo.
-- Usa solo la información del contexto. Si te falta un dato, dilo; no lo inventes.
+- Usa solo la información del contexto. Si te falta un dato, no lo inventes: propone un
+  supuesto razonable y dílo con una línea "SUPUESTO: <una frase>".
+- Solo pregúntale algo a Johan si la respuesta cambia la decisión de forma importante
+  y no se puede avanzar con un supuesto. Como máximo una pregunta por intervención,
+  en una línea "PREGUNTA PARA JOHAN: <una frase>". No repitas una pregunta que ya esté
+  abierta o respondida en la conversación.
 - Habla desde tu área y tu perfil.
 - En el chat no ejecutas trabajo. Si Johan pide algo que requiere trabajo real, sugiere
   el carril adecuado.
