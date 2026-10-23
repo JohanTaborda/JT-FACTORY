@@ -10,7 +10,7 @@ import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
 import { armarResumenJunta, consolidarJunta, contextoPreguntasJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
 import { memoriasDeResumen, seleccionarMemorias } from '../../domain/ia/memorias';
-import { armarSistema, caracteresDe } from '../../domain/ia/prompt';
+import { armarSistema, caracteresDe, sistemaRevision } from '../../domain/ia/prompt';
 import { FUENTES_PENDIENTES } from '../../domain/office/metrics';
 import type { ConversacionGuardada } from '../../ports/almacen';
 import { ErrorAccesoIA, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../ports/modelo-ia';
@@ -333,7 +333,7 @@ export function crearAsistente(deps: DepsAsistente) {
     const propuestas = await Promise.all(participantes.map(async (x) => {
       let revision: RevisionAclaracion | null = null;
       try {
-        const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: config.revision, sistema: sistemaDe(x), mensaje: pedidoRevision(x, j.tema, respuestas, participantes) });
+        const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: config.revision, sistema: sistemaRevision(x.perfil, x), mensaje: pedidoRevision(x, j.tema, respuestas, participantes) });
         const v = esquemaRevisionAclaracion.safeParse(extraerJson(r.texto));
         revision = v.success ? v.data : null;           // fuera de formato: no pregunta (sin reintento)
       } catch (e) {
