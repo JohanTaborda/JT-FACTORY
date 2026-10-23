@@ -4,7 +4,7 @@
 
 import { create } from 'zustand';
 import type {
-  Alertas, Area, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, EstadoServidor, FuentesPendientes, Hallazgo, IssueSentry,
+  Alertas, Area, ConsumoPlan, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, EstadoServidor, FuentesPendientes, Hallazgo, IssueSentry,
   Junta, LineaActividad, MensajeMundo, Metricas, Niveles, OpinionFormal, Personaje, Peticion, PullRequest, SemanaEntregas,
 } from '@jt/shared';
 import { ahora } from '@jt/shared';
@@ -15,8 +15,10 @@ export type PersonajeMundo = Personaje | Coordinador;
 
 /** Foto completa de la oficina: GET /api/estado más el elenco de data/ (o la foto de ejemplo en Demostración). */
 export interface FotoMundo {
-  /** Conexiones del servidor (GitHub), para la insignia. Sin él (Demostración), todo está bien. */
+  /** Conexiones del servidor (GitHub y Claude), para la insignia. Sin él (Demostración), todo está bien. */
   servidor?: EstadoServidor;
+  /** Consumo de la semana frente al tope (Uso del plan). Sin él (Demostración), sale de las métricas. */
+  consumo?: ConsumoPlan;
   metricas: Metricas;
   /** Color de cada contador según el servidor. Sin él (Demostración), el navegador aplica las reglas. */
   niveles?: Niveles;
@@ -53,8 +55,10 @@ interface MundoState {
   cargado: boolean;
   /** Estado de la conexión con el servidor (insignia de la barra superior). */
   conexion: 'en_linea' | 'sin_conexion';
-  /** Lo que el servidor sabe de sus conexiones: por ejemplo, si GitHub rechaza el token. */
+  /** Lo que el servidor sabe de sus conexiones: por ejemplo, si GitHub o Claude rechazan el token. */
   servidor: EstadoServidor;
+  /** Consumo de la semana (Uso del plan), con su detalle por uso y por personaje. */
+  consumo: ConsumoPlan | null;
   /** Sesión con el servidor: mientras sea "requerida" se muestra el inicio de sesión. */
   sesion: 'revisando' | 'requerida' | 'activa';
   metricas: Metricas;
@@ -74,6 +78,8 @@ interface MundoState {
   conversaciones: Record<string, Conversacion>;
   /** Junta en curso o la última que terminó (solo hay una a la vez). */
   junta: Junta | null;
+  /** Juntas que terminaron en esta sesión, la más reciente primero: refrescan el historial (y son el de la Demostración). */
+  juntasTerminadas: Junta[];
   peticiones: Peticion[];
   hallazgos: Hallazgo[];
   corridas: Corrida[];
@@ -102,6 +108,10 @@ interface MundoState {
   terminarEntrega: (id: string) => void;
   agregarMensaje: (coordinadorId: string, mensaje: Conversacion['mensajes'][number]) => void;
   actualizarUltimoMensaje: (coordinadorId: string, texto: string) => void;
+  /** Quita la última burbuja (por ejemplo, la respuesta que no llegó por un error). */
+  quitarUltimoMensaje: (coordinadorId: string) => void;
+  /** La conversación se cerró en el servidor y quedó como memoria: el chat empieza de nuevo. */
+  olvidarConversacion: (coordinadorId: string) => void;
   agregarActividad: (linea: Omit<LineaActividad, 'id' | 'fecha'>) => void;
   agregarOpinion: (coordinadorId: string, opinion: OpinionFormal) => void;
 }
@@ -111,7 +121,7 @@ const METRICAS_VACIAS: Metricas = {
   erroresProduccion: 0, usuariosAfectados24h: 0, hallazgosAbiertos: 0, hallazgosCriticos: 0, usoPlanSemana: 0, esperanAJohan: 0,
 };
 const ALERTAS_VACIAS: Alertas = {
-  colaMaxHoras: 24, prMaxDias: 2, decisionMaxHoras: 24, usoPlanAviso: 80, usoPlanPausa: 100, reintentosMax: 3, sentryUmbralUsuarios: 10, tokenAvisoDias: 30,
+  colaMaxHoras: 24, prMaxDias: 2, decisionMaxHoras: 24, usoPlanAviso: 80, usoPlanPausa: 100, usoPlanTopeSemanal: 2_000_000, reintentosMax: 3, sentryUmbralUsuarios: 10, tokenAvisoDias: 30,
 };
 
 let contador = 0;
@@ -175,6 +185,7 @@ export const useMundo = create<MundoState>()((set, get) => {
     cargado: false,
     conexion: 'sin_conexion',
     servidor: { github: 'ok' },
+    consumo: null,
     sesion: 'revisando',
     metricas: METRICAS_VACIAS,
     niveles: null,
@@ -191,6 +202,7 @@ export const useMundo = create<MundoState>()((set, get) => {
     actividad: [],
     conversaciones: {},
     junta: null,
+    juntasTerminadas: [],
     peticiones: [],
     hallazgos: [],
     corridas: [],
@@ -205,6 +217,7 @@ export const useMundo = create<MundoState>()((set, get) => {
       cargado: true,
       conexion: 'en_linea',
       servidor: foto.servidor ?? { github: 'ok' },
+      consumo: foto.consumo ?? null,
       sesion: 'activa',
       metricas: foto.metricas,
       niveles: foto.niveles ?? null,
@@ -282,7 +295,10 @@ export const useMundo = create<MundoState>()((set, get) => {
         case 'decision.nueva':
           if (s.decisiones.some((d) => d.id === m.decision.id)) return;
           set({ decisiones: [...s.decisiones, m.decision] });
-          s.agregarActividad({ areaId: m.decision.areaOrigenId, texto: `Llegó a la bandeja: ${m.decision.titulo}`, etiqueta: 'DECISIÓN' });
+          // La tarjeta de una junta no anota línea propia: su hito ("Junta terminada…") llega aparte.
+          if (m.decision.origen?.tipo !== 'junta') {
+            s.agregarActividad({ areaId: m.decision.areaOrigenId, texto: `Llegó a la bandeja: ${m.decision.titulo}`, etiqueta: 'DECISIÓN' });
+          }
           break;
         case 'decision.actualizada':
           set({ decisiones: s.decisiones.map((d) => (d.id === m.decision.id ? m.decision : d)) });
@@ -300,8 +316,25 @@ export const useMundo = create<MundoState>()((set, get) => {
         case 'servidor.estado':
           set({ servidor: m.servidor });
           break;
-        case 'junta.actualizada':
-          set({ junta: m.junta });
+        case 'consumo.actualizado':
+          set({ consumo: m.consumo });
+          break;
+        case 'junta.actualizada': {
+          // El resumen de una junta llega después de terminarla: si ya hay otra en curso, no la reemplaza.
+          const otraEnCurso = s.junta && s.junta.id !== m.junta.id && s.junta.estado !== 'terminada';
+          set({
+            ...(otraEnCurso ? {} : { junta: m.junta }),
+            ...(m.junta.estado === 'terminada'
+              ? { juntasTerminadas: [m.junta, ...s.juntasTerminadas.filter((j) => j.id !== m.junta.id)] }
+              : {}),
+          });
+          break;
+        }
+        case 'junta.eliminada':
+          set({
+            juntasTerminadas: s.juntasTerminadas.filter((j) => j.id !== m.id),
+            ...(s.junta?.id === m.id ? { junta: null } : {}),
+          });
           break;
         case 'hallazgo.nuevo':
         case 'hallazgo.actualizado':
@@ -364,6 +397,17 @@ export const useMundo = create<MundoState>()((set, get) => {
       const mensajes = [...c.mensajes];
       mensajes[mensajes.length - 1] = { ...mensajes[mensajes.length - 1], texto };
       return { conversaciones: { ...s.conversaciones, [coordinadorId]: { ...c, mensajes } } };
+    }),
+
+    quitarUltimoMensaje: (coordinadorId) => set((s) => {
+      const c = s.conversaciones[coordinadorId];
+      if (!c) return {};
+      return { conversaciones: { ...s.conversaciones, [coordinadorId]: { ...c, mensajes: c.mensajes.slice(0, -1) } } };
+    }),
+
+    olvidarConversacion: (coordinadorId) => set((s) => {
+      const { [coordinadorId]: _, ...resto } = s.conversaciones;
+      return { conversaciones: resto };
     }),
 
     agregarOpinion: (coordinadorId, opinion) => set((s) => ({

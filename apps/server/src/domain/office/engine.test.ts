@@ -257,3 +257,41 @@ describe('motor: alertas del token de GitHub', () => {
     expect(renovado.decisiones[0]).toMatchObject({ id: d.id, estado: 'cerrada', resultado: 'El token de GitHub se renovó: ya no vence pronto.' });
   });
 });
+
+describe('motor: alertas de Claude y del uso del plan', () => {
+  const revisar = (decisiones: Decision[], otras: Parameters<typeof revisarAlertas>[3]) =>
+    revisarAlertas({ prs: [], decisiones }, { ...ctx(), nuevoId: ids('c') }, null, otras);
+
+  it('token de Claude inválido: alerta urgente; se cierra cuando vuelve a funcionar', () => {
+    const d = revisar([], { claude: { estado: 'invalido', huella: 'c1' } }).decisiones[0];
+    expect(d).toMatchObject({ tipo: 'alerta', prioridad: 'urgente', alerta: { clave: 'token_claude_acceso' } });
+    expect(revisar([{ ...d, estado: 'archivada' }], { claude: { estado: 'invalido', huella: 'c1' } }).decisiones).toEqual([]);
+    expect(revisar([d], { claude: { estado: 'ok', huella: 'c2' } }).decisiones[0]).toMatchObject({
+      id: d.id, estado: 'cerrada', resultado: 'El token de Claude volvió a funcionar.',
+    });
+  });
+
+  it('token de Claude por vencer: aviso 30 días antes (CLAUDE_TOKEN_FECHA + 1 año)', () => {
+    const c = revisar([], { claude: { estado: 'ok', huella: 'c1', vence: '2026-11-05T00:00' } });
+    expect(c.decisiones[0]).toMatchObject({ alerta: { clave: 'token_claude_vence' }, titulo: 'El token del plan de Claude vence en 15 días' });
+    expect(revisar([], { claude: { estado: 'ok', huella: 'c1', vence: '2027-10-20T00:00' } }).decisiones).toEqual([]);
+  });
+
+  it('uso del plan: aviso al pasar del 80 %; al 100 %, la pausa de carriles (aunque el aviso se haya archivado)', () => {
+    const semana = '2026-10-19T00:00';
+    expect(revisar([], { usoPlan: { porcentaje: 80, semana } }).decisiones).toEqual([]);
+    const aviso = revisar([], { usoPlan: { porcentaje: 85, semana } }).decisiones[0];
+    expect(aviso).toMatchObject({ alerta: { clave: 'uso_plan', condicion: `${semana}:aviso` }, prioridad: 'alta' });
+    const archivado = { ...aviso, estado: 'archivada' as const };
+    expect(revisar([archivado], { usoPlan: { porcentaje: 90, semana } }).decisiones).toEqual([]);
+    const pausa = revisar([archivado], { usoPlan: { porcentaje: 100, semana } }).decisiones[0];
+    expect(pausa).toMatchObject({ prioridad: 'urgente', alerta: { condicion: `${semana}:pausa` } });
+    expect(pausa.titulo).toContain('carriles en pausa');
+  });
+
+  it('sin dato de Claude o del uso no toca sus alertas', () => {
+    const d = revisar([], { claude: { estado: 'invalido', huella: 'c1' } }).decisiones[0];
+    expect(revisar([d], {}).decisiones).toEqual([]);
+    expect(revisar([d], undefined).decisiones).toEqual([]);
+  });
+});

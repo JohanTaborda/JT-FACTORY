@@ -1,6 +1,6 @@
 // Distribución de la interfaz: barra superior, decisiones a la izquierda y, a la derecha,
 // el pedido, el personaje seleccionado y la actividad. En modo Contemplar se ocultan los
-// paneles. Esc cierra el chat o la selección y vuelve a la vista general.
+// paneles. Esc reduce el chat expandido, cierra el chat o la selección y vuelve a la vista general.
 import { useEffect } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ordenarDecisiones, useMundo } from '@/store/mundo';
@@ -15,6 +15,8 @@ import { MeetingPanel } from './MeetingPanel';
 import { TableroDialog } from './TableroDialog';
 import { BriefDialog } from './BriefDialog';
 import { DetalleContador } from './DetalleContador';
+import { JuntaDialog } from './HistorialJuntas';
+import { ConversacionDialog } from './ConversacionDialog';
 import { Giro, Legend } from './Legend';
 import { Icono } from './Icono';
 import { Login } from './Login';
@@ -26,7 +28,10 @@ function useTeclaEsc() {
     const alPresionar = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       const ui = useUi.getState();
-      if (ui.contemplar) ui.setContemplar(false);
+      if (ui.juntaAbierta) ui.abrirJunta(null);
+      else if (ui.conversacionAbierta) ui.abrirConversacion(null);
+      else if (ui.chatExpandido) ui.setChatExpandido(false);
+      else if (ui.contemplar) ui.setContemplar(false);
       else if (ui.chatAbierto) ui.setChat(false);
       else ui.cerrar();
     };
@@ -95,6 +100,8 @@ export function Interfaz() {
         <TableroDialog />
         <BriefDialog />
         <DetalleContador />
+        <JuntaDialog />
+        <ConversacionDialog />
         <SinServidor />
         {pideSesion && <Login />}
       </div>

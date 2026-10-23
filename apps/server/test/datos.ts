@@ -6,7 +6,7 @@ import type { PrRemoto } from '../src/domain/office/engine';
 export const AHORA = '2026-10-20T10:00';
 
 export const ALERTAS: Alertas = {
-  colaMaxHoras: 24, prMaxDias: 2, decisionMaxHoras: 24, usoPlanAviso: 80, usoPlanPausa: 100,
+  colaMaxHoras: 24, prMaxDias: 2, decisionMaxHoras: 24, usoPlanAviso: 80, usoPlanPausa: 100, usoPlanTopeSemanal: 2_000_000,
   reintentosMax: 3, sentryUmbralUsuarios: 10, tokenAvisoDias: 30,
 };
 

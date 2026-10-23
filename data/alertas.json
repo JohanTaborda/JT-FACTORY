@@ -4,6 +4,7 @@
   "decisionMaxHoras": 24,
   "usoPlanAviso": 80,
   "usoPlanPausa": 100,
+  "usoPlanTopeSemanal": 2000000,
   "reintentosMax": 3,
   "sentryUmbralUsuarios": 10,
   "tokenAvisoDias": 30

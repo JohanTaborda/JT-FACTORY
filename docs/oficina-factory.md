@@ -272,7 +272,8 @@ interface Personaje {
 
 interface Coordinador extends Personaje {
   perfil: string;                 // bloques <trabajo> y <conversacion>
-  modeloIA: string;               // nombre del modelo de Claude a usar en el chat
+  modeloIA?: string;              // derivados: la web los llena al cargar desde la entrada
+  esfuerzoIA?: string;            // conversacion de data/modelos.json, para el chip; no se guardan
 }
 
 type TipoDecision =
@@ -380,7 +381,10 @@ interface PasoCarril {
   id: string;
   areaId: AreaId;
   agenteId: string;               // coordinador o especialista que ejecuta el paso
-  modelo: 'haiku' | 'sonnet' | 'opus';
+  modelo: string;                 // identificador exacto, p. ej. 'claude-sonnet-5-5'
+  esfuerzo: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  escalaA?: { modelo: string; esfuerzo: 'low' | 'medium' | 'high' | 'xhigh' | 'max' };
+  respaldo?: string[];            // cadena de fallbackModel si el modelo llega a su límite
   herramientas: string[];         // herramientas permitidas en este paso
   requiereAprobacion: boolean;    // la corrida se detiene hasta que Johan apruebe
   obligatorio: boolean;           // false = paso opcional que Juan puede sumar o quitar
@@ -473,7 +477,7 @@ No hay azar ni eventos inventados: solo reglas sobre datos reales, que crean dec
 - El CI de un PR falla: aviso en la actividad y la corrida vuelve a Desarrollo.
 - El uso del plan pasa del 80 % del tope semanal: aviso; al 100 % se pausan los carriles.
 - Un issue de Sentry supera el umbral: se crea un hallazgo.
-- El token del plan o el de GitHub vence en menos de 30 días: aviso. Si el token de GitHub deja de funcionar, alerta inmediata.
+- El token del plan o el de GitHub vence en menos de 30 días: aviso. Si el token de GitHub deja de funcionar, alerta inmediata. El token de Claude se verifica con una llamada mínima (Haiku 5.5, esfuerzo bajo, cuenta como "verificación" en el uso del plan): al arrancar solo si la última verificación tiene más de 12 horas o el token cambió (queda guardada en la base), cuando pulsas Verificar conexión y, si un chat falla por el token, la alerta llega en ese momento.
 
 ### El reloj
 
@@ -510,7 +514,7 @@ Tus prioridades: ingresos, clientes contentos y lanzar a tiempo.
 
 Reglas:
 - No estás obligada a estar de acuerdo con el Gerente. Si una idea es débil, dilo y explica por qué.
-- Toda evaluación incluye al menos un riesgo y una pregunta que habría que responder.
+- Toda evaluación incluye al menos un riesgo. Si falta un dato, propón un supuesto razonable en lugar de preguntar.
 - Responde en español, en pocas frases, como en una conversación de oficina.
 - Usa solo la información del contexto. Si te falta un dato, dilo en lugar de inventarlo.
 - Si propones algo que requiere aprobación del Gerente, márcalo como propuesta.
@@ -529,7 +533,7 @@ Cuando pides una evaluación formal de una idea, el coordinador responde con una
 }
 ```
 
-Valida esta respuesta con Zod antes de usarla. Si no cumple el formato, reintenta una vez.
+El formato JSON se pide en el prompt y la respuesta se valida con Zod antes de usarla; si no cumple, reintenta una vez y exige al menos un riesgo. No se usa la salida estructurada del SDK porque necesita un turno extra y el chat corre en un solo turno, sin herramientas. Si pides la opinión desde una tarjeta de la bandeja ("Pedir opinión a …"), no hace falta escribir nada: la idea que se evalúa es la tarjeta misma, con su contexto (las propuestas, supuestos y preguntas de una junta y su resumen, o el PR, la alerta o el hallazgo), más un campo opcional para agregar un matiz. La opinión se muestra en la tarjeta. Si escribiste un matiz, la respuesta a ese matiz va primero, en 2 o 3 frases. La opinión es breve: como máximo 3 razones y 3 riesgos, de una frase cada uno, y una recomendación corta. No lleva marcas de chat (SUPUESTO, PROPUESTA, PREGUNTA PARA JOHAN); si se apoya en un supuesto, va en un campo propio.
 
 ### Memoria
 
@@ -547,15 +551,30 @@ Valida esta respuesta con Zod antes de usarla. Si no cumple el formato, reintent
 
 ### Modelos y consumo
 
-Todo pasa por tu plan Max, así que no hay precio por token: lo que se gasta es el límite de uso del plan, el mismo que usas en Claude Code. Por eso cada tarea usa el modelo más pequeño que la haga bien.
+Todo pasa por tu plan Max, así que no hay precio por token: lo que se gasta es el límite de uso del plan, el mismo que usas en Claude Code. Por eso el modelo y el esfuerzo se eligen por paso, no por área: más capacidad donde un error cuesta caro y menos donde el trabajo es simple. El esfuerzo es la opción effort del Agent SDK (low, medium, high, xhigh o max).
 
-| Uso | Modelo | Motivo |
-| --- | --- | --- |
-| Conversaciones y opiniones formales con coordinadores y especialistas | Sonnet | Es lo que más usas; necesita criterio y buen tono |
-| Brief de cada petición (Juan) | Sonnet | Un buen brief ahorra vueltas y errores en todos los pasos siguientes |
-| Resúmenes de memoria y textos cortos de la bandeja | Haiku | Volumen alto, poca complejidad |
-| Specs, implementación, pruebas y revisión de seguridad en los carriles | Sonnet | Trabajo real sobre código; el modelo se fija por paso en cada carril |
-| Diseño o arquitectura muy difíciles | Opus, solo si lo apruebas | Consume mucho más del límite; nunca va por defecto |
+| Uso | Modelo | Esfuerzo | Motivo |
+| --- | --- | --- | --- |
+| Conversaciones, juntas y opinión formal | Sonnet 5.5 | Medio | Es lo que más usas; necesita criterio y buen tono |
+| Resúmenes de memoria y textos cortos de la bandeja | Haiku 5.5 | Bajo | Volumen alto, poca complejidad |
+| Gerencia: brief de Juan | Sonnet 5.5 | Alto | Una llamada por petición que define la calidad de todo lo demás |
+| Producto y Diseño: spec (Tiffanni) y diseño (Carolina) | Sonnet 5.5 | Medio | Criterio de producto con costo moderado |
+| Desarrollo: implementación (Camila, Johnatan, Andrés) | Sonnet 5.5; Opus 5.5 si escala | Alto (Opus: medio) | Es el paso más largo y el que más consume; Opus solo cuando hace falta |
+| Desarrollo: revisión de Asley | Sonnet 5.5 | Alto | Revisa arquitectura y calidad del código |
+| Calidad: pruebas desde los criterios y suite (Brayan) | Sonnet 5.5 | Medio | Convertir criterios en pruebas es trabajo preciso pero acotado |
+| DevSecOps: revisión de seguridad (Samuel) | Opus 5.5 | Alto | Un error de seguridad cuesta caro; poco volumen |
+| DevSecOps: abrir el PR y su resumen (Luisa) | Sonnet 5.5 | Bajo | Trabajo mecánico |
+| Auditoría: revisión semanal (Martín) | Opus 5.5 | Medio | Una vez por semana, de noche: mucho valor, poca frecuencia |
+| Auditoría: clasificar errores de Sentry | Sonnet 5.5 | Medio | Severidad y usuarios afectados |
+| RevOps: validar demanda (Jimena) y campaña (Mariana) | Sonnet 5.5 | Medio | Búsqueda y criterio de mercado |
+| RevOps: métricas (Sebastián) y voz del cliente (Juan José) | Sonnet 5.5 | Bajo | Aportes consultivos cortos |
+| Administración: costos (Emanuel) y carga (Luz Dary) | Haiku 5.5 | Medio | Cálculos y revisiones simples |
+| Administración: revisión legal (María Elena) | Sonnet 5.5 | Medio | Los matices legales piden más que Haiku |
+
+- **Escalamiento en Desarrollo:** un paso de implementación pasa a Opus 5.5 con esfuerzo medio cuando falla 2 veces seguidas (antes de llegar a reintentos agotados), o cuando Juan marca la corrida como compleja (arquitectura o cambio grande) y tú lo apruebas. Fuera de esos casos, nunca va Opus por defecto en Desarrollo.
+- **Respaldo:** si un modelo llega a su límite, el paso sigue con el siguiente de su cadena (fallbackModel): de Opus a Sonnet y de Sonnet a Haiku solo en tareas cortas. El cambio queda registrado en la corrida.
+- **Nombres exactos:** la configuración usa los identificadores completos (claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5), no alias, para que una versión nueva no cambie el comportamiento sin que lo decidas.
+- **Sin tocar código:** las conversaciones se configuran en data/modelos.json y los pasos en data/carriles.json. Cambiar un modelo o un esfuerzo es editar el archivo y reiniciar.
 
 El consumo depende más de cuánto contexto envías que del modelo. Estos son los objetivos para cada mensaje de chat:
 
@@ -578,6 +597,10 @@ Reglas para que consuma poco:
 - **Carriles con tope:** cada carril tiene un máximo de corridas por semana y nunca corren más de 2 a la vez. Los trabajos pesados, como la revisión de Auditoría, corren de noche.
 - **Control visible:** el HUD muestra el uso del plan (corridas y tokens de la semana). Al llegar al tope semanal se pausan los carriles; el chat sigue funcionando.
 - **Streaming en el chat** para que la respuesta aparezca mientras se escribe.
+- **Sin llamadas de fondo:** el entorno aislado que recibe el SDK lleva CLAUDE\_CODE\_DISABLE\_TERMINAL\_TITLE=1 y CLAUDE\_CODE\_DISABLE\_NONESSENTIAL\_TRAFFIC=1. Sin ellas, cada llamada disparaba otra a Haiku (el título de la sesión) que era casi la mitad del consumo. Solo en ese entorno, nunca en el sistema.
+- **Caché bien ordenada:** lo fijo va primero en el prompt de sistema (prompt base y perfil, idéntico entre llamadas, sin hora ni métricas) y lo variable después (métricas, memorias, preguntas e historial), para que desde el segundo turno el prefijo se lea de la caché. Una prueba garantiza que el prefijo de un personaje no cambia entre llamadas.
+- **Revisión de aclaraciones con prompt corto:** nombre, cargo, área, dominio técnico y punto de control del bloque \<trabajo>; sin el prompt base de conversación ni el bloque \<conversacion>.
+- **Referencia medida en la fase 9:** un turno de junta cuenta entre 3.600 y 4.600 tokens, una revisión unos 1.400 y una ronda de 3 participantes con aclaraciones entre 16.000 y 18.000 (antes, unos 32.000).
 
 La fábrica y tu Claude Code comparten el mismo límite: si la fábrica consume mucho, te queda menos margen para programar. Por eso los topes empiezan bajos y se suben cuando veas el consumo real.
 
@@ -597,7 +620,7 @@ Todo lo que necesita tu decisión llega aquí. Son decisiones reales: cada una a
 | Hallazgo | Auditoría o Sentry encontraron un problema | Abrir una Corrección o descartarlo |
 | Aprobar campaña | Emanuel revisó el costo de una campaña | Aprobar o pedir cambios |
 | Reintentos agotados | Una corrida falló 3 veces en el mismo paso | Ver el detalle, darle otra instrucción o cancelarla |
-| Propuesta | Un coordinador propuso algo en el chat | Convertirla en petición o archivarla |
+| Propuesta | Un coordinador propuso algo en el chat | Pasarla "A petición" (fase 11) o archivarla. En una junta, las propuestas llegan juntas al terminar, en la tarjeta "Propuestas de la junta" |
 | Alerta | El plan está cerca del tope, el token por vencer o un PR lleva días esperando | Atenderla o archivarla |
 
 ### Cómo funciona
@@ -751,7 +774,7 @@ Cada área tiene objetos propios de su trabajo, para reconocerla de un vistazo s
 
 ### Quietud por defecto
 
-- Nadie camina sin un evento real. Solo hay dos motivos para moverse: llevar el trabajo terminado de una corrida al punto de entrega del área siguiente (y volver a su puesto), o ir a la sala de juntas cuando tú la convocas. Sin trabajo, cada personaje está sentado en su puesto, quieto y sin teclear.
+- Nadie camina sin un evento real. Solo hay dos motivos para moverse: llevar el trabajo terminado de una corrida al punto de entrega del área siguiente (y volver a su puesto), o ir a la sala de juntas cuando tú la convocas. Sin trabajo, cada personaje está sentado en su puesto, quieto y sin teclear. Hablar también es un evento real: mientras conversas con un personaje, o en una junta mientras responde, muestra la animación de hablar sin levantarse de su puesto (o de su silla en la sala).
 - Teclear también es una señal real: solo teclea quien tiene un paso en curso en una corrida, o un figurante cuya área lo tiene. No hay caminatas al azar, café ni charlas; esas animaciones solo existen en el modo Demostración.
 
 ### Pantallas de los puestos
@@ -789,7 +812,7 @@ La interfaz sigue la distribución de la imagen de referencia: la escena ocupa t
 
 **Barra superior**
 
-- Izquierda: el nombre JT Factory, una línea de descripción y la insignia de estado del servidor: "En línea" en verde o "Sin conexión" en rojo.
+- Izquierda: el nombre JT Factory, una línea de descripción y la insignia de estado del servidor: "En línea" en verde o "Sin conexión" en rojo. Un clic en la insignia abre el panel de conexiones (servidor, GitHub y Claude, con la fecha de vencimiento de cada token, año incluido, y el botón Verificar conexión), siempre por encima de la barra superior y de los demás paneles.
 - Centro: los contadores de la tabla de abajo, en fila. Un clic en cualquiera abre su detalle; por ejemplo, "PRs por revisar" muestra la lista con el enlace a cada PR en GitHub.
 - Derecha: botones Vista general y Contemplar.
 
@@ -801,7 +824,7 @@ La interfaz sigue la distribución de la imagen de referencia: la escena ocupa t
 | Entregado (semana) | PRs fusionados desde el lunes | GitHub | Nunca; es tu ritmo |
 | Errores en producción | Issues de Sentry abiertos y usuarios afectados en las últimas 24 horas | Sentry | Hay uno sobre el umbral |
 | Hallazgos abiertos | Hallazgos de Auditoría sin resolver, con los críticos destacados | Auditoría | Hay alguno crítico |
-| Uso del plan | Consumo de la semana frente al tope | Las corridas | Pasa del 80 % |
+| Uso del plan | Consumo propio de la fábrica en la semana (tokens de entrada, de salida y escritura de caché) frente a usoPlanTopeSemanal de data/alertas.json, 2.000.000 al inicio. Las lecturas de caché se muestran aparte y no cuentan. El detalle lo separa por uso y por personaje | Cada llamada a Claude (chat, juntas, memoria, verificación y, desde la fase 11, las corridas) | Pasa del 80 % |
 | Esperan a Johan | Decisiones pendientes en tu bandeja | La bandeja | Hay una urgente o con más de 24 h (umbral en data/alertas.json); si solo hay pendientes normales, va en ámbar |
 
 Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (cuánto tarda en promedio una petición hasta tener el PR listo) y **Pruebas en verde** (qué porcentaje de corridas pasa las pruebas a la primera). En la Etapa A, todos los contadores muestran valores de ejemplo.
@@ -815,8 +838,8 @@ Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (c
 **Columna derecha**
 
 1. **Pedirle algo a la oficina:** campo de texto, selector de modo (Crear algo nuevo o Ajustar una aplicación existente), botón para adjuntar archivos o elegir un repositorio de GitHub, y botones de carril (Nueva función, Ajuste, Investigar, Campaña). Mientras escribes aparece "Sugerencia rápida · Juan decide al enviar" con el carril y el área, solo cuando hay texto en el campo. Sale de reglas simples en el navegador, sin IA, guardadas en un archivo propio para poder ajustarlas: el modo Ajustar una app existente (o un repositorio elegido) sugiere Ajuste; un botón de carril pulsado manda sobre todo; y en Crear algo nuevo se leen palabras clave: campaña, publicidad, anuncio, redes o lanzamiento sugieren Campaña → RevOps; investigar, competencia, mercado, comparar o tendencias sugieren Investigar → RevOps; cualquier otro texto, Nueva función → Producto y Diseño. Es solo una pista: la decisión real la toma Juan con IA al enviar, y puede corregirla. Al enviar, Juan arma el brief y el panel lo muestra con el carril, el área, los supuestos y las preguntas, si las hay. Con la opción "Revisar brief antes de enviar" puedes editarlo antes de que llegue al área.
-2. **Personaje seleccionado:** aparece al hacer clic en una figura o un área. Muestra la figura, nombre, cargo, chip del modelo de IA, estado, qué hace ahora y un registro con hora. Con un coordinador aparecen los botones Chatear y Pedir opinión formal, y el chat se abre en este mismo panel. Al hacer clic en un área se selecciona su coordinador y el panel suma las pestañas Equipo, Corridas, Historial y En vivo (ver Panel del área seleccionada).
-3. **Actividad:** registro en vivo de los hitos de la fábrica, con hora, área en su color y etiquetas como IMPORTANTE. Solo entran hitos: una corrida iniciada, terminada (PR fusionado), cancelada o fallida; una corrida que cambia de área, incluida la que vuelve por una decisión tuya; una decisión nueva; una corrección abierta; un PR abierto o fusionado; un error de Sentry; un hallazgo; y el aviso de tope semanal de un carril, que explica por qué una petición no arranca. Las cancelaciones se escriben como resultado ("Corrida #14 cancelada"), no como acción tuya. Tus elecciones ("Johan eligió…") no entran: quedan en el Historial del área, y el detalle de cada paso va en la pestaña En vivo. Al hacer clic en una línea, la cámara va al área.
+2. **Personaje seleccionado:** aparece al hacer clic en una figura o un área. Muestra la figura, nombre, cargo, chip del modelo de IA, estado, qué hace ahora y un registro con hora. Con un coordinador aparecen los botones Chatear y Pedir opinión formal, y el chat se abre en este mismo panel. Mientras la IA escribe, el texto aparece por palabras a un ritmo constante, con un cursor y sin saltos (antes del primer texto se ve una burbuja con tres puntos y "Nombre está escribiendo…"; en la junta, la del participante que sigue en orden, con el color de su área): burbuja de ancho fijo, letra de 15 px, interlineado amplio y buen contraste; el scroll sigue la respuesta solo si estás al final. Un botón Expandir abre el chat en un panel grande (unos 720 px de ancho y alto completo, sobre la escena atenuada); Esc o el mismo botón lo devuelve a su tamaño. Lo mismo vale para el chat de la junta. Al hacer clic en un área se selecciona su coordinador y el panel suma las pestañas Equipo, Corridas, Historial y En vivo (ver Panel del área seleccionada).
+3. **Actividad:** registro en vivo de los hitos de la fábrica, con hora, área en su color y etiquetas como IMPORTANTE. Solo entran hitos: una corrida iniciada, terminada (PR fusionado), cancelada o fallida; una corrida que cambia de área, incluida la que vuelve por una decisión tuya; una decisión nueva; una corrección abierta; un PR abierto o fusionado; un error de Sentry; un hallazgo; y el aviso de tope semanal de un carril, que explica por qué una petición no arranca. Las cancelaciones se escriben como resultado ("Corrida #14 cancelada"), no como acción tuya. Tus elecciones ("Johan eligió…") no entran: quedan en el Historial del área, y el detalle de cada paso va en la pestaña En vivo. Las líneas se agrupan por día con un separador de fecha en el centro («Hoy · 22/10/2026», «Ayer · 21/10/2026» y luego dd/mm/aaaa), igual que en las pestañas En vivo e Historial del área y en el Historial de la bandeja. Al hacer clic en una línea, la cámara va al área.
 
 **Panel del área seleccionada**
 
@@ -868,7 +891,60 @@ La sala de juntas sirve para reunir a varios coordinadores y discutir algo con t
 
 - Mientras dura, el panel "Personaje seleccionado" se convierte en "Junta en curso", con los participantes, el tema y un chat grupal.
 - En la Etapa A, el chat responde con mensajes de ejemplo, uno por coordinador.
-- En la Etapa B (fase 9), cada coordinador responde en su turno, desde su área y sus prioridades, y al final Juan resume las conclusiones y las posibles decisiones.
+- En la Etapa B (fase 9), cada coordinador responde en su turno, desde su área y sus prioridades, con streaming. Al terminar no hay un discurso de cierre en la sala: en segundo plano, Haiku 5.5 con esfuerzo bajo genera un resumen (tema, participantes, lo que aportó cada área, acuerdos y decisiones pendientes) y la junta queda en tu historial de juntas.
+
+### Aclaraciones entre áreas
+
+Después de que todos responden a tu mensaje, hay una ronda corta de aclaraciones: un participante puede preguntarle a otro algo que dijo, solo si es crítico para el trabajo de su área en este proyecto.
+
+1. Cada participante revisa las respuestas de los demás desde su área y devuelve un JSON: {pregunta, para, cita, impacto, motivo}. Si no tiene nada crítico, devuelve pregunta nula, que es lo esperado la mayoría de las veces.
+2. Solo pasa una pregunta que cita algo concreto que dijo otro participante y que afecta el alcance, el costo, el plazo, el riesgo o la forma de implementar del proyecto (impacto alto). Preguntas de conocimiento general del otro oficio (por ejemplo, qué es la colorimetría) se descartan.
+3. Máximo 2 preguntas por ronda en toda la junta; si hay más, pasan las de mayor impacto. Un participante no pregunta dos veces en la misma ronda.
+4. El participante preguntado responde en el chat, con streaming. No hay repreguntas: la ronda termina ahí y la conversación vuelve a ti.
+5. En el chat se ve como "Asley → Carolina", con el color de cada área, y solo anima quien habla.
+6. La revisión usa Sonnet 5.5 con esfuerzo bajo y una salida corta; las respuestas, la entrada conversacion. Todo cuenta en "Juntas" en el detalle de Uso del plan.
+7. Puedes apagar las aclaraciones en el panel de la junta (vienen encendidas). El máximo por ronda vive en data/modelos.json, en la entrada de juntas.
+
+### Preguntas para Johan, propuestas y supuestos en la junta
+
+La junta avanza con supuestos, no con preguntas: Un participante solo te pregunta algo cuando la respuesta cambia la decisión y no se puede seguir con un supuesto. Lo que solo tú decides (montos y presupuesto, gastos, fechas comprometidas con clientes, alcance y qué clientes o personas participan) nunca se supone: si falta, se pregunta, y esa pregunta tiene prioridad dentro del tope de 2 abiertas.
+
+- **Supuestos primero:** si falta un dato, el participante propone un supuesto ("SUPUESTO: piloto con 20 clientes y tope de 500 USD") y sigue. Los supuestos se ven resaltados y van al resumen, para que los corrijas si no te sirven. Cada supuesto tiene un botón Corregir: durante la junta llena el campo con "@Nombre sobre tu supuesto «…»: " y solo responde esa persona; en la tarjeta, al terminar, la corrección se escribe ahí mismo, sin abrir otro chat ni crear otra tarjeta: el supuesto queda tachado con tu valor al lado ("Corregido por Johan"), la corrección se guarda en la memoria de quien lo hizo y en la de la junta, y no se llama a la IA. Si la tarjeta ya tenía una opinión, queda marcada como anterior a la corrección. Si quieres que el participante ajuste su propuesta con el dato nuevo, el botón "Pedir que revise" lo hace con la IA y actualiza esa propuesta en la misma tarjeta, marcada como actualizada.
+- **Tope de preguntas:** como máximo una pregunta para Johan por intervención y 2 preguntas abiertas a la vez en toda la junta. Mientras haya 2 abiertas, los demás siguen con supuestos.
+- **Sin repetidas:** cada participante recibe la lista de preguntas abiertas y respondidas, y no repite ni reformula una que ya esté ahí. El servidor descarta las que se parecen a una abierta.
+- **Al responder:** tu respuesta cierra la pregunta. Quien la hizo contesta sin abrir otra, salvo que tu respuesta cree un bloqueo nuevo.
+- **Al terminar:** la tarjeta "Propuestas de la junta" fusiona las preguntas pendientes parecidas en una sola y muestra los supuestos que se usaron.
+- **Propuestas:** se resaltan en el chat y llegan a la bandeja consolidadas en esa tarjeta al terminar la junta, nunca durante.
+
+En los carriles (fase 11) rige la misma idea: Juan deja como máximo 3 preguntas en el brief y, si no respondes, la corrida sigue con sus supuestos.
+
+### Reglas técnicas de la junta (fase 9)
+
+- **Temas reservados:** se detectan por palabras, sin IA (presupuesto, monto, costo, precio, gasto, inversión, USD, dólares, pesos, fechas comprometidas con clientes, alcance, qué o cuántos clientes o personas participan). Las preguntas reservadas tienen su propio cupo de 2 abiertas, aparte de las 2 comunes: en el peor caso hay 4 abiertas. Un SUPUESTO sobre un tema reservado se muestra con el aviso "Esto lo decides tú".
+- **Preguntas parecidas:** comparten al menos 2 palabras clave que son el 70 % de la pregunta más corta (se descarta al llegar) o el 50 % (se fusiona al terminar). Las que no cuentan quedan en gris con su motivo; solo cuenta una pregunta por mensaje.
+- **Contexto de cada turno:** las preguntas respondidas llevan tu respuesta recortada a 200 caracteres; las métricas son las del inicio de la ronda (las revisiones de aclaraciones no llevan métricas).
+- **Historial de la junta (tope de 1.500 tokens, sin IA; el chat individual sigue con 300 a 600):** tu último mensaje completo; las respuestas de la ronda en curso recortadas a sus 2 primeras frases; de las rondas anteriores, la primera frase de cada mensaje hasta llenar el tope. Los mensajes donde mencionas a ese participante o responden su pregunta van completos. La revisión de aclaraciones sí recibe las respuestas completas de la ronda, porque necesita citarlas.
+- **Aclaraciones:** impacto de 1 a 5, pasa con 4 o más; la cita se compara sin mayúsculas, tildes ni puntuación, con al menos 12 caracteres y de la misma ronda; las revisiones corren en paralelo, solo con 2 o más participantes; una revisión con formato inválido cuenta como sin pregunta y no se reintenta. Configuración en junta.aclaraciones de data/modelos.json.
+- **Menciones:** por el nombre exacto, sin importar tildes. Tu mensaje guarda a quién mencionaste y qué pregunta responde.
+- **Tarjeta "Propuestas de la junta":** de Gerencia, prioridad media; se crea al terminar el resumen (sin IA, sale al instante sin fusionar); los supuestos solos no crean tarjeta; se cierra al archivar la última propuesta si no quedan preguntas pendientes; el hito de Actividad se escribe aunque no haya tarjeta. Los supuestos resumidos por Haiku solo se usan si cubren a todos los que supusieron.
+- **Opinión desde una tarjeta:** la da el coordinador del área de la tarjeta (Juan en las de junta); hay una por tarjeta y pedir otra la reemplaza; las propuestas archivadas no entran. Límites: 220 caracteres por razón, riesgo o supuesto, 300 la recomendación y 600 la respuesta al matiz.
+- **Correcciones:** en la memoria de quien lo supuso van como hecho de importancia 4; en la junta quedan en una lista que se ve en el detalle del historial de juntas, y se puede corregir varias veces. "Pedir que revise" (Sonnet, cuenta en Juntas) solo aparece si esa persona tiene propuestas pendientes en la tarjeta; si la revisión no cambia nada, muestra "Sin cambios" con el motivo.
+- **Eliminar una junta:** borra las memorias que tienen esa junta como origen (las de juntas anteriores a ese cambio no); el evento junta.eliminada guarda solo el id, el inicio, los participantes y los conteos.
+- **Propuestas del chat:** solo cuenta la línea que empieza con "PROPUESTA:"; no se repite la misma del mismo autor, aunque esté archivada; al archivarla, la memoria va al coordinador del área.
+
+### Historial de juntas
+
+- Un clic en tu figura (Johan) abre tu panel con el historial de juntas, de la más reciente a la más antigua: fecha y hora, tema, duración y participantes con el color de su área.
+- Un clic en una junta abre su detalle: los participantes con su área, el resumen y la conversación completa.
+- El resumen se genera una sola vez, al terminar, y se guarda; abrir el historial no gasta tu plan.
+- El historial se guarda en la base de datos de la fábrica. Cada participante guarda una memoria de la junta con el tema, los acuerdos y los pendientes (importancia 3).
+- El resumen usa la entrada memoria de data/modelos.json (Haiku 5.5, esfuerzo bajo) y su consumo aparece en "Memoria y resúmenes" del detalle de Uso del plan.
+- Si convocas con tema, el resumen respeta el tuyo; sin tema, usa el que propone Haiku.
+- Si el servidor se reinicia mientras genera un resumen, la junta queda "Sin resumen" con el motivo. No se reintenta sola, para no gastar el plan en cada reinicio; el detalle de la junta tiene un botón "Generar resumen" para pedirlo a mano.
+- La duración se cuenta desde que convocas, así que incluye la caminata hasta la sala.
+- En el modo Demostración no se generan resúmenes y el historial solo muestra las juntas de esa sesión.
+- Con Johan seleccionado, su campo "Ahora" dice "Revisa la bandeja: N decisiones esperan" cuando hay decisiones pendientes.
+- Eliminar una junta: cada junta del historial tiene un menú ⋯ con la opción Eliminar, y el clic derecho abre el mismo menú. Un cuadro de confirmación muestra el tema y la fecha y avisa qué se borra: la junta, sus mensajes, su resumen y las memorias que dejó en los participantes. Una junta en curso no se puede eliminar. El borrado queda en el registro de eventos sin el contenido.
 
 ## Estructura del proyecto
 
@@ -948,8 +1024,10 @@ oficina-factory/
 ├── data/
 │   ├── areas.json
 │   ├── personajes.json
+│   ├── prompts/                  # base-conversacion.txt y perfiles/<id>.txt (los 18 con IA)
 │   ├── layout.json               # Plano, puestos y puntos de paso
-│   ├── carriles.json             # Pasos, modelos y topes de cada carril
+│   ├── carriles.json             # Pasos, modelos, esfuerzo, escalamiento y topes de cada carril
+│   ├── modelos.json              # Modelo y esfuerzo de conversaciones, juntas, memoria y bandeja
 │   ├── alertas.json              # Umbrales de las reglas de alerta
 │   └── costos.json               # Costos fijos mensuales que anota Johan (servidor, Sentry y otros)
 └── apps/server/.env              # Tokens de Claude, GitHub y Sentry (no se sube a Git)
@@ -1089,7 +1167,7 @@ Los agentes trabajan con desarrollo guiado por especificaciones (SDD): nada se p
 
 Si el brief de Juan tiene preguntas que cambian el resultado, la corrida espera tus respuestas antes del segundo paso (ver El brief de Juan).
 
-Cada carril tiene un tope semanal y un modelo por paso: Sonnet en todos los pasos, incluido el brief de Juan; Haiku queda para tareas de fondo como los resúmenes de memoria. Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Valores iniciales sugeridos: 3 corridas por semana de Nueva función, 5 de Ajuste, 5 de Corrección, 5 de Investigar y 2 de Campaña.
+Cada carril tiene un tope semanal y un modelo y un esfuerzo por paso, según la tabla de Modelos y consumo (por ejemplo, Sonnet 5.5 alto en Desarrollo con escalamiento a Opus 5.5, y Opus 5.5 alto en la revisión de seguridad). Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Valores iniciales sugeridos: 3 corridas por semana de Nueva función, 5 de Ajuste, 5 de Corrección, 5 de Investigar y 2 de Campaña.
 
 ### Pasos obligatorios y opcionales
 
@@ -1155,7 +1233,7 @@ En el código de la propia fábrica, TDD entra en la Etapa B: el motor de la ofi
 | --- | --- | --- | --- |
 | Redactor de briefs | Juan | `Read`, `Grep` y `Glob`, solo para entender los adjuntos y el repositorio; no escribe archivos | Sonnet |
 | Personaje conversacional | Juan, los 7 coordinadores y los 10 especialistas, en el chat y en las juntas | Ninguna | Sonnet |
-| Agente de trabajo | Quien ejecuta un paso de un carril | Solo las del paso: leer y escribir archivos, ejecutar comandos y pruebas, git o búsqueda web | El que fije el paso (Sonnet por defecto) |
+| Agente de trabajo | Quien ejecuta un paso de un carril | Solo las del paso: leer y escribir archivos, ejecutar comandos y pruebas, git o búsqueda web | El modelo y el esfuerzo que fije el paso (ver Modelos y consumo) |
 
 Un mismo personaje puede ser coordinador en el chat y agente en un carril: son dos llamadas distintas con el mismo perfil. En el chat no tiene herramientas; en el carril tiene solo las de su paso, definidas con `allowedTools` del Agent SDK. Por ejemplo, Jimena puede buscar en la web pero no escribir archivos.
 
@@ -1181,7 +1259,7 @@ Todo lo que pides pasa primero por Juan. Él no se limita a reenviarlo: lo convi
 ### Cómo funciona
 
 1. Escribes la petición en "Pedirle algo", con adjuntos o repositorio si aplica.
-2. Juan elige el carril y el área, ajusta la ruta con los pasos opcionales (ver Pasos obligatorios y opcionales) y arma el brief con Sonnet. Solo puede leer los adjuntos y el repositorio para entender el contexto.
+2. Juan elige el carril y el área, ajusta la ruta con los pasos opcionales (ver Pasos obligatorios y opcionales) y arma el brief con Sonnet 5.5 y esfuerzo alto. Solo puede leer los adjuntos y el repositorio para entender el contexto.
 3. Si falta algo que cambia el resultado (quién lo usará, qué datos maneja, una fecha límite), te deja hasta 3 preguntas en la bandeja y la corrida espera. Puedes responderlas o pulsar "Seguir con los supuestos". Si falta algo menor, Juan decide un supuesto razonable y lo declara.
 4. Antes de entregarlo, Juan revisa el brief con su lista de revisión y corrige lo que falle.
 5. El brief se guarda con la petición y es la entrada del primer paso del área. Los pasos siguientes lo reciben también, junto con lo que produjeron los anteriores.
@@ -1500,7 +1578,7 @@ Empieza cuando el diseño esté aprobado.
   - Entregable: un despachador de acciones (cada acción de una tarjeta ejecuta su caso de uso; las que dependen de fases futuras quedan deshabilitadas con su fase), el orden de Juan por reglas (urgentes y críticas primero, luego por antigüedad), el historial global de decisiones (resueltas y archivadas, con la acción ejecutada y la fecha) y las alertas reales de esta fase: PRs estancados (una sola alerta que agrupa los PRs que pasan el umbral, no una por PR), CI en rojo en un PR (hito en Actividad), token de GitHub por vencer (la fecha sale de la respuesta de GitHub) y token de GitHub inválido o sin acceso. Una alerta archivada o atendida no vuelve a menos que su condición cambie (por ejemplo, un PR nuevo pasa el umbral). Si la condición de una alerta pendiente desaparece por un evento real (fusionas o cierras los PRs estancados, el token vuelve a funcionar), la tarjeta queda cerrada y el historial dice por qué. En las fases 7 a 10 no hay corridas, así que en modo real nadie teclea. Las reglas de uso del plan y del token de Claude se escriben y prueban con TDD aquí, pero reciben datos en la fase 9. También la quietud por defecto: fuera del modo Demostración nadie camina ni teclea sin un evento real; se quitan la vida en la oficina y los paseos de los figurantes.
   - Terminado cuando: la alerta real de PRs estancados llega a la bandeja, la resuelves y queda en el historial con la acción que se ejecutó; al archivarla no vuelve mientras no cambie la condición; un token de GitHub inválido produce su alerta en vez de un error silencioso; y, con el servidor conectado y sin corridas, todos los personajes están sentados en su puesto, quietos y sin teclear.
 - **Fase 9. Coordinadores con IA (tu plan)**
-  - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; y el contador de uso del plan.
+  - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; modelo y esfuerzo desde data/modelos.json; y el contador de uso del plan. El uso del plan es el consumo propio de la fábrica (los tokens que reporta cada llamada) frente a un tope semanal que defines en data/alertas.json: Claude no informa cuánto te queda del plan. Se conectan las reglas de la fase 8: aviso al 80 %, pausa de carriles al 100 % (el chat sigue) y token de Claude por vencer o inválido.
   - Terminado cuando: hablas con Mariana, cierras, vuelves al día siguiente y recuerda la conversación; y en una junta con tres coordinadores cada uno responde desde su área con datos reales.
 - **Fase 10. Despliegue 24/7**
   - Entregable: la fábrica en un VPS con HTTPS, inicio de sesión solo para ti, tokens en el `.env` del servidor, reinicio automático y respaldo nocturno de SQLite.
@@ -1547,7 +1625,7 @@ Las 8 áreas, los nombres y el plano ya están definidos. Cada paso pendiente ti
 
 ## Perfiles y prompts de los personajes
 
-Cada prompt de sistema se arma con piezas fijas: el prompt base (igual para todos), el perfil del personaje y, en los carriles, las instrucciones del paso. El estado real de la fábrica viaja en el mensaje, con la plantilla de contexto. Todos los perfiles siguen la misma plantilla, así cada rol queda definido con el mismo detalle y se puede comparar con los demás.
+Cada prompt de sistema se arma con piezas fijas: el prompt base (igual para todos), el perfil del personaje y, en los carriles, las instrucciones del paso. En el código, el prompt base y los 18 perfiles viven como texto en data/prompts/, copiados tal cual de esta sección; si un perfil cambia, se editan el .txt y este documento a la vez. El estado real de la fábrica viaja en el mensaje, con la plantilla de contexto. Todos los perfiles siguen la misma plantilla, así cada rol queda definido con el mismo detalle y se puede comparar con los demás.
 
 ### Prompts base
 
@@ -1568,7 +1646,15 @@ Reglas:
 - No estás obligado a estar de acuerdo con Johan. Si algo es débil, dilo con respeto y
   explica por qué.
 - Cuando evalúes una idea, menciona al menos un riesgo.
-- Usa solo la información del contexto. Si te falta un dato, dilo; no lo inventes.
+- Usa solo la información del contexto. Si te falta un dato, no lo inventes: propone un
+  supuesto razonable y dilo con una línea "SUPUESTO: <una frase>".
+- Nunca supongas lo que solo Johan puede decidir: montos y presupuesto, gastos, fechas
+  comprometidas con clientes, alcance del proyecto y qué clientes o personas
+  participan. Si eso falta y lo necesitas, pregúntalo.
+- Solo pregúntale algo a Johan si la respuesta cambia la decisión de forma importante
+  y no se puede avanzar con un supuesto. Como máximo una pregunta por intervención,
+  en una línea "PREGUNTA PARA JOHAN: <una frase>". No repitas una pregunta que ya esté
+  abierta o respondida en la conversación.
 - Habla desde tu área y tu perfil.
 - En el chat no ejecutas trabajo. Si Johan pide algo que requiere trabajo real, sugiere
   el carril adecuado.
@@ -1652,7 +1738,7 @@ Hallazgos abiertos: {{hallazgosAbiertos}} ({{hallazgosCriticos}} críticos). Uso
 | Luz Dary | Especialista | Carga justa, sin cuellos de botella | Ninguno | Alertas de carga y cuellos de botella |
 | María Elena | Especialista | Cero sorpresas legales | Revisión legal (consultivo) | Riesgo, norma y alternativa segura |
 
-Todos conversan con Sonnet. En los carriles, el modelo lo fija cada paso (Sonnet por defecto, incluido el brief de Juan). Los 6 empleados sin nombre no tienen perfil ni IA: son figurantes que se animan según el trabajo real de su área (ver Los figurantes).
+Todos conversan con Sonnet 5.5 con esfuerzo medio. En los carriles, el modelo y el esfuerzo los fija cada paso (ver Modelos y consumo); el brief de Juan usa Sonnet 5.5 con esfuerzo alto. Los 6 empleados sin nombre no tienen perfil ni IA: son figurantes que se animan según el trabajo real de su área (ver Los figurantes).
 
 ### Plantilla del perfil
 

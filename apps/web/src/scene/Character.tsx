@@ -56,14 +56,12 @@ export function Character({ id }: { id: string }) {
   const conversandoCon = useVisual((s) => Object.values(s.excursiones).some((e) => e.tipo === 'charla' && e.conId === id));
   const seleccionado = useUi((s) => s.personajeId === id);
   const areaSeleccionada = useUi((s) => s.areaId);
-  const chateando = useUi((s) => s.chatAbierto && s.personajeId === id);
   const escribiendo = useUi((s) => !!s.escribiendo[id]);
   const seleccionarPersonaje = useUi((s) => s.seleccionarPersonaje);
   const llegar = useMundo((s) => s.llegar);
   const terminarEntrega = useMundo((s) => s.terminarEntrega);
   const junta = useMundo((s) => s.junta);
   const enJunta = !!junta && junta.estado !== 'terminada' && (id === 'johan' || junta.participantes.includes(id));
-  const hablaEnJunta = useMundo((s) => s.junta?.mensajes.at(-1)?.autorId === id && s.junta?.estado !== 'terminada');
   const volviendoDeJunta = useMundo((s) => s.junta?.estado === 'terminada' && (id === 'johan' || s.junta.participantes.includes(id)));
   const [hover, setHover] = useState(false);
 
@@ -83,7 +81,7 @@ export function Character({ id }: { id: string }) {
       if (asiento) {
         return {
           clave: `j-${junta.id}-${asiento.id}`, pos: asiento.pos, rotY: asiento.rotY, postura: 'sentado',
-          gesto: hablaEnJunta ? 'hablando' : 'ninguno', rapido: true,
+          gesto: escribiendo ? 'hablando' : 'ninguno', rapido: true,
           alLlegar: () => useVisual.getState().marcarEnSala(id, true),
         };
       }
@@ -113,11 +111,12 @@ export function Character({ id }: { id: string }) {
     }
     if (p.puestoId && puestoPorId[p.puestoId]) {
       const puesto = puestoPorId[p.puestoId];
-      const gesto: Gesto = chateando || conversandoCon ? 'hablando' : p.estado === 'trabajando' ? 'escribiendo' : 'ninguno';
+      // Hablar también es un evento real: anima solo mientras responde (chat o junta), sin levantarse.
+      const gesto: Gesto = escribiendo || conversandoCon ? 'hablando' : p.estado === 'trabajando' ? 'escribiendo' : 'ninguno';
       return { clave: `p-${puesto.id}`, pos: puesto.pos, rotY: puesto.rotY, postura: 'sentado', gesto, rapido: volviendoDeJunta };
     }
     return { clave: 'quieto', pos: [posiciones.get(id)?.x ?? 0, posiciones.get(id)?.z ?? 0], rotY: null, postura: 'de_pie', gesto: 'ninguno' };
-  }, [p, excursion, color, id, llegar, terminarEntrega, chateando, conversandoCon, junta, enJunta, hablaEnJunta, volviendoDeJunta]);
+  }, [p, excursion, color, id, llegar, terminarEntrega, escribiendo, conversandoCon, junta, enJunta, volviendoDeJunta]);
 
   // Al dejar la junta ya no cuenta como sentado en la sala.
   useEffect(() => {

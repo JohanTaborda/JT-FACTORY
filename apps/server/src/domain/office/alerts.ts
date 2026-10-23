@@ -51,6 +51,7 @@ export type AlertaCalculada = DatosAlerta;
 export const CLAVES_ALERTA = {
   prsEstancados: 'prs_estancados',
   accesoGithub: 'token_github_acceso',
+  accesoClaude: 'token_claude_acceso',
   venceGithub: 'token_github_vence',
   venceClaude: 'token_claude_vence',
   usoPlan: 'uso_plan',
@@ -137,6 +138,50 @@ export function alertaTokenPorVencer(
     areaOrigenId: t.area,
     ...(token === 'github' ? { enlaces: [TOKENS_GITHUB] } : {}),
   };
+}
+
+/** Lo que el servidor sabe del token de Claude (el del plan). */
+export interface AccesoClaude {
+  /**
+   * api_key: ANTHROPIC_API_KEY está en el entorno; tendría prioridad, así que la IA no se usa.
+   * revisando: todavía no se ha verificado; no se crea ni se cierra su alerta de acceso.
+   */
+  estado: 'ok' | 'invalido' | 'api_key' | 'revisando';
+  /** Huella del token (HMAC), nunca el token. */
+  huella: string;
+  /** Vencimiento: CLAUDE_TOKEN_FECHA + 1 año (ver venceTokenClaude). */
+  vence?: string;
+}
+
+/** El token de `claude setup-token` dura un año desde que se generó (CLAUDE_TOKEN_FECHA, AAAA-MM-DD). */
+export function venceTokenClaude(fecha: string | undefined): string | undefined {
+  if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha.trim())) return undefined;
+  const d = new Date(fecha.trim() + 'T00:00Z');
+  if (Number.isNaN(d.getTime())) return undefined;
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.toISOString().slice(0, 10) + 'T00:00';
+}
+
+/** Token de Claude inválido o una ANTHROPIC_API_KEY en el entorno: alerta urgente inmediata. */
+export function alertaAccesoClaude(acceso: AccesoClaude): AlertaCalculada | null {
+  const base = { clave: CLAVES_ALERTA.accesoClaude, prioridad: 'urgente' as const, areaOrigenId: 'devsecops' as const };
+  if (acceso.estado === 'api_key') {
+    return {
+      ...base,
+      condicion: 'api_key',
+      titulo: 'ANTHROPIC_API_KEY está en el entorno: la IA está desactivada',
+      contexto: 'Tendría prioridad sobre el token del plan y las llamadas irían a la API. Quítala del entorno del servidor y reinícialo.',
+    };
+  }
+  if (acceso.estado === 'invalido') {
+    return {
+      ...base,
+      condicion: `invalido:${acceso.huella}`,
+      titulo: 'Claude rechaza el token del plan',
+      contexto: 'Los coordinadores no pueden responder. Genera uno nuevo con claude setup-token, reemplázalo en CLAUDE_CODE_OAUTH_TOKEN y CLAUDE_TOKEN_FECHA (apps/server/.env) y reinicia el servidor.',
+    };
+  }
+  return null;
 }
 
 /**
