@@ -620,7 +620,7 @@ Todo lo que necesita tu decisión llega aquí. Son decisiones reales: cada una a
 | Hallazgo | Auditoría o Sentry encontraron un problema | Abrir una Corrección o descartarlo |
 | Aprobar campaña | Emanuel revisó el costo de una campaña | Aprobar o pedir cambios |
 | Reintentos agotados | Una corrida falló 3 veces en el mismo paso | Ver el detalle, darle otra instrucción o cancelarla |
-| Propuesta | Un coordinador propuso algo en el chat | Convertirla en petición o archivarla |
+| Propuesta | Un coordinador propuso algo en el chat | Pasarla "A petición" (fase 11) o archivarla. En una junta, las propuestas llegan juntas al terminar, en la tarjeta "Propuestas de la junta" |
 | Alerta | El plan está cerca del tope, el token por vencer o un PR lleva días esperando | Atenderla o archivarla |
 
 ### Cómo funciona
@@ -917,6 +917,20 @@ La junta avanza con supuestos, no con preguntas: Un participante solo te pregunt
 - **Propuestas:** se resaltan en el chat y llegan a la bandeja consolidadas en esa tarjeta al terminar la junta, nunca durante.
 
 En los carriles (fase 11) rige la misma idea: Juan deja como máximo 3 preguntas en el brief y, si no respondes, la corrida sigue con sus supuestos.
+
+### Reglas técnicas de la junta (fase 9)
+
+- **Temas reservados:** se detectan por palabras, sin IA (presupuesto, monto, costo, precio, gasto, inversión, USD, dólares, pesos, fechas comprometidas con clientes, alcance, qué o cuántos clientes o personas participan). Las preguntas reservadas tienen su propio cupo de 2 abiertas, aparte de las 2 comunes: en el peor caso hay 4 abiertas. Un SUPUESTO sobre un tema reservado se muestra con el aviso "Esto lo decides tú".
+- **Preguntas parecidas:** comparten al menos 2 palabras clave que son el 70 % de la pregunta más corta (se descarta al llegar) o el 50 % (se fusiona al terminar). Las que no cuentan quedan en gris con su motivo; solo cuenta una pregunta por mensaje.
+- **Contexto de cada turno:** las preguntas respondidas llevan tu respuesta recortada a 200 caracteres; las métricas son las del inicio de la ronda (las revisiones de aclaraciones no llevan métricas).
+- **Historial de la junta (tope de 1.500 tokens, sin IA; el chat individual sigue con 300 a 600):** tu último mensaje completo; las respuestas de la ronda en curso recortadas a sus 2 primeras frases; de las rondas anteriores, la primera frase de cada mensaje hasta llenar el tope. Los mensajes donde mencionas a ese participante o responden su pregunta van completos. La revisión de aclaraciones sí recibe las respuestas completas de la ronda, porque necesita citarlas.
+- **Aclaraciones:** impacto de 1 a 5, pasa con 4 o más; la cita se compara sin mayúsculas, tildes ni puntuación, con al menos 12 caracteres y de la misma ronda; las revisiones corren en paralelo, solo con 2 o más participantes; una revisión con formato inválido cuenta como sin pregunta y no se reintenta. Configuración en junta.aclaraciones de data/modelos.json.
+- **Menciones:** por el nombre exacto, sin importar tildes. Tu mensaje guarda a quién mencionaste y qué pregunta responde.
+- **Tarjeta "Propuestas de la junta":** de Gerencia, prioridad media; se crea al terminar el resumen (sin IA, sale al instante sin fusionar); los supuestos solos no crean tarjeta; se cierra al archivar la última propuesta si no quedan preguntas pendientes; el hito de Actividad se escribe aunque no haya tarjeta. Los supuestos resumidos por Haiku solo se usan si cubren a todos los que supusieron.
+- **Opinión desde una tarjeta:** la da el coordinador del área de la tarjeta (Juan en las de junta); hay una por tarjeta y pedir otra la reemplaza; las propuestas archivadas no entran. Límites: 220 caracteres por razón, riesgo o supuesto, 300 la recomendación y 600 la respuesta al matiz.
+- **Correcciones:** en la memoria de quien lo supuso van como hecho de importancia 4; en la junta quedan en una lista que se ve en el detalle del historial de juntas, y se puede corregir varias veces. "Pedir que revise" (Sonnet, cuenta en Juntas) solo aparece si esa persona tiene propuestas pendientes en la tarjeta; si la revisión no cambia nada, muestra "Sin cambios" con el motivo.
+- **Eliminar una junta:** borra las memorias que tienen esa junta como origen (las de juntas anteriores a ese cambio no); el evento junta.eliminada guarda solo el id, el inicio, los participantes y los conteos.
+- **Propuestas del chat:** solo cuenta la línea que empieza con "PROPUESTA:"; no se repite la misma del mismo autor, aunque esté archivada; al archivarla, la memoria va al coordinador del área.
 
 ### Historial de juntas
 
@@ -1633,7 +1647,7 @@ Reglas:
   explica por qué.
 - Cuando evalúes una idea, menciona al menos un riesgo.
 - Usa solo la información del contexto. Si te falta un dato, no lo inventes: propone un
-  supuesto razonable y dílo con una línea "SUPUESTO: <una frase>".
+  supuesto razonable y dilo con una línea "SUPUESTO: <una frase>".
 - Nunca supongas lo que solo Johan puede decidir: montos y presupuesto, gastos, fechas
   comprometidas con clientes, alcance del proyecto y qué clientes o personas
   participan. Si eso falta y lo necesitas, pregúntalo.
