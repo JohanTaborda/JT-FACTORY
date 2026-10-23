@@ -628,6 +628,16 @@ export async function cargarHistorialJuntas() {
   return r.ok ? { ok: true as const, datos: r.datos.juntas } : r;
 }
 
+/**
+ * "Generar resumen" (POST /api/juntas/:id/resumen): Johan lo pide a mano para una junta sin
+ * resumen. Responde al instante con la junta "generando"; el resumen llega por WebSocket.
+ */
+export async function generarResumenJunta(id: string): Promise<string | null> {
+  if (DEMOSTRACION) return 'En la Demostración no se generan resúmenes.';
+  const r = await enviarJson<{ junta: Junta }>(`/api/juntas/${encodeURIComponent(id)}/resumen`);
+  return r.ok ? null : r.error;
+}
+
 /** Una junta con su resumen y la conversación completa. */
 export async function cargarJunta(id: string) {
   const local = s().juntasTerminadas.find((j) => j.id === id);

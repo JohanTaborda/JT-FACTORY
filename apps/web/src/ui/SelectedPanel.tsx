@@ -173,18 +173,27 @@ function Corridas({ areaId, color }: { areaId: AreaId; color: string }) {
 function Historial({ areaId }: { areaId: AreaId }) {
   const actividad = useMundo((s) => s.actividad);
   const decisiones = useMundo((s) => s.decisiones);
-  const lineas = useMemo(() => actividad.filter((a) => a.areaId === areaId), [actividad, areaId]);
-  const resueltas = useMemo(() => decisiones.filter((d) => d.areaOrigenId === areaId && d.estado !== 'pendiente'), [decisiones, areaId]);
+  // Decisiones del área que salieron de la bandeja y sus hitos, juntos y por día (lo más reciente arriba).
+  const entradas = useMemo(() => [
+    ...decisiones.filter((d) => d.areaOrigenId === areaId && d.estado !== 'pendiente')
+      .map((d) => ({ tipo: 'd' as const, id: d.id, fecha: d.resueltaEn ?? d.creada, d })),
+    ...actividad.filter((a) => a.areaId === areaId).map((l) => ({ tipo: 'l' as const, id: l.id, fecha: l.fecha, l })),
+  ].sort((a, b) => b.fecha.localeCompare(a.fecha)), [actividad, decisiones, areaId]);
   return (
     <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-3 text-[11.5px]">
-      {resueltas.map((d) => (
-        <div key={d.id} className="rounded-lg bg-white/5 px-2 py-1.5 ring-1 ring-white/8">
-          <span className="font-semibold">{d.titulo}</span>
-          <span className="text-neutral-400"> → {d.opciones.find((o) => o.id === d.eleccion)?.texto ?? d.resultado}</span>
+      {agruparPorDia(entradas, (e) => e.fecha).map((g) => (
+        <div key={g.dia} className="space-y-1">
+          <SeparadorDia fecha={g.dia} />
+          {g.items.map((e) => e.tipo === 'd' ? (
+            <div key={e.id} className="rounded-lg bg-white/5 px-2 py-1.5 ring-1 ring-white/8">
+              <span className="mr-1.5 font-mono text-[10px] text-neutral-500">{hora(e.fecha)}</span>
+              <span className="font-semibold">{e.d.titulo}</span>
+              <span className="text-neutral-400"> → {e.d.opciones.find((o) => o.id === e.d.eleccion)?.texto ?? e.d.resultado}</span>
+            </div>
+          ) : (
+            <div key={e.id} className="flex gap-2"><span className="shrink-0 font-mono text-[10px] text-neutral-500">{hora(e.fecha)}</span><span className="text-neutral-300">{e.l.texto}</span></div>
+          ))}
         </div>
-      ))}
-      {lineas.map((l) => (
-        <div key={l.id} className="flex gap-2"><span className="shrink-0 font-mono text-[10px] text-neutral-500">{hora(l.fecha)}</span><span className="text-neutral-300">{l.texto}</span></div>
       ))}
     </div>
   );

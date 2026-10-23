@@ -1,16 +1,19 @@
 // Historial de juntas (sección "Historial de juntas"): con un clic en la figura de Johan, su panel
 // lista las juntas de la más reciente a la más antigua (fecha y hora, tema, duración y
 // participantes con el color de su área). Un clic en una abre su detalle: participantes, resumen
-// y conversación completa. Solo lee lo guardado; abrirlo no llama a la IA.
+// y conversación completa. Solo lee lo guardado; abrirlo no llama a la IA. Si una junta quedó sin
+// resumen, "Generar resumen" lo pide a mano (nunca se reintenta solo).
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { CheckCircle2, CircleDashed, ListTodo, Loader2, MessagesSquare, Users } from 'lucide-react';
+import { CheckCircle2, CircleDashed, ListTodo, Loader2, MessagesSquare, Sparkles, Users } from 'lucide-react';
 import type { Junta, JuntaEnHistorial } from '@jt/shared';
 import { hora } from '@jt/shared';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
-import { cargarHistorialJuntas, cargarJunta } from '@/net/api';
+import { cargarHistorialJuntas, cargarJunta, generarResumenJunta } from '@/net/api';
+import { DEMOSTRACION } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { EtiquetaArea } from './DecisionCards';
 import { fechaCorta } from './formato';
@@ -107,6 +110,7 @@ export function JuntaDialog() {
   const actualizada = useMundo((s) => s.juntasTerminadas.find((j) => j.id === id));
   const [junta, setJunta] = useState<Junta | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pidiendo, setPidiendo] = useState(false);
   useEffect(() => {
     if (!id) { setJunta(null); setError(null); return; }
     let vigente = true;
@@ -117,6 +121,14 @@ export function JuntaDialog() {
     return () => { vigente = false; };
   }, [id, actualizada]);
   const cerrar = () => useUi.getState().abrirJunta(null);
+  const generar = async () => {
+    if (!junta) return;
+    setPidiendo(true);
+    setError(await generarResumenJunta(junta.id));
+    // Al aceptar el pedido llega la junta "generando" por WebSocket y el detalle se vuelve a leer.
+    setPidiendo(false);
+  };
+  const hablaron = !!junta?.mensajes.some((m) => m.rol === 'coordinador');
   const colorDe = (pid?: string) => areas.find((a) => a.id === personajes[pid ?? '']?.areaId)?.color ?? '#999';
   const r = junta?.resumen;
   const minutos = junta?.fin ? Math.round((Date.parse(junta.fin + 'Z') - Date.parse(junta.inicio + 'Z')) / 60_000) : 0;
@@ -175,11 +187,18 @@ export function JuntaDialog() {
                 </Seccion>
               </>
             ) : (
-              <p className="flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1.5 text-[12.5px] text-neutral-300 ring-1 ring-white/10">
+              <div className="flex flex-wrap items-center gap-2 rounded-md bg-white/5 px-2.5 py-1.5 text-[12.5px] text-neutral-300 ring-1 ring-white/10">
                 {junta.resumenEstado === 'generando'
-                  ? <><Loader2 className="size-3.5 animate-spin" /> Haiku está generando el resumen…</>
-                  : <><CircleDashed className="size-3.5" /> {junta.resumenMotivo ?? 'Esta junta no tiene resumen.'}</>}
-              </p>
+                  ? <span className="flex items-center gap-1.5"><Loader2 className="size-3.5 animate-spin" /> Haiku está generando el resumen…</span>
+                  : <span className="flex min-w-0 flex-1 items-center gap-1.5"><CircleDashed className="size-3.5 shrink-0" /> {junta.resumenMotivo ?? 'Esta junta no tiene resumen.'}</span>}
+                {junta.resumenEstado !== 'generando' && hablaron && (
+                  <Button size="sm" className="ml-auto h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90"
+                    disabled={pidiendo || DEMOSTRACION} onClick={() => void generar()}
+                    title={DEMOSTRACION ? 'En la Demostración no se generan resúmenes' : 'Una llamada con Haiku 5.5 (esfuerzo bajo); cuenta en el uso del plan'}>
+                    <Sparkles /> {pidiendo ? 'Pidiendo…' : 'Generar resumen'}
+                  </Button>
+                )}
+              </div>
             )}
 
             <Seccion icono={<MessagesSquare className="size-3.5" />} titulo="Conversación completa">
