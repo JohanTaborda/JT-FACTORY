@@ -3,7 +3,7 @@
 // (prompt base + perfil), el contexto real de la fábrica y el historial corto; su consumo se
 // registra. Si Claude rechaza el token, se marca al momento y llega la alerta.
 import type { AreaId, ConfigModelos, Metricas, Conversacion, Decision, Junta, JuntaEnHistorial, Memoria, Mensaje, OpinionFormal, RevisionAclaracion } from '@jt/shared';
-import { esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion, extraerPropuestas, mencionesDe, preguntasDeJunta, turnosDe } from '@jt/shared';
+import { esquemaRevisionPropuestas, esquemaOpinionFormal, esquemaResumenConversacion, esquemaResumenJunta, esquemaRevisionAclaracion, extraerPropuestas, mencionesDe, preguntasDeJunta, turnosDe } from '@jt/shared';
 import { decisionesDePropuestas } from '../../domain/ia/propuestas';
 import { ideaDeTarjeta } from '../../domain/ia/opinion';
 import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
@@ -55,7 +55,12 @@ const SISTEMA_RESUMEN_JUNTA = 'Resumes juntas de trabajo de JT Factory para el h
 /** Cuántas juntas muestra el historial. */
 const MAX_HISTORIAL_JUNTAS = 100;
 const JSON_RESUMEN = 'Responde solo con un objeto JSON, sin texto antes ni después: {"resumen": "2 o 3 frases", "hechos": ["hecho clave", "…"], "importancia": 1 a 5}. Los hechos son datos o acuerdos que conviene recordar (máximo 5).';
-const JSON_OPINION = 'Responde solo con un objeto JSON, sin texto antes ni después: {"veredicto": "buena" | "dudosa" | "mala", "razones": ["…"], "riesgos": ["al menos uno"], "recomendacion": "…"}.';
+const JSON_OPINION = 'Responde solo con un objeto JSON corto, sin texto antes ni después: {"veredicto": "buena" | "dudosa" | "mala", '
+  + '"razones": ["una frase", "máximo 3"], "riesgos": ["una frase", "al menos uno, máximo 3"], "recomendacion": "una o dos frases cortas", '
+  + '"supuestos": ["opcional: si te apoyas en un supuesto, en una frase"]}. Sin marcas de chat (SUPUESTO:, PROPUESTA:, PREGUNTA PARA JOHAN:).';
+const JSON_MATIZ = ' Johan agregó un matiz en <matiz_de_johan>: responde primero ese matiz en "respuestaAlMatiz", en 2 o 3 frases.';
+const REINTENTO_OPINION = 'Hazla más corta: como máximo 3 razones y 3 riesgos de una frase cada uno y una recomendación corta, '
+  + 'sin las marcas SUPUESTO, PROPUESTA ni PREGUNTA PARA JOHAN (los supuestos van en "supuestos").';
 
 /** El primer objeto JSON de un texto (la respuesta puede venir entre ```json … ```). */
 function extraerJson(texto: string): unknown {
@@ -130,13 +135,15 @@ export function crearAsistente(deps: DepsAsistente) {
     .map((m) => `${nombreDe(m.rol === 'gerente' ? 'johan' : m.autorId)}${m.paraId ? ` → ${nombreDe(m.paraId)}` : ''}: ${m.texto}`).join('\n');
 
   /** Pide a Haiku un JSON que cumpla el esquema; si no cumple, reintenta una vez. */
-  async function pedirJson<T>(llamada: LlamadaIA, validar: (x: unknown) => { success: true; data: T } | { success: false; error: { message: string } }): Promise<T | null> {
+  async function pedirJson<T>(
+    llamada: LlamadaIA, validar: (x: unknown) => { success: true; data: T } | { success: false; error: { message: string } }, reintento = '',
+  ): Promise<T | null> {
     let mensaje = llamada.mensaje;
     for (let intento = 0; intento < 2; intento++) {
       const r = await llamar({ ...llamada, mensaje });
       const v = validar(extraerJson(r.texto));
       if (v.success) return v.data;
-      mensaje = `${llamada.mensaje}\n\nTu respuesta anterior no cumplió el formato (${v.error.message.slice(0, 200)}). Responde solo con el JSON pedido.`;
+      mensaje = `${llamada.mensaje}\n\nTu respuesta anterior no cumplió el formato (${v.error.message.slice(0, 200)}). ${reintento}${reintento ? ' ' : ''}Responde solo con el JSON pedido.`;
     }
     return null;
   }
@@ -255,11 +262,16 @@ export function crearAsistente(deps: DepsAsistente) {
       sobre = idea?.trim() || [...(c?.mensajes ?? [])].reverse().find((m) => m.rol === 'gerente')?.texto;
     }
     if (!sobre) throw new ErrorAsistente('Escribe primero la idea que quieres que evalúe.', 400);
+    const conMatiz = !!tarjeta && !!idea?.trim();
     const o = await pedirJson({
       uso: 'opinion', personajeId: x.id, modelo: modelos.usos.opinion, sistema: sistemaDe(x),
       mensaje: `${contextoDe(x)}\n<idea>\n${sobre}\n</idea>\n`
-        + `Johan te pide tu opinión formal sobre ${tarjeta ? 'esta tarjeta de su bandeja' : 'esta idea'}, desde tu área. ${JSON_OPINION}`,
-    }, (v) => esquemaOpinionFormal.safeParse(v));
+        + `Johan te pide tu opinión formal sobre ${tarjeta ? 'esta tarjeta de su bandeja' : 'esta idea'}, desde tu área. ${JSON_OPINION}${conMatiz ? JSON_MATIZ : ''}`,
+    }, (v) => {
+      const r = esquemaOpinionFormal.safeParse(v);
+      if (r.success && conMatiz && !r.data.respuestaAlMatiz) return { success: false as const, error: { message: 'falta "respuestaAlMatiz", la respuesta al matiz de Johan' } };
+      return r;
+    }, REINTENTO_OPINION);
     if (!o) throw new ErrorAsistente('La opinión no llegó en el formato esperado. Intenta de nuevo.', 502);
     const fecha = reloj.ahora();
     const conOpinion = tarjeta && { ...tarjeta, opinion: { personajeId: x.id, fecha, opinion: o, ...(idea?.trim() ? { matiz: idea.trim() } : {}) } };
@@ -272,6 +284,71 @@ export function crearAsistente(deps: DepsAsistente) {
     });
     if (conOpinion) publicador.publicar({ tipo: 'decision.actualizada', decision: conOpinion });
     return o;
+  }
+
+  // -------------------------------------------------------------------------------------
+  // Corregir un supuesto desde la tarjeta de una junta terminada
+  // -------------------------------------------------------------------------------------
+
+  function supuestoDeTarjeta(decisionId: string, indice: number) {
+    const d = almacen.leerDecisiones().find((x) => x.id === decisionId);
+    const s = d?.supuestos?.[indice];
+    if (!d || !s) throw new ErrorAsistente('El supuesto no existe en esa tarjeta.', 404);
+    return { d, s };
+  }
+
+  /**
+   * Johan corrige un supuesto en la tarjeta: queda tachado con su valor, en la memoria de quien lo
+   * hizo y en la junta. No llama a la IA ni crea otra tarjeta. Una opinión ya dada queda marcada
+   * como anterior a la corrección.
+   */
+  function corregirSupuesto(decisionId: string, indice: number, texto: string): Decision {
+    const { d, s } = supuestoDeTarjeta(decisionId, indice);
+    const correccion = texto.trim();
+    if (!correccion) throw new ErrorAsistente('Escribe la corrección.', 400);
+    const fecha = reloj.ahora();
+    const actualizada: Decision = {
+      ...d,
+      supuestos: d.supuestos!.map((x, i) => (i === indice ? { ...x, correccion: { texto: correccion, fecha } } : x)),
+      ...(d.opinion ? { opinion: { ...d.opinion, anteriorACorreccion: true } } : {}),
+    };
+    const j = d.origen?.tipo === 'junta' ? almacen.leerJunta(d.origen.id) : null;
+    almacen.guardar({
+      decisiones: [actualizada],
+      ...(j ? { juntas: [{ ...j, correcciones: [...(j.correcciones ?? []), { autorId: s.autorId, supuesto: s.texto, correccion, fecha }] }] } : {}),
+      memorias: [{
+        id: `m-${nuevoId()}`, coordinadorId: s.autorId, tipo: 'hecho', importancia: 4, fecha, ...(j ? { origenId: j.id } : {}),
+        contenido: `Johan corrigió tu supuesto «${s.texto.replace(/\.$/, '')}»${j?.tema ? ` de la junta «${j.tema}»` : ''}: ${correccion}.`,
+      }],
+    });
+    publicador.publicar({ tipo: 'decision.actualizada', decision: actualizada });
+    return actualizada;
+  }
+
+  /** "Pedir que revise": quien hizo el supuesto revisa sus propuestas de la tarjeta con el dato corregido. */
+  async function revisarConCorreccion(decisionId: string, indice: number): Promise<Decision> {
+    const { d, s } = supuestoDeTarjeta(decisionId, indice);
+    if (!s.correccion) throw new ErrorAsistente('Corrige primero el supuesto.', 409);
+    const suyas = (d.items ?? []).filter((i) => i.estado === 'pendiente' && i.autores.includes(s.autorId));
+    if (!suyas.length) throw new ErrorAsistente(`${nombreDe(s.autorId)} no tiene propuestas pendientes en esta tarjeta.`, 400);
+    const x = personaje(s.autorId);
+    const j = d.origen?.tipo === 'junta' ? almacen.leerJunta(d.origen.id) : null;
+    const r = await pedirJson({
+      uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x),
+      mensaje: `${j ? `${encabezadoJunta(j)}\n` : ''}<supuesto_corregido>\nTu supuesto: «${s.texto}»\nCorrección de Johan: «${s.correccion.texto}»\n</supuesto_corregido>\n`
+        + `<tus_propuestas>\n${suyas.map((i) => `- [${i.id}] ${i.texto}`).join('\n')}\n</tus_propuestas>\n`
+        + 'Revisa tus propuestas con el dato corregido. Responde solo con un objeto JSON: {"propuestas": [{"id": "id de la lista", "texto": "la propuesta revisada, en una frase"}]}. '
+        + 'Sin marcas de chat (SUPUESTO:, PROPUESTA:, PREGUNTA PARA JOHAN:).',
+    }, (v) => esquemaRevisionPropuestas.safeParse(v));
+    if (!r) throw new ErrorAsistente('La revisión no llegó en el formato esperado. Intenta de nuevo.', 502);
+    const nuevas = new Map(r.propuestas.filter((p) => suyas.some((i) => i.id === p.id)).map((p) => [p.id, p.texto]));
+    const actualizada: Decision = {
+      ...d,
+      items: d.items!.map((i) => (nuevas.has(i.id) ? { ...i, texto: nuevas.get(i.id)!, textoAnterior: i.textoAnterior ?? i.texto, actualizada: true } : i)),
+    };
+    almacen.guardar({ decisiones: [actualizada] });
+    publicador.publicar({ tipo: 'decision.actualizada', decision: actualizada });
+    return actualizada;
   }
 
   // -------------------------------------------------------------------------------------
@@ -524,7 +601,7 @@ export function crearAsistente(deps: DepsAsistente) {
     });
   }
 
-  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, generarResumen, eliminarJunta, conversacion, alArrancar };
+  return { conversar, cerrar, opinion, convocar, mensajeJunta, terminarJunta, historialJuntas: historial, junta, generarResumen, eliminarJunta, conversacion, corregirSupuesto, revisarConCorreccion, alArrancar };
 }
 
 export type Asistente = ReturnType<typeof crearAsistente>;

@@ -60,12 +60,29 @@ export function respuestaDePregunta(mensajes: Mensaje[], indice: number, autorId
   return siguiente >= 0 && mensajes[siguiente].menciones?.includes(autorId) ? siguiente : null;
 }
 
+/**
+ * Lo que solo Johan decide y nunca se supone: montos y presupuesto, gastos, fechas comprometidas
+ * con clientes, alcance y qué clientes o personas participan.
+ */
+const RESERVADO = [
+  /\b(presupuesto|montos?|gastos?|gastar|gastamos|invertir|inversion|usd|dolares|pesos)\b/,
+  /\bcompromet/, /\bfecha\b.*\bclientes?\b/,
+  /\balcance\b/,
+  /\b(que|cuales|cuantos|cuantas) (clientes|personas|usuarios)\b/, /\bquienes\b/, /\bparticipan\b/,
+];
+export function temaReservado(texto: string): boolean {
+  const t = normalizar(texto);
+  return RESERVADO.some((r) => r.test(t));
+}
+
 export interface PreguntaDeJunta {
   indice: number;
   autorId: string;
   texto: string;
   respondida: boolean;
   estado: 'abierta' | 'respondida' | 'descartada';
+  /** De lo que solo Johan decide: tiene prioridad dentro del tope de abiertas. */
+  reservada?: boolean;
   /** Por qué no cuenta como pregunta: ya había 2 abiertas, se parece a una abierta o era la segunda del mensaje. */
   motivo?: 'tope' | 'repetida' | 'una_por_intervencion';
 }
@@ -85,13 +102,17 @@ export function preguntasDeJunta(mensajes: Mensaje[]): PreguntaDeJunta[] {
     const autorId = m.autorId;
     extraerMarcas(m.texto).preguntas.forEach((texto, k) => {
       const abiertas = abiertasEn(indice);
+      const reservada = temaReservado(texto);
+      // Lo reservado a Johan tiene prioridad: solo lo frenan otras 2 reservadas abiertas.
+      const ocupadas = reservada ? abiertas.filter((q) => q.reservada).length : abiertas.length;
       const motivo = k > 0 ? 'una_por_intervencion' as const
         : abiertas.some((q) => preguntaParecida(q.texto, texto)) ? 'repetida' as const
-        : abiertas.length >= MAX_PREGUNTAS_ABIERTAS ? 'tope' as const
+        : ocupadas >= MAX_PREGUNTAS_ABIERTAS ? 'tope' as const
         : null;
-      if (motivo) { preguntas.push({ indice, autorId, texto, respondida: false, estado: 'descartada', motivo }); return; }
+      const marca = reservada ? { reservada: true } : {};
+      if (motivo) { preguntas.push({ indice, autorId, texto, respondida: false, estado: 'descartada', motivo, ...marca }); return; }
       const r = respuestaDePregunta(mensajes, indice, autorId);
-      const q: PreguntaDeJunta = { indice, autorId, texto, respondida: r !== null, estado: r !== null ? 'respondida' : 'abierta' };
+      const q: PreguntaDeJunta = { indice, autorId, texto, respondida: r !== null, estado: r !== null ? 'respondida' : 'abierta', ...marca };
       respuesta.set(q, r);
       preguntas.push(q);
     });

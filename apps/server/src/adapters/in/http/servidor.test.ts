@@ -147,6 +147,11 @@ describe('rutas de IA', () => {
         return { junta: { id: 'j-1', participantes: [], estado: 'terminada', mensajes: [], inicio: '2026-10-20T10:00', resumenEstado: 'generando' }, resumen: new Promise(() => {}) };
       },
       historialJuntas: () => [{ id: 'j-1', tema: 'Delta', inicio: '2026-10-20T10:00', fin: '2026-10-20T10:30', duracionMin: 30, participantes: ['mariana'], resumenEstado: 'listo' }],
+      corregirSupuesto(decisionId, indice, texto) {
+        if (!texto.trim()) throw new ErrorAsistente('Escribe la corrección.', 400);
+        return { id: decisionId, supuestos: [{ autorId: 'mariana', texto: 'x', correccion: { texto, fecha: String(indice) } }] } as unknown as ReturnType<RutasIA['corregirSupuesto']>;
+      },
+      revisarConCorreccion: async (decisionId) => ({ id: decisionId }) as unknown as ReturnType<RutasIA['corregirSupuesto']>,
       conversacion(id) {
         if (id !== 'c-1') throw new ErrorAsistente('La conversación no existe.', 404);
         return { id: 'c-1', coordinadorId: 'mariana', mensajes: [], resumida: true };
@@ -232,6 +237,11 @@ describe('rutas de IA', () => {
     expect((await s.app.inject({ method: 'POST', url: '/api/juntas/j-1/resumen', headers: { cookie } })).json())
       .toMatchObject({ junta: { resumenEstado: 'generando' } });     // responde sin esperar el resumen
     expect((await s.app.inject({ method: 'POST', url: '/api/juntas/j-9/resumen', headers: { cookie } })).statusCode).toBe(404);
+    expect((await s.app.inject({ method: 'POST', url: '/api/decisiones/pj/supuestos/0/corregir', payload: { texto: '5 clientes' } })).statusCode).toBe(401);
+    expect((await s.app.inject({ method: 'POST', url: '/api/decisiones/pj/supuestos/0/corregir', headers: { cookie }, payload: { texto: '5 clientes' } })).json())
+      .toMatchObject({ decision: { id: 'pj', supuestos: [{ correccion: { texto: '5 clientes' } }] } });
+    expect((await s.app.inject({ method: 'POST', url: '/api/decisiones/pj/supuestos/0/corregir', headers: { cookie }, payload: { texto: ' ' } })).statusCode).toBe(400);
+    expect((await s.app.inject({ method: 'POST', url: '/api/decisiones/pj/supuestos/0/revisar', headers: { cookie } })).json()).toMatchObject({ decision: { id: 'pj' } });
     expect((await s.app.inject({ method: 'GET', url: '/api/conversaciones/c-1' })).statusCode).toBe(401);
     expect((await s.app.inject({ method: 'GET', url: '/api/conversaciones/c-1', headers: { cookie } })).json()).toMatchObject({ conversacion: { id: 'c-1' } });
     expect((await s.app.inject({ method: 'GET', url: '/api/conversaciones/c-9', headers: { cookie } })).statusCode).toBe(404);

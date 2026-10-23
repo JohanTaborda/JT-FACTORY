@@ -729,7 +729,10 @@ describe('opinión formal desde una tarjeta de la bandeja', () => {
     await s.asistente.terminarJunta(j.id).resumen;
     const tarjeta = s.almacen.decisiones.find((d) => d.tipo === 'propuesta')!;
     s.publicador.mensajes = [];
-    s.ia.respuestas = [JSON.stringify({ veredicto: 'dudosa', razones: ['Falta la ventana.'], riesgos: ['Lanzar sin pruebas.'], recomendacion: 'Primero la ventana.' })];
+    s.ia.respuestas = [JSON.stringify({
+      veredicto: 'dudosa', razones: ['Falta la ventana.'], riesgos: ['Lanzar sin pruebas.'], recomendacion: 'Primero la ventana.',
+      respuestaAlMatiz: 'Primero la ventana del lunes. Después el piloto.',
+    })];
 
     const o = await s.asistente.opinion('juan', '¿Cuál harías primero?', tarjeta.id);
     expect(o.veredicto).toBe('dudosa');

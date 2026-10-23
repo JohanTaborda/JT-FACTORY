@@ -153,7 +153,10 @@ export function contextoPreguntasJunta(mensajes: Mensaje[], nombreDe: (id: strin
         return `- ${nombreDe(q.autorId)}: ${q.texto} → Johan: ${r !== null ? mensajes[r].texto.slice(0, 200) : ''}`;
       })] : []),
       'No repitas ni reformules una pregunta de esta lista.',
-      ...(abiertas.length >= MAX_PREGUNTAS_ABIERTAS ? ['Ya hay 2 preguntas abiertas: no hagas preguntas para Johan; si te falta un dato, sigue con un SUPUESTO.'] : []),
+      ...(abiertas.length >= MAX_PREGUNTAS_ABIERTAS ? [
+        'Ya hay 2 preguntas abiertas: no hagas preguntas para Johan; si te falta un dato, sigue con un SUPUESTO.',
+        'Excepción: lo que solo Johan decide (montos y presupuesto, gastos, fechas comprometidas con clientes, alcance y qué clientes o personas participan) nunca se supone; si lo necesitas, pregúntalo.',
+      ] : []),
       ...(leRespondio ? ['Johan respondió tu pregunta: contesta sin abrir otra, salvo que su respuesta cree un bloqueo nuevo.'] : []),
       '</preguntas_para_johan>',
     ].join('\n'));

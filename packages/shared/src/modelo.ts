@@ -95,7 +95,7 @@ export interface Decision {
   /** "Supuestos usados" en la junta, para que Johan los corrija si no le sirven. */
   supuestos?: SupuestoJunta[];
   /** La opinión formal pedida desde la tarjeta: se muestra en la tarjeta misma. */
-  opinion?: { personajeId: string; fecha: string; opinion: OpinionFormal; matiz?: string };
+  opinion?: { personajeId: string; fecha: string; opinion: OpinionFormal; matiz?: string; anteriorACorreccion?: boolean };
   resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 
@@ -121,6 +121,9 @@ export interface ItemPropuesta {
   autores: string[];
   matices: { personajeId: string; matiz: string }[];
   estado: 'pendiente' | 'archivada';
+  /** Revisada por su autor con un supuesto corregido ("Pedir que revise"): el texto de antes. */
+  actualizada?: boolean;
+  textoAnterior?: string;
 }
 
 /** Una "Pregunta para Johan" de una junta: quién la hizo, qué pregunta y en qué mensaje. */
@@ -136,6 +139,8 @@ export interface PreguntaJohan {
 export interface SupuestoJunta {
   autorId: string;
   texto: string;
+  /** Johan lo corrigió en la tarjeta: su valor reemplaza al supuesto. */
+  correccion?: { texto: string; fecha: string };
 }
 export interface Conversacion { id: string; coordinadorId: string; mensajes: Mensaje[]; resumida: boolean }
 
@@ -180,6 +185,8 @@ export interface Junta {
   resumenEstado?: 'generando' | 'listo' | 'no_disponible';
   /** Por qué no hay resumen (nadie habló, la IA no está disponible o no llegó en el formato). */
   resumenMotivo?: string;
+  /** Supuestos que Johan corrigió desde la tarjeta, al terminar. */
+  correcciones?: { autorId: string; supuesto: string; correccion: string; fecha: string }[];
 }
 
 /** Resumen de una junta (sección "Historial de juntas"): se genera una vez, al terminar. */

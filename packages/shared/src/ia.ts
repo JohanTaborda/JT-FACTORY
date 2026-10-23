@@ -62,12 +62,27 @@ export interface ConsumoPlan {
   carrilesEnPausa: boolean;
 }
 
-/** Opinión formal (sección "Opinión formal"): siempre con al menos un riesgo. */
+/** Marcas del chat que no van dentro de una opinión formal. */
+const MARCAS_DE_CHAT = /(^|\n)\s*[*_]*\s*(supuesto|propuesta|pregunta\s+para\s+johan)\s*[*_]*\s*:/i;
+const sinMarcas = (t: string) => !MARCAS_DE_CHAT.test(t);
+/** Una frase: no empieza otra después de un punto. */
+const unaFrase = (t: string) => !/[.!?]\s+[A-ZÁÉÍÓÚÑ¿¡]/.test(t);
+const frase = z.string().trim().min(1).max(220)
+  .refine(sinMarcas, 'sin marcas de chat (SUPUESTO, PROPUESTA, PREGUNTA PARA JOHAN)')
+  .refine(unaFrase, 'una sola frase');
+
+/**
+ * Opinión formal (sección "Opinión formal"): breve, con al menos un riesgo, como máximo 3 razones
+ * y 3 riesgos de una frase y una recomendación corta, sin marcas de chat. Si Johan agregó un
+ * matiz, la respuesta va en `respuestaAlMatiz`; los supuestos, en su propio campo.
+ */
 export const esquemaOpinionFormal = z.object({
   veredicto: z.enum(['buena', 'dudosa', 'mala']),
-  razones: z.array(z.string().min(1)).min(1),
-  riesgos: z.array(z.string().min(1)).min(1),
-  recomendacion: z.string().min(1),
+  razones: z.array(frase).min(1).max(3),
+  riesgos: z.array(frase).min(1).max(3),
+  recomendacion: z.string().trim().min(1).max(300).refine(sinMarcas, 'sin marcas de chat'),
+  respuestaAlMatiz: z.string().trim().min(1).max(600).refine(sinMarcas, 'sin marcas de chat').optional(),
+  supuestos: z.array(frase).max(3).optional(),
 });
 
 /** Resumen de una conversación al cerrarla: 2 o 3 frases y los hechos clave. */
@@ -113,3 +128,8 @@ export const esquemaRevisionAclaracion = z.object({
 });
 
 export type RevisionAclaracion = z.infer<typeof esquemaRevisionAclaracion>;
+
+/** "Pedir que revise": las propuestas revisadas con un supuesto corregido, por id. */
+export const esquemaRevisionPropuestas = z.object({
+  propuestas: z.array(z.object({ id: z.string().min(1), texto: z.string().trim().min(1).max(400) })).min(1),
+});

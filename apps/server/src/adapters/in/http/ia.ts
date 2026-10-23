@@ -2,7 +2,7 @@
 // conversación, terminar la junta (su resumen sigue en segundo plano), el historial de juntas y
 // verificar la conexión con Claude. Todas exigen la sesión (lo revisa el servidor).
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { Conversacion } from '@jt/shared';
+import type { Conversacion, Decision } from '@jt/shared';
 import { esquemaConvocarJunta, esquemaMensajeChat, esquemaMensajeJunta, esquemaPedirOpinion, type EstadoServidor, type Junta, type JuntaEnHistorial, type Mensaje, type OpinionFormal } from '@jt/shared';
 import { ErrorAsistente, type OpcionesMensajeJunta } from '../../../application/ia/asistente';
 import { ErrorAccesoIA } from '../../../ports/modelo-ia';
@@ -17,6 +17,8 @@ export interface RutasIA {
   generarResumen(id: string): { junta: Junta; resumen: Promise<Junta> };
   eliminarJunta(id: string): { memorias: number };
   conversacion(id: string): Conversacion;
+  corregirSupuesto(decisionId: string, indice: number, texto: string): Decision;
+  revisarConCorreccion(decisionId: string, indice: number): Promise<Decision>;
   historialJuntas(): JuntaEnHistorial[];
   junta(id: string): Junta;
   verificarClaude(): Promise<EstadoServidor>;
@@ -133,6 +135,25 @@ export function registrarRutasIA(api: FastifyInstance, ia: RutasIA, avisar: (m: 
   api.get<{ Params: { id: string } }>('/api/juntas/:id', async (req, reply) => {
     try {
       return { junta: ia.junta(req.params.id) };
+    } catch (e) {
+      const { status, mensaje } = errorParaJohan(e);
+      return reply.code(status).send({ error: mensaje });
+    }
+  });
+
+  // Corregir un supuesto en la tarjeta de una junta (sin IA) y "Pedir que revise" (con IA).
+  api.post<{ Params: { id: string; indice: string }; Body: { texto?: string } }>('/api/decisiones/:id/supuestos/:indice/corregir', async (req, reply) => {
+    try {
+      return { decision: ia.corregirSupuesto(req.params.id, Number(req.params.indice), String(req.body?.texto ?? '').slice(0, 500)) };
+    } catch (e) {
+      const { status, mensaje } = errorParaJohan(e);
+      return reply.code(status).send({ error: mensaje });
+    }
+  });
+
+  api.post<{ Params: { id: string; indice: string } }>('/api/decisiones/:id/supuestos/:indice/revisar', async (req, reply) => {
+    try {
+      return { decision: await ia.revisarConCorreccion(req.params.id, Number(req.params.indice)) };
     } catch (e) {
       const { status, mensaje } = errorParaJohan(e);
       return reply.code(status).send({ error: mensaje });

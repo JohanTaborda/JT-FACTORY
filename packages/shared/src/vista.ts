@@ -230,6 +230,10 @@ export interface OpinionFormal {
   razones: string[];
   riesgos: string[];
   recomendacion: string;
+  /** Si Johan agregó un matiz: la respuesta a ese matiz, primero (2 o 3 frases). */
+  respuestaAlMatiz?: string;
+  /** Los supuestos en los que se apoya, aparte (sin marcas de chat en la opinión). */
+  supuestos?: string[];
 }
 
 /**
