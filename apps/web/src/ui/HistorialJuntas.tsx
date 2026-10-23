@@ -261,20 +261,6 @@ export function JuntaDialog() {
                     <Lista items={r.supuestos.map((s) => `${personajes[s.autorId]?.nombre ?? s.autorId}: ${s.texto}`)} vacio="" />
                   </Seccion>
                 )}
-                {junta.correcciones && junta.correcciones.length > 0 && (
-                  <Seccion icono={<Pencil className="size-3.5" />} titulo="Supuestos corregidos por Johan">
-                    <div className="space-y-1.5">
-                      {junta.correcciones.map((c, k) => (
-                        <div key={k} className="text-[13px] leading-relaxed">
-                          <span className="font-semibold" style={{ color: colorDe(c.autorId) }}>{personajes[c.autorId]?.nombre ?? c.autorId}:</span>{' '}
-                          <span className="text-neutral-400 line-through">{c.supuesto}</span>{' '}
-                          <span className="font-semibold text-emerald-200">→ {c.correccion}</span>
-                          <span className="ml-1.5 text-[10.5px] text-neutral-500">{fechaCorta(c.fecha)} · {hora(c.fecha)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </Seccion>
-                )}
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-2 rounded-md bg-white/5 px-2.5 py-1.5 text-[12.5px] text-neutral-300 ring-1 ring-white/10">
@@ -291,6 +277,20 @@ export function JuntaDialog() {
               </div>
             )}
 
+            {junta.correcciones && junta.correcciones.length > 0 && (
+              <Seccion icono={<Pencil className="size-3.5" />} titulo="Supuestos corregidos por Johan">
+                <div className="space-y-1.5">
+                  {junta.correcciones.map((c, k) => (
+                    <div key={k} className="text-[13px] leading-relaxed">
+                      <span className="font-semibold" style={{ color: colorDe(c.autorId) }}>{personajes[c.autorId]?.nombre ?? c.autorId}:</span>{' '}
+                      <span className="text-neutral-400 line-through">{c.supuesto}</span>{' '}
+                      <span className="font-semibold text-emerald-200">→ {c.correccion}</span>
+                      <span className="ml-1.5 text-[10.5px] text-neutral-500">{fechaCorta(c.fecha)} · {hora(c.fecha)}</span>
+                    </div>
+                  ))}
+                </div>
+              </Seccion>
+            )}
             <Seccion icono={<MessagesSquare className="size-3.5" />} titulo="Conversación completa">
               <div className="space-y-2.5">
                 {junta.mensajes.map((m, i) => {
