@@ -3,32 +3,35 @@
 import type { EstadoServidor } from '@jt/shared';
 import type { AccesoGithub } from '../domain/office/alerts';
 import type { Publicador } from '../ports/publicador';
+import { crearEstadoServidor, type EstadoServidorVivo } from './estado-servidor';
 
 export interface MonitorGithub {
   /** null sin GITHUB_TOKEN o antes de la primera consulta: sus alertas no se tocan. */
   acceso(): AccesoGithub | null;
   servidor(): EstadoServidor;
   actualizar(acceso: AccesoGithub): void;
+  /** El estado del servidor que comparte con el monitor de Claude. */
+  estado: EstadoServidorVivo;
 }
 
-function estadoServidor(a: AccesoGithub): EstadoServidor {
-  if (a.estado === 'invalido') return { github: 'invalido', motivo: 'GitHub rechaza el token (401). Revisa GITHUB_TOKEN en apps/server/.env.' };
-  if (a.estado === 'sin_acceso') return { github: 'sin_acceso', motivo: `El token no puede leer ${[...(a.sinAcceso ?? [])].sort().join(', ')} (403).` };
-  return a.vence ? { github: 'ok', tokenGithubVence: a.vence } : { github: 'ok' };
+function estadoGithub(a: AccesoGithub): Partial<EstadoServidor> {
+  if (a.estado === 'invalido') return { github: 'invalido', motivo: 'GitHub rechaza el token (401). Revisa GITHUB_TOKEN en apps/server/.env.', tokenGithubVence: undefined };
+  if (a.estado === 'sin_acceso') return { github: 'sin_acceso', motivo: `El token no puede leer ${[...(a.sinAcceso ?? [])].sort().join(', ')} (403).`, tokenGithubVence: undefined };
+  return { github: 'ok', motivo: undefined, tokenGithubVence: a.vence };
 }
 
-export function crearMonitorGithub({ publicador, tieneToken }: { publicador: Publicador; tieneToken: boolean }): MonitorGithub {
+export function crearMonitorGithub({ publicador, tieneToken, estado }: { publicador: Publicador; tieneToken: boolean; estado?: EstadoServidorVivo }): MonitorGithub {
   let acceso: AccesoGithub | null = null;
-  let servidor: EstadoServidor = tieneToken ? { github: 'revisando' } : { github: 'sin_token', motivo: 'Falta GITHUB_TOKEN en apps/server/.env.' };
+  const inicial: Partial<EstadoServidor> = tieneToken ? { github: 'revisando' } : { github: 'sin_token', motivo: 'Falta GITHUB_TOKEN en apps/server/.env.' };
+  const vivo = estado ?? crearEstadoServidor(publicador, inicial as EstadoServidor);
+  if (estado) estado.actualizar(inicial);
   return {
     acceso: () => acceso,
-    servidor: () => servidor,
+    servidor: () => vivo.leer(),
+    estado: vivo,
     actualizar(nuevo) {
       acceso = nuevo;
-      const s = estadoServidor(nuevo);
-      if (JSON.stringify(s) === JSON.stringify(servidor)) return;
-      servidor = s;
-      publicador.publicar({ tipo: 'servidor.estado', servidor: s });
+      vivo.actualizar(estadoGithub(nuevo));
     },
   };
 }

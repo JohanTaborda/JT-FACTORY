@@ -4,8 +4,8 @@
 import type { Alertas, Decision, EstadoCi, LineaActividad, MensajeMundo, PullRequest } from '@jt/shared';
 import { decisionAlerta, decisionDelPr, decisionRevisarPr, masUrgente, ultimaAlerta } from '../decisions';
 import {
-  alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, CLAVES_ALERTA, prioridadRevisarPr, vuelveAlerta,
-  type AccesoGithub, type AlertaCalculada,
+  alertaAccesoClaude, alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, alertaUsoPlan, CLAVES_ALERTA, prioridadRevisarPr,
+  vuelveAlerta, type AccesoClaude, type AccesoGithub, type AlertaCalculada,
 } from './alerts';
 
 /** Un PR tal como lo trae GitHub (consulta o webhook), con fechas ya en hora de Bogotá. */
@@ -140,13 +140,19 @@ function aPullRequest(r: PrRemoto, previo?: PullRequest): PullRequest {
   return pr;
 }
 
+/** Fuentes de la fase 9: el token de Claude y el uso del plan de la semana. Sin dato, no se tocan sus alertas. */
+export interface OtrasFuentes {
+  claude?: AccesoClaude | null;
+  usoPlan?: { porcentaje: number; semana: string } | null;
+}
+
 /**
  * Revisión periódica (cada minuto y después de cada consulta a GitHub): sube a prioridad alta las
  * tarjetas de PRs que pasaron el umbral de días y concilia las alertas de la bandeja. `github` es
  * lo que se sabe del token; sin ese dato (sin token o antes de la primera consulta) no se tocan
  * sus alertas.
  */
-export function revisarAlertas(estado: EstadoOficina, ctx: Contexto, github?: AccesoGithub | null): Cambios {
+export function revisarAlertas(estado: EstadoOficina, ctx: Contexto, github?: AccesoGithub | null, otras: OtrasFuentes = {}): Cambios {
   const c = sinCambios();
   conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.prsEstancados, alertaPrsEstancados(estado.prs, ctx.ahora, ctx.alertas), ctx,
     'Ya no hay PRs estancados: se fusionaron, se cerraron o pasaron a borrador en GitHub.');
@@ -154,6 +160,18 @@ export function revisarAlertas(estado: EstadoOficina, ctx: Contexto, github?: Ac
     conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.accesoGithub, alertaAccesoGithub(github), ctx, 'El token de GitHub volvió a funcionar.');
     conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.venceGithub, alertaTokenPorVencer('github', github, ctx.ahora, ctx.alertas), ctx,
       'El token de GitHub se renovó: ya no vence pronto.');
+  }
+  const { claude, usoPlan } = otras;
+  if (claude) {
+    if (claude.estado !== 'revisando') {
+      conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.accesoClaude, alertaAccesoClaude(claude), ctx, 'El token de Claude volvió a funcionar.');
+    }
+    conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.venceClaude, alertaTokenPorVencer('claude', claude, ctx.ahora, ctx.alertas), ctx,
+      'El token de Claude se renovó: ya no vence pronto.');
+  }
+  if (usoPlan) {
+    conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.usoPlan, alertaUsoPlan(usoPlan.porcentaje, usoPlan.semana, ctx.alertas), ctx,
+      'El uso del plan volvió por debajo del aviso.');
   }
   for (const d of estado.decisiones) {
     if (d.tipo !== 'revisar_pr' || d.estado !== 'pendiente') continue;

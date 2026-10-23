@@ -10,6 +10,7 @@ La especificación completa está en [`docs/oficina-factory.md`](docs/oficina-fa
 - **Etapa B (servicio):** en curso.
   - **Fase 7:** servidor, motor de la oficina e inicio de sesión. La barra superior y la bandeja leen tus PRs reales de GitHub.
   - **Fase 8:** bandeja de decisiones real. Cada acción ejecuta su caso de uso (las de fases futuras se ven deshabilitadas con su fase), Juan ordena la bandeja por reglas y el Historial guarda lo resuelto, archivado y cerrado. Alertas de PRs estancados, CI en rojo y token de GitHub (por vencer, inválido o sin acceso). Fuera del modo Demostración la oficina está quieta: nadie camina ni teclea sin un evento real, y las pantallas de los puestos se encienden solo con trabajo.
+  - **Fase 9:** coordinadores con IA (tu plan, con el Claude Agent SDK). Chat con streaming, opinión formal, memoria entre conversaciones y juntas con IA, con el estado real de la fábrica como contexto. Al terminar una junta, Haiku la resume en segundo plano; con un clic en tu figura ves el historial de juntas con su resumen y la conversación completa. El chat se puede expandir. Modelo y esfuerzo por uso en `data/modelos.json`; prompts en `data/prompts/`. El contador "Uso del plan" muestra el consumo propio de la fábrica frente a un tope semanal.
 
 ## Requisitos
 
@@ -42,7 +43,11 @@ pnpm install
 
    Con `pnpm --filter server crear-hash` desde la raíz no funciona: pnpm no le pasa la terminal y no puede ocultar lo que escribes.
 
-El `.env` nunca se sube a Git. Nunca agregues `ANTHROPIC_API_KEY`.
+5. `CLAUDE_CODE_OAUTH_TOKEN` es el token del plan: genéralo con `claude setup-token`. En `CLAUDE_TOKEN_FECHA` anota la fecha en que lo generaste (AAAA-MM-DD); dura un año y la fábrica avisa 30 días antes.
+
+El `.env` nunca se sube a Git. Nunca agregues `ANTHROPIC_API_KEY`: tendría prioridad sobre el token del plan, así que si el servidor la encuentra en el entorno no usa la IA y lo avisa en la bandeja y en la insignia.
+
+**IA de la fábrica:** cada llamada es un chat aislado (sin herramientas, un turno, sin leer tu configuración de Claude Code) y su consumo se registra. El tope semanal está en `data/alertas.json` (`usoPlanTopeSemanal`); los modelos y el esfuerzo, en `data/modelos.json`; el prompt base y el perfil de cada personaje, en `data/prompts/`. Cambiar cualquiera es editar el archivo y reiniciar el servidor. La conexión se verifica al arrancar solo si la última verificación tiene más de 12 horas; también con "Verificar conexión" en el detalle de la insignia.
 
 ## Ejecutar
 
@@ -65,6 +70,8 @@ pnpm typecheck     # revisa los tipos de todo el monorepo
 pnpm build         # compila el frontend en apps/web/dist
 pnpm --filter server db:generar   # genera una migración nueva si cambia el esquema de SQLite
 ```
+
+**Drizzle Studio:** desde `apps/server`, `pnpm db:studio` abre `data/fabrica.db` en el navegador. Sirve para mirar; editar a mano puede dejar la oficina incoherente.
 
 **CI:** en cada pull request hacia `develop` o `main`, GitHub Actions corre dos checks:
 

@@ -96,6 +96,48 @@ describe('almacén SQLite', () => {
     expect(a.leerHistorial(10).map((d) => d.id)).toEqual(['archivada', 'cerrado', 'fusionado']);
   });
 
+  it('guarda la conversación abierta de un personaje y la deja de leer al cerrarla', () => {
+    const a = abrir();
+    const c = { id: 'c-1', coordinadorId: 'mariana', mensajes: [{ rol: 'gerente' as const, texto: 'Hola', fecha: AHORA }], resumida: false, estado: 'abierta' as const, resumidoHasta: 0, actualizada: AHORA };
+    a.guardar({ conversaciones: [c] });
+    expect(a.leerConversacion('mariana')).toEqual(c);
+    expect(a.leerConversacionesAbiertas()).toHaveLength(1);
+    a.guardar({ conversaciones: [{ ...c, estado: 'cerrada', resumida: true }] });
+    expect(a.leerConversacion('mariana')).toBeNull();
+    expect(a.leerConversacionPorId(c.id)!.estado).toBe('cerrada');            // la cerrada se puede leer por su id
+    expect(a.leerConversacionPorId('c-no')).toBeNull();
+    expect(a.leerConversacionesAbiertas()).toEqual([]);
+  });
+
+  it('memorias por personaje; juntas con la activa aparte; consumo desde una fecha; ajustes por clave', () => {
+    const a = abrir();
+    const m = (id: string, coordinadorId: string) => ({ id, coordinadorId, tipo: 'hecho' as const, contenido: id, importancia: 3, fecha: AHORA });
+    a.guardar({ memorias: [m('m1', 'mariana'), m('m2', 'luisa')] });
+    expect(a.leerMemorias('mariana').map((x) => x.id)).toEqual(['m1']);
+    const j = { id: 'j-1', participantes: ['mariana'], estado: 'en_curso' as const, mensajes: [], inicio: AHORA };
+    a.guardar({ juntas: [j] });
+    expect(a.leerJuntaActiva()).toEqual(j);
+    a.guardar({ juntas: [{ ...j, estado: 'terminada', fin: AHORA }] });
+    expect(a.leerJuntaActiva()).toBeNull();
+    expect(a.leerJunta('j-1')!.estado).toBe('terminada');
+    a.guardar({ juntas: [{ ...j, id: 'j-2', estado: 'terminada', inicio: '2026-10-21T09:00' }, { ...j, id: 'j-3', inicio: '2026-10-22T09:00' }] });
+    expect(a.leerJuntas(10).map((x) => x.id)).toEqual(['j-2', 'j-1']);     // solo las terminadas, la más reciente primero
+    expect(a.leerJuntas(1).map((x) => x.id)).toEqual(['j-2']);
+    a.guardar({ memorias: [{ ...m('m3', 'mariana'), origenId: 'j-2' }] });
+    expect(a.leerMemorias('mariana').find((x) => x.id === 'm3')!.origenId).toBe('j-2');
+    a.guardar({ borrar: { juntas: ['j-2'], memorias: ['m3'] } });
+    expect(a.leerJunta('j-2')).toBeNull();
+    expect(a.leerJunta('j-1')).not.toBeNull();
+    expect(a.leerMemorias('mariana').map((x) => x.id)).toEqual(['m1']);
+    const r = { uso: 'conversacion' as const, modelo: 'claude-sonnet-5-5', entrada: 1, salida: 2, cacheEscritura: 3, cacheLectura: 4 };
+    a.guardar({ consumo: [{ ...r, fecha: '2026-10-18T10:00', personajeId: 'mariana' }, { ...r, fecha: AHORA }] });
+    expect(a.leerConsumo('2026-10-19T00:00')).toEqual([{ ...r, fecha: AHORA }]);
+    expect(a.leerAjuste('x')).toBeNull();
+    a.guardar({ ajustes: { x: { fecha: AHORA, estado: 'ok' } } });
+    a.guardar({ ajustes: { x: { fecha: AHORA, estado: 'invalido' } } });
+    expect(a.leerAjuste('x')).toEqual({ fecha: AHORA, estado: 'invalido' });
+  });
+
   it('los datos sobreviven a un reinicio y el motor funciona sobre SQLite', () => {
     const dir = mkdtempSync(join(tmpdir(), 'jt-almacen-'));
     temporales.push(dir);

@@ -2,6 +2,101 @@
 
 Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 12 cierra en `v1.0.0`.
 
+## [v0.9.0] · 2026-10-23 · Fase 9: coordinadores con IA
+
+### feat
+
+**Coordinadores con IA**
+- **server:** puerto de IA y adaptador del Claude Agent SDK, con la versión fijada y el token del plan (`CLAUDE_CODE_OAUTH_TOKEN`).
+  - Cada llamada es un chat aislado: sin herramientas, un turno, sin leer la configuración del disco ni guardar la sesión, en una carpeta propia (`data/claude/`).
+  - Corre en un entorno sin `ANTHROPIC_*`. Si `ANTHROPIC_API_KEY` está en el entorno, la IA se desactiva con una alerta clara.
+- **data:** modelo, esfuerzo y respaldo por uso en `data/modelos.json`. El prompt base y los 18 perfiles viven en `data/prompts/`.
+- **ia:** contexto real de la fábrica en cada llamada: métricas, lo del área, memorias y decisiones recientes, dentro de los presupuestos del documento. Lo que no tiene fuente dice "sin dato".
+- **web:** chat con streaming.
+  - El texto aparece por palabras con cursor, y «Nombre está escribiendo…» sale mientras no hay texto.
+  - El chat se puede expandir.
+  - Solo anima "hablando" quien escribe.
+- **web:** la insignia muestra GitHub y Claude, con el vencimiento de cada token (año incluido) y "Verificar conexión", en un panel por encima de todo.
+- **ia:** el token de Claude se verifica al arrancar solo si la última verificación tiene más de 12 horas, con el botón o si un chat falla. Hay alertas de token por vencer o inválido.
+
+**Memoria**
+- **ia:** al cerrar un chat, Haiku lo resume y extrae los hechos clave (JSON validado con Zod). Las decisiones de Johan quedan como memoria del coordinador del área.
+- **ia:** cada llamada lleva las 8 memorias más relevantes. Lo anterior a los últimos 6 mensajes del chat viaja como resumen.
+
+**Opinión formal**
+- **ia:** JSON validado con Zod, con al menos un riesgo y un reintento.
+  - Es breve: hasta 3 razones y 3 riesgos de una frase y una recomendación corta, sin marcas de chat.
+  - Los supuestos van en su propio campo.
+- **web:** "Pedir opinión" desde una tarjeta de la bandeja.
+  - Evalúa la tarjeta misma, con su contexto: la junta (propuestas, supuestos, preguntas y resumen), el PR, la alerta o el hallazgo.
+  - Admite un matiz opcional, cuya respuesta va primero.
+  - La opinión se muestra en la tarjeta.
+
+**Juntas con aclaraciones**
+- **server:** cada participante responde en su turno, desde su área y con streaming. Todos los de una ronda ven las mismas métricas.
+- **server:** ronda de aclaraciones entre áreas.
+  - Solo pasan preguntas que citan algo concreto y tienen impacto alto, con un máximo de 2 por ronda y una por participante.
+  - El preguntado responde corto.
+  - La revisión usa Sonnet con esfuerzo bajo y un prompt corto. Hay un interruptor en el panel.
+- **server:** menciones con «@Nombre»: solo responden los mencionados, sin aclaraciones.
+- **server:** "Preguntas para Johan".
+  - Hay como máximo 2 abiertas a la vez, se descartan las repetidas y cuenta una por intervención.
+  - Se responden con el botón Responder o con una mención.
+  - Lo que solo Johan decide (montos, costos, fechas con clientes, alcance y quiénes participan) nunca se supone y tiene prioridad.
+- **server:** el historial de cada turno tiene un tope propio (`junta.historialMaxTokens`) y no usa IA.
+
+**Historial de juntas**
+- **server:** al terminar, Haiku genera el resumen en segundo plano: tema, aportes por área, acuerdos y pendientes. Se guarda con la junta y queda como memoria de los participantes.
+- **web:** clic en Johan: historial de juntas.
+  - Cada junta tiene su detalle: participantes, resumen, correcciones y conversación completa.
+  - "Generar resumen" funciona a mano y nunca se reintenta solo.
+  - Las juntas se pueden eliminar con el menú ⋯ o con clic derecho, con confirmación. Al eliminar una se borran sus memorias, y el registro de eventos no guarda el contenido.
+- **web:** Actividad, En vivo y los historiales se agrupan por día.
+
+**Propuestas y supuestos**
+- **server:** una línea PROPUESTA en el chat crea una decisión del área de quien la hizo, con el enlace a la conversación. Una misma propuesta no se duplica.
+- **server:** en una junta, las propuestas se juntan al terminar en una sola tarjeta, "Propuestas de la junta".
+  - Haiku fusiona las del mismo objetivo con todas sus condiciones.
+  - Cada propuesta tiene sus botones, y además hay "Archivar todas".
+  - La tarjeta incluye las preguntas pendientes y los supuestos usados.
+- **web:** los supuestos se ven resaltados. Uno que toca un tema reservado lleva el aviso «Esto lo decides tú».
+- **web:** corregir un supuesto.
+  - En la junta, la corrección se envía como mención.
+  - En la tarjeta se escribe en línea, sin IA: el supuesto queda tachado con tu valor y la corrección pasa a la memoria.
+  - "Pedir que revise" actualiza la propuesta en la misma tarjeta. Muestra el resultado junto al botón, con "Ver".
+
+**Uso del plan y ajustes de consumo**
+- **server:** cada llamada registra el consumo que reporta el SDK, por modelo.
+  - "Uso del plan" suma entrada, salida y escritura de caché desde el lunes, frente a `usoPlanTopeSemanal`. Las lecturas de caché van aparte.
+  - Hay aviso al 80 % y pausa de carriles al 100 %; el chat sigue funcionando.
+- **web:** el detalle del contador muestra el consumo por uso y por personaje, y aclara que no es lo que queda del plan.
+- **server:** sin la llamada de fondo a Haiku (título de la sesión) en cada consulta: ~45 % menos consumo.
+- **server:** el prefijo fijo del prompt es idéntico entre llamadas, para leerlo de la caché.
+
+### fix
+- **server:** sin la llamada de fondo al modelo rápido en cada consulta.
+- **server:** "Pedir que revise" ya no falla con propuestas largas; antes limitaba el texto a 400 caracteres.
+- **web:** título del detalle de la insignia sin cortarse; correcciones visibles aunque la junta no tenga resumen; resultado de "Pedir que revise" junto al botón.
+- **data:** «dilo» en el prompt base.
+
+### test
+- Vitest: 304 pruebas (128 en la v0.8.0). Todas usan un doble del puerto de IA: ni las pruebas ni el CI llaman a Claude.
+  - Contexto, historial, memoria, consumo y token de Claude.
+  - Chat, opinión, juntas, aclaraciones, menciones, preguntas, supuestos, propuestas y tarjeta de la junta.
+  - Historial de juntas y eliminación; rutas con SSE.
+
+### build
+- `@anthropic-ai/claude-agent-sdk` con la versión fijada.
+- Script `db:studio` para Drizzle Studio sobre `data/fabrica.db`.
+- Migración `0002_ia`: conversaciones, memorias, juntas, consumo y ajustes.
+
+### docs
+- El documento suma modelos y esfuerzo por paso, las reglas técnicas de la junta y las desviaciones de la fase 9.
+- El README describe la fase 9 y la configuración de Claude.
+
+### chore
+- Versión 0.9.0 en los `package.json` del monorepo.
+
 ## [v0.8.0] · 2026-10-22 · Fase 8: bandeja de decisiones real
 
 ### feat

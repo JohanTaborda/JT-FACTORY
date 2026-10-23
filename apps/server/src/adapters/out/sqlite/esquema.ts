@@ -1,7 +1,8 @@
 // Esquema de SQLite (Drizzle). Cada entidad se guarda completa en JSON, con las columnas que
 // sirven para buscar u ordenar aparte. Las migraciones se generan con `pnpm --filter server db:generar`.
-import type { Decision, LineaActividad, PullRequest } from '@jt/shared';
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import type { Decision, Junta, LineaActividad, Memoria, PullRequest } from '@jt/shared';
+import type { ConversacionGuardada } from '../../../ports/almacen';
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const prs = sqliteTable('prs', {
   repo: text('repo').notNull(),
@@ -31,4 +32,48 @@ export const eventos = sqliteTable('eventos', {
   tipo: text('tipo').notNull(),
   fecha: text('fecha').notNull(),
   payload: text('payload', { mode: 'json' }).notNull(),
+});
+
+/** Conversaciones con los personajes: abiertas mientras Johan habla; al cerrarlas quedan como memoria. */
+export const conversaciones = sqliteTable('conversaciones', {
+  id: text('id').primaryKey(),
+  personajeId: text('personaje_id').notNull(),
+  estado: text('estado').notNull(),
+  actualizada: text('actualizada').notNull(),
+  datos: text('datos', { mode: 'json' }).$type<ConversacionGuardada>().notNull(),
+}, (t) => [index('conversaciones_personaje').on(t.personajeId, t.estado)]);
+
+/** Memoria de los personajes: resúmenes, hechos, decisiones y opiniones. */
+export const memorias = sqliteTable('memorias', {
+  id: text('id').primaryKey(),
+  personajeId: text('personaje_id').notNull(),
+  importancia: integer('importancia').notNull(),
+  fecha: text('fecha').notNull(),
+  datos: text('datos', { mode: 'json' }).$type<Memoria>().notNull(),
+}, (t) => [index('memorias_personaje').on(t.personajeId)]);
+
+export const juntas = sqliteTable('juntas', {
+  id: text('id').primaryKey(),
+  estado: text('estado').notNull(),
+  inicio: text('inicio').notNull(),
+  datos: text('datos', { mode: 'json' }).$type<Junta>().notNull(),
+});
+
+/** Cada llamada a Claude con los tokens que reportó el SDK, por modelo (Uso del plan). */
+export const consumo = sqliteTable('consumo', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  fecha: text('fecha').notNull(),
+  uso: text('uso').notNull(),
+  personajeId: text('personaje_id'),
+  modelo: text('modelo').notNull(),
+  entrada: integer('entrada').notNull(),
+  salida: integer('salida').notNull(),
+  cacheEscritura: integer('cache_escritura').notNull(),
+  cacheLectura: integer('cache_lectura').notNull(),
+}, (t) => [index('consumo_fecha').on(t.fecha)]);
+
+/** Ajustes del servidor por clave (por ejemplo, la última verificación del token de Claude). */
+export const ajustes = sqliteTable('ajustes', {
+  clave: text('clave').primaryKey(),
+  valor: text('valor', { mode: 'json' }).notNull(),
 });

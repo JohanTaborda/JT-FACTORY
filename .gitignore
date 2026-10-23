@@ -15,6 +15,8 @@ data/*.db
 data/*.db-*
 data/*.db.*
 data/*.db~
+# Carpeta propia de Claude Code para la fábrica (configuración y sesiones aisladas de la de Johan)
+data/claude/
 
 # Packs de Kenney descargados (los GLB que usa la app están en apps/web/public/models/)
 packs/

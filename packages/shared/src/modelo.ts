@@ -1,6 +1,8 @@
 // Modelo de datos de JT Factory (sección "Modelo de datos" del documento): 14 entidades,
 // sin tareas ni métricas simuladas. Lo usan el servidor, la base de datos y la escena 3D.
 
+import type { OpinionFormal } from './vista';
+
 export type AreaId =
   | 'gerencia' | 'producto' | 'desarrollo' | 'qa' | 'auditoria'
   | 'devsecops' | 'revops' | 'administracion';
@@ -48,7 +50,8 @@ export interface Personaje {
 
 export interface Coordinador extends Personaje {
   perfil: string;                 // bloques <trabajo> y <conversacion>
-  modeloIA: string;               // nombre del modelo de Claude a usar en el chat
+  modeloIA: string;               // modelo del chat; sale de data/modelos.json
+  esfuerzoIA: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
 
 export type TipoDecision =
@@ -82,10 +85,67 @@ export interface Decision {
   eleccion?: string;
   enlaces?: { texto: string; url: string }[];       // por ejemplo, la lista de PRs estancados
   alerta?: { clave: string; condicion: string };     // para no repetir una alerta archivada
+  /** Propuesta de un personaje: su clave evita repetirla aunque la vuelva a proponer. */
+  propuesta?: { clave: string; autorId: string; texto: string };
+  /** Dónde nació (una propuesta): la conversación o la junta, para abrirla desde la tarjeta. */
+  origen?: { tipo: 'conversacion' | 'junta'; id: string; personajeId?: string };
+  /** "Propuestas de la junta": cada propuesta con sus botones y las preguntas que quedaron sin respuesta. */
+  items?: ItemPropuesta[];
+  preguntas?: PreguntaJohan[];
+  /** "Supuestos usados" en la junta, para que Johan los corrija si no le sirven. */
+  supuestos?: SupuestoJunta[];
+  /** La opinión formal pedida desde la tarjeta: se muestra en la tarjeta misma. */
+  opinion?: { personajeId: string; fecha: string; opinion: OpinionFormal; matiz?: string; anteriorACorreccion?: boolean };
   resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 
-export interface Mensaje { rol: 'gerente' | 'coordinador'; autorId?: string; texto: string; fecha: string }
+export interface Mensaje {
+  rol: 'gerente' | 'coordinador';
+  autorId?: string;
+  texto: string;
+  fecha: string;
+  /** Aclaraciones entre áreas en una junta: la pregunta de un participante a otro y su respuesta. */
+  aclaracion?: 'pregunta' | 'respuesta';
+  /** A quién va la pregunta, o a quién responde ("Asley → Carolina"). */
+  paraId?: string;
+  /** Mensaje de Johan en una junta: a quiénes mencionó con "@Nombre" (solo responden ellos). */
+  menciones?: string[];
+  /** Mensaje de Johan en una junta: el índice del mensaje con la "Pregunta para Johan" que responde. */
+  respondeA?: number;
+}
+
+/** Una propuesta de la tarjeta "Propuestas de la junta": parecidas fusionadas, con quién aportó cada matiz. */
+export interface ItemPropuesta {
+  id: string;
+  texto: string;
+  autores: string[];
+  matices: { personajeId: string; matiz: string }[];
+  estado: 'pendiente' | 'archivada';
+  /** Revisada por su autor con un supuesto corregido ("Pedir que revise"): el texto de antes. */
+  actualizada?: boolean;
+  textoAnterior?: string;
+  /** La revisión concluyó que no cambia: el motivo, en una frase. */
+  sinCambios?: string;
+}
+
+/** Una "Pregunta para Johan" de una junta: quién la hizo, qué pregunta y en qué mensaje. */
+export interface PreguntaJohan {
+  indice: number;
+  autorId: string;
+  texto: string;
+  /** Al terminar, las parecidas van juntas: quiénes la hicieron. */
+  autores?: string[];
+}
+
+/** Un supuesto con el que un participante siguió en vez de preguntar ("SUPUESTO: …"). */
+export interface SupuestoJunta {
+  autorId: string;
+  texto: string;
+  /** Johan lo corrigió en la tarjeta: su valor reemplaza al supuesto. */
+  correccion?: { texto: string; fecha: string };
+  /** "Pedir que revise" para esa corrección: qué pasó con cada propuesta (se borra si Johan vuelve a corregir). */
+  revision?: { correccionFecha: string; fecha: string; resultados: { itemId: string; cambio: boolean; motivo?: string }[] };
+}
 export interface Conversacion { id: string; coordinadorId: string; mensajes: Mensaje[]; resumida: boolean }
 
 export interface Memoria {
@@ -95,6 +155,8 @@ export interface Memoria {
   contenido: string;
   importancia: number;            // 1 a 5
   fecha: string;
+  /** La junta que dejó esta memoria: al eliminar la junta, se borra con ella. */
+  origenId?: string;
 }
 
 export interface Metricas {
@@ -122,6 +184,37 @@ export interface Junta {
   mensajes: Mensaje[];            // chat grupal; en la Etapa A, respuestas de ejemplo
   inicio: string;
   fin?: string;
+  /** Al terminar, Haiku la resume en segundo plano; el resumen se guarda con la junta. */
+  resumen?: ResumenJunta;
+  resumenEstado?: 'generando' | 'listo' | 'no_disponible';
+  /** Por qué no hay resumen (nadie habló, la IA no está disponible o no llegó en el formato). */
+  resumenMotivo?: string;
+  /** Supuestos que Johan corrigió desde la tarjeta, al terminar. */
+  correcciones?: { autorId: string; supuesto: string; correccion: string; fecha: string }[];
+}
+
+/** Resumen de una junta (sección "Historial de juntas"): se genera una vez, al terminar. */
+export interface ResumenJunta {
+  tema: string;
+  participantes: { id: string; nombre: string; areaId: AreaId }[];
+  /** Lo que aportó cada área, en el orden de los participantes. */
+  aportes: { areaId: AreaId; aporte: string }[];
+  acuerdos: string[];
+  pendientes: string[];
+  /** Los supuestos con los que siguió la junta (salen de la conversación, no de la IA). */
+  supuestos?: SupuestoJunta[];
+  generado: string;
+}
+
+/** Una junta en el historial de Johan: lo que se ve en la lista, sin la conversación. */
+export interface JuntaEnHistorial {
+  id: string;
+  tema?: string;
+  inicio: string;
+  fin?: string;
+  duracionMin: number;
+  participantes: string[];
+  resumenEstado?: Junta['resumenEstado'];
 }
 
 export interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: string }

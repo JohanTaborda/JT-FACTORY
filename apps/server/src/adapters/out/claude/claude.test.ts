@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { consumoDe, entornoAislado, fragmentoDe, huellaTokenClaude, opcionesDe } from './claude';
+
+const llamada = {
+  uso: 'conversacion' as const, personajeId: 'mariana', sistema: 'Eres Mariana.', mensaje: 'Hola',
+  modelo: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' as const, respaldo: ['claude-haiku-5-5'] },
+};
+
+describe('Claude con el Agent SDK: un chat aislado', () => {
+  it('sin herramientas, un turno, el prompt de sistema propio y sin leer configuración del disco ni guardar la sesión', () => {
+    const o = opcionesDe(llamada, { env: { X: '1' }, cwd: '/vacia', streaming: true });
+    expect(o).toMatchObject({
+      systemPrompt: 'Eres Mariana.', model: 'claude-sonnet-5-5', effort: 'medium', fallbackModel: 'claude-haiku-5-5',
+      tools: [], maxTurns: 1, settingSources: [], persistSession: false, includePartialMessages: true, cwd: '/vacia', env: { X: '1' },
+    });
+  });
+
+  it('sin respaldo no pasa fallbackModel (y nunca el mismo modelo)', () => {
+    expect(opcionesDe({ ...llamada, modelo: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' } }, { env: {}, cwd: '/', streaming: false }).fallbackModel).toBeUndefined();
+    expect(opcionesDe({ ...llamada, modelo: { modelo: 'claude-haiku-5-5', esfuerzo: 'low', respaldo: ['claude-haiku-5-5'] } }, { env: {}, cwd: '/', streaming: false }).fallbackModel).toBeUndefined();
+  });
+
+  it('el entorno del proceso no lleva ANTHROPIC_API_KEY ni ajustes de Claude de Johan: solo el token del plan y una carpeta propia', () => {
+    const env = entornoAislado({ PATH: '/bin', ANTHROPIC_API_KEY: 'sk-ant', ANTHROPIC_BASE_URL: 'x', CLAUDE_CONFIG_DIR: '/home/johan/.claude', CLAUDE_CODE_USE_BEDROCK: '1' }, 'oauth', '/fabrica/claude');
+    expect(env).toEqual({
+      PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'oauth', CLAUDE_CONFIG_DIR: '/fabrica/claude',
+      // Sin la llamada en segundo plano al modelo rápido (título de la sesión) ni tráfico no esencial.
+      CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    });
+  });
+
+  it('lee el texto nuevo de los eventos de streaming (y no los de herramientas)', () => {
+    const delta = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hola' } } } as unknown as SDKMessage;
+    expect(fragmentoDe(delta)).toBe('Hola');
+    expect(fragmentoDe({ ...delta, parent_tool_use_id: 'x' } as SDKMessage)).toBeNull();
+    expect(fragmentoDe({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start' } } as unknown as SDKMessage)).toBeNull();
+  });
+
+  it('el consumo sale de modelUsage, por modelo', () => {
+    expect(consumoDe({
+      'claude-sonnet-5-5': { inputTokens: 900, outputTokens: 300, cacheCreationInputTokens: 50, cacheReadInputTokens: 4000 },
+      'claude-haiku-5-5': { inputTokens: 10, outputTokens: 5, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+    })).toEqual([
+      { modelo: 'claude-sonnet-5-5', entrada: 900, salida: 300, cacheEscritura: 50, cacheLectura: 4000 },
+      { modelo: 'claude-haiku-5-5', entrada: 10, salida: 5, cacheEscritura: 0, cacheLectura: 0 },
+    ]);
+  });
+
+  it('la huella identifica el token sin mostrarlo', () => {
+    const h = huellaTokenClaude('sk-ant-oat01-123', 'secreto');
+    expect(h).toMatch(/^[0-9a-f]{12}$/);
+    expect(huellaTokenClaude('sk-ant-oat01-456', 'secreto')).not.toBe(h);
+  });
+});

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Metricas } from '@jt/shared';
 import { ALERTAS, AHORA, decision, prGuardado } from '../../../test/datos';
 import {
-  alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, alertaUsoPlan, calcularNiveles, prioridadRevisarPr, prsEstancados, vuelveAlerta,
+  alertaAccesoClaude, alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, alertaUsoPlan, calcularNiveles, prioridadRevisarPr, prsEstancados,
+  venceTokenClaude, vuelveAlerta,
 } from './alerts';
 import { calcularMetricas, FUENTES_PENDIENTES } from './metrics';
 
@@ -45,7 +46,8 @@ describe('reglas de color de los contadores', () => {
 
   it('los contadores sin fuente conectada no se colorean aunque su valor lo pida', () => {
     const n = niveles({ metricas: base({ erroresProduccion: 3, hallazgosCriticos: 1, usoPlanSemana: 95 }) });
-    expect([n.curso, n.errores, n.hallazgos, n.uso]).toEqual([null, null, null, null]);
+    expect([n.curso, n.errores, n.hallazgos]).toEqual([null, null, null]);
+    expect(n.uso).toBe('rojo');                         // Uso del plan ya tiene fuente (fase 9)
     const conectadas = calcularNiveles(
       { metricas: base({ erroresProduccion: 3, hallazgosCriticos: 1, usoPlanSemana: 95 }), prs: [], decisiones: [], corridas: [] }, AHORA, ALERTAS, {});
     expect([conectadas.errores, conectadas.hallazgos, conectadas.uso]).toEqual(['rojo', 'rojo', 'rojo']);
@@ -143,5 +145,32 @@ describe('una alerta archivada o atendida no vuelve mientras su condición no ca
     expect(vuelveAlerta({ clave: 'x', condicion: 'a\nb' }, nueva('a\nc'))).toBe(true);
     expect(vuelveAlerta({ clave: 'x', condicion: 'invalido:h1' }, nueva('invalido:h2'))).toBe(true);
     expect(vuelveAlerta(undefined, nueva('a'))).toBe(true);
+  });
+});
+
+describe('alertas del token de Claude', () => {
+  it('vence un año después de CLAUDE_TOKEN_FECHA (la fecha en que se generó)', () => {
+    expect(venceTokenClaude('2026-10-20')).toBe('2027-10-20T00:00');
+    expect(venceTokenClaude('2028-02-29')).toBe('2029-03-01T00:00');
+    expect(venceTokenClaude('no es fecha')).toBeUndefined();
+    expect(venceTokenClaude(undefined)).toBeUndefined();
+  });
+
+  it('token inválido: alerta urgente inmediata, con la huella como condición', () => {
+    const a = alertaAccesoClaude({ estado: 'invalido', huella: 'c1' })!;
+    expect(a).toMatchObject({ clave: 'token_claude_acceso', prioridad: 'urgente', condicion: 'invalido:c1' });
+    expect(a.titulo).toBe('Claude rechaza el token del plan');
+    expect(a.contexto).toContain('claude setup-token');
+  });
+
+  it('ANTHROPIC_API_KEY en el entorno: la IA queda desactivada y lo dice claro', () => {
+    const a = alertaAccesoClaude({ estado: 'api_key', huella: 'c1' })!;
+    expect(a).toMatchObject({ clave: 'token_claude_acceso', prioridad: 'urgente', condicion: 'api_key' });
+    expect(a.titulo).toContain('ANTHROPIC_API_KEY');
+    expect(a.contexto).toContain('prioridad sobre el token del plan');
+  });
+
+  it('con el token funcionando no hay alerta de acceso', () => {
+    expect(alertaAccesoClaude({ estado: 'ok', huella: 'c1' })).toBeNull();
   });
 });

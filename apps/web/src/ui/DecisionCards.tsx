@@ -3,12 +3,13 @@
 // la acción real; las que llegan en una fase posterior se ven deshabilitadas con su fase. Las
 // tarjetas se ven compactas; un clic despliega su detalle, y solo una puede estar desplegada a la vez.
 import { useState, type MouseEvent, type ReactNode } from 'react';
+import { ChevronRight, Pencil } from 'lucide-react';
 import {
   AlertTriangle, Bug, ChevronDown, ExternalLink, FileCheck2, FileSearch, GitPullRequest, Megaphone, MessageCircleQuestion,
-  RotateCcw, ScrollText, Send, Lightbulb,
+  MessagesSquare, RotateCcw, ScrollText, Send, Lightbulb,
 } from 'lucide-react';
 import type { Decision, TipoDecision } from '@jt/shared';
-import { accionPendiente, haceCuanto, hora } from '@jt/shared';
+import { accionPendiente, haceCuanto, hora, temaReservado } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,11 +17,14 @@ import { cn } from '@/lib/utils';
 import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
 import { historialDecisiones, ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
-import { pedirOpinion, resolverDecision } from '@/net/api';
+import { corregirSupuestoTarjeta, pedirOpinionTarjeta, resolverDecision, revisarSupuestoTarjeta } from '@/net/api';
+import { Input } from '@/components/ui/input';
+import { TarjetaOpinion } from './Chat';
 import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { Icono } from './Icono';
 import { ICONO_AREA } from './iconos';
-import { CI, ESTADO_DECISION, fechaCorta, TIPO_DECISION } from './formato';
+import { agruparPorDia, CI, ESTADO_DECISION, TIPO_DECISION } from './formato';
+import { SeparadorDia } from './SeparadorDia';
 
 const PRIORIDAD: Record<Decision['prioridad'], string> = {
   urgente: 'text-red-300 bg-red-500/15 ring-red-400/40',
@@ -129,6 +133,226 @@ function Enlaces({ enlaces }: { enlaces: NonNullable<Decision['enlaces']> }) {
 }
 
 /** Detalle de una corrida que agotó sus reintentos. */
+/**
+ * "Propuestas de la junta": cada propuesta (las parecidas ya fusionadas, con quién aportó cada matiz)
+ * con sus botones, y las preguntas para Johan que quedaron sin responder.
+ */
+function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: string) => void }) {
+  const personajes = useMundo((s) => s.personajes);
+  const areas = useMundo((s) => s.areas);
+  const colorDe = (id: string) => areas.find((a) => a.id === personajes[id]?.areaId)?.color ?? '#999';
+  const nombre = (id: string) => personajes[id]?.nombre ?? id;
+  const fase = DEMOSTRACION ? null : accionPendiente('propuesta', 'crear_peticion');
+  // "Ver" desde el resultado de "Pedir que revise": la tarjeta va hasta la propuesta y la resalta un momento.
+  const [resaltada, setResaltada] = useState<string | null>(null);
+  const verPropuesta = (id: string) => {
+    document.querySelector(`[data-propuesta="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setResaltada(id);
+    setTimeout(() => setResaltada((x) => (x === id ? null : x)), 1800);
+  };
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      {(d.items ?? []).map((i) => {
+        const archivada = i.estado === 'archivada';
+        return (
+          <div key={i.id} data-propuesta={i.id}
+            className={cn('rounded-lg bg-amber-400/8 px-2 py-1.5 ring-1 ring-amber-300/25 transition-shadow duration-500', archivada && 'opacity-50',
+              resaltada === i.id && 'ring-2 ring-emerald-300 shadow-[0_0_0_4px_rgba(110,231,183,0.25)]')}>
+            <p className={cn('text-[11.5px] leading-snug text-amber-50', archivada && 'line-through')}>
+              {i.texto}
+              {i.actualizada && (
+                <span title={i.textoAnterior ? `Antes: ${i.textoAnterior}` : undefined}
+                  className="ml-1.5 rounded bg-emerald-400/15 px-1 py-px align-middle text-[9px] font-bold text-emerald-300 uppercase ring-1 ring-emerald-300/30">Actualizada</span>
+              )}
+            </p>
+            {i.sinCambios && <p className="mt-0.5 text-[10.5px] leading-snug text-neutral-300"><span className="font-semibold text-neutral-200">Sin cambios:</span> {i.sinCambios}</p>}
+            <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
+              {i.autores.map((a, k) => (
+                <span key={a}>{k > 0 && ', '}<span className="font-semibold" style={{ color: colorDe(a) }}>{nombre(a)}</span></span>
+              ))}
+            </p>
+            {i.matices.map((m) => (
+              <p key={m.personajeId} className="text-[10px] leading-snug text-neutral-400">
+                <span style={{ color: colorDe(m.personajeId) }}>{nombre(m.personajeId)}:</span> {m.matiz}
+              </p>
+            ))}
+            {archivada ? <p className="mt-1 text-[10px] font-semibold text-neutral-400">Archivada</p> : (
+              <div className="mt-1.5 flex gap-1.5">
+                <Button size="sm" disabled={!!fase} title={fase ? `Llega en la fase ${fase.fase}. ${fase.motivo}` : undefined}
+                  className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold whitespace-nowrap', SECUNDARIO)}
+                  onClick={() => resolver(`item:${i.id}:peticion`)}>
+                  A petición{fase && <span className="text-[9.5px] font-normal opacity-80"> · fase {fase.fase}</span>}
+                </Button>
+                <Button size="sm" className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold', SECUNDARIO)} onClick={() => resolver(`item:${i.id}:archivar`)}>
+                  Archivar
+                </Button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {(d.preguntas ?? []).length > 0 && (
+        <div className="rounded-lg bg-sky-400/8 px-2 py-1.5 ring-1 ring-sky-300/25">
+          <p className="text-[9.5px] font-bold tracking-wide text-sky-300 uppercase">Pendiente de tu respuesta</p>
+          {d.preguntas!.map((q) => (
+            <p key={q.indice} className="mt-0.5 text-[11px] leading-snug text-sky-50">
+              {(q.autores ?? [q.autorId]).map((a, k) => (
+                <span key={a}>{k > 0 && ', '}<span className="font-semibold" style={{ color: colorDe(a) }}>{nombre(a)}</span></span>
+              ))}: {q.texto}
+            </p>
+          ))}
+        </div>
+      )}
+      {(d.supuestos ?? []).length > 0 && <SupuestosUsados d={d} colorDe={colorDe} nombre={nombre} verPropuesta={verPropuesta} />}
+    </div>
+  );
+}
+
+/**
+ * "N supuestos usados", plegado; al desplegarlo, uno por línea. "Corregir" se escribe ahí mismo
+ * (sin IA ni otra tarjeta): el supuesto queda tachado con tu valor. "Pedir que revise" hace que
+ * quien lo supuso ajuste sus propuestas de esta tarjeta con el dato corregido.
+ */
+function SupuestosUsados({ d, colorDe, nombre, verPropuesta }: {
+  d: Decision; colorDe: (id: string) => string; nombre: (id: string) => string; verPropuesta: (itemId: string) => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [editando, setEditando] = useState<number | null>(null);
+  const [valor, setValor] = useState('');
+  const [ocupado, setOcupado] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fallo, setFallo] = useState<number | null>(null);
+  const n = d.supuestos!.length;
+  const guardar = async (k: number) => {
+    if (!valor.trim()) return;
+    setOcupado(k);
+    const e = await corregirSupuestoTarjeta(d.id, k, valor);
+    setOcupado(null);
+    setError(e);
+    if (!e) { setEditando(null); setValor(''); }
+  };
+  const revisar = async (k: number) => {
+    setOcupado(k);
+    setError(null);
+    const e = await revisarSupuestoTarjeta(d.id, k);
+    setError(e);
+    setFallo(e ? k : null);
+    setOcupado(null);
+  };
+  const tienePropuestas = (autorId: string) => (d.items ?? []).some((i) => i.estado === 'pendiente' && i.autores.includes(autorId));
+  return (
+    <div className="rounded-lg border border-dashed border-violet-300/40 bg-violet-400/8 px-2 py-1.5">
+      <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto}
+        className="flex w-full items-center gap-1 text-left text-[9.5px] font-bold tracking-wide text-violet-300 uppercase">
+        <ChevronRight className={cn('size-3 transition-transform', abierto && 'rotate-90')} />
+        {n} {n === 1 ? 'supuesto usado' : 'supuestos usados'}
+      </button>
+      {abierto && d.supuestos!.map((s, k) => (
+        <div key={k} className="mt-1 text-[11px] leading-snug text-violet-50">
+          <div className="flex items-start gap-1.5">
+            <p className="min-w-0 flex-1">
+              <span className="font-semibold" style={{ color: colorDe(s.autorId) }}>{nombre(s.autorId)}:</span>{' '}
+              {s.correccion ? (
+                <>
+                  <span className="text-violet-200/60 line-through">{s.texto}</span> <span className="font-semibold text-emerald-200">→ {s.correccion.texto}</span>
+                  <span className="ml-1 rounded bg-emerald-400/15 px-1 py-px text-[9px] font-bold text-emerald-300 uppercase ring-1 ring-emerald-300/30">Corregido por Johan</span>
+                </>
+              ) : s.texto}
+              {!s.correccion && temaReservado(s.texto) && <span className="mt-1 block rounded bg-amber-400/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-200 ring-1 ring-amber-300/30">Esto lo decides tú: no debería suponerse</span>}
+            </p>
+            {editando !== k && (
+              <button type="button" title="Escribe aquí tu corrección" onClick={() => { setEditando(k); setValor(s.correccion?.texto ?? ''); setError(null); }}
+                className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] font-semibold text-violet-200 ring-1 ring-violet-300/40 hover:bg-violet-300/15">
+                <Pencil className="size-3" /> Corregir
+              </button>
+            )}
+          </div>
+          {editando === k && (
+            <form className="mt-1 flex gap-1" onSubmit={(e) => { e.preventDefault(); void guardar(k); }}>
+              <Input autoFocus value={valor} onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setEditando(null); }}
+                placeholder="Tu valor, por ejemplo: piloto con 5 clientes" className="h-6 border-white/10 bg-white/5 text-[11px] text-neutral-100 placeholder:text-neutral-500" />
+              <Button type="submit" size="sm" disabled={!valor.trim() || ocupado === k} className="h-6 shrink-0 bg-white px-2 text-[10.5px] font-semibold text-neutral-900 hover:bg-white/90">Guardar</Button>
+            </form>
+          )}
+          {/* El resultado de "Pedir que revise" va aquí mismo; el botón no vuelve hasta que corrijas otra vez. */}
+          {s.correccion && editando !== k && ocupado !== k && s.revision?.correccionFecha === s.correccion.fecha && s.revision.resultados.length > 0 ? (
+            <div className="mt-1 space-y-0.5">
+              {s.revision.resultados.map((r) => (
+                <p key={r.itemId} className={cn('text-[10.5px] leading-snug', r.cambio ? 'font-semibold text-emerald-200' : 'text-neutral-300')}>
+                  {r.cambio ? `✓ Propuesta de ${nombre(s.autorId)} actualizada` : <><span className="font-semibold text-neutral-200">Sin cambios:</span> {r.motivo}</>}
+                  {' · '}
+                  <button type="button" onClick={() => verPropuesta(r.itemId)} className="font-semibold text-sky-300 underline-offset-2 hover:underline">Ver</button>
+                </p>
+              ))}
+            </div>
+          ) : s.correccion && tienePropuestas(s.autorId) && editando !== k && (
+            <button type="button" disabled={ocupado === k} onClick={() => void revisar(k)}
+              title={`${nombre(s.autorId)} revisa sus propuestas de esta tarjeta con tu dato (usa la IA)`}
+              className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold text-emerald-200 ring-1 ring-emerald-300/40 hover:bg-emerald-300/15 disabled:opacity-60">
+              {ocupado === k ? 'Revisando…' : 'Pedir que revise'}
+            </button>
+          )}
+        </div>
+      ))}
+      {error && (
+        <p className="mt-1 text-[10.5px] leading-snug text-amber-300">
+          {error}
+          {fallo !== null && (
+            <button type="button" disabled={ocupado !== null} onClick={() => void revisar(fallo)}
+              className="ml-1.5 rounded px-1.5 py-px font-semibold text-amber-100 ring-1 ring-amber-300/50 hover:bg-amber-300/15 disabled:opacity-60">
+              Reintentar
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** "Pedir opinión a …" en la tarjeta: la idea es la tarjeta misma; el matiz es opcional. La opinión se ve aquí. */
+function OpinionDeTarjeta({ d, coordinadorId, nombre }: { d: Decision; coordinadorId: string; nombre: string }) {
+  const opinando = useUi((s) => !!s.escribiendo[coordinadorId]);
+  const [abierto, setAbierto] = useState(false);
+  const [matiz, setMatiz] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const fase = faseDe('opinion');
+  const pedir = async () => {
+    setError(null);
+    setError(await pedirOpinionTarjeta(coordinadorId, d.id, matiz));
+    setAbierto(false);
+    setMatiz('');
+  };
+  return (
+    <div className="mt-2 space-y-1.5">
+      {d.opinion && (
+        <div className={cn('text-neutral-200', d.opinion.anteriorACorreccion && 'opacity-70')}>
+          {d.opinion.anteriorACorreccion && (
+            <p className="mb-1 inline-block rounded bg-amber-400/15 px-1.5 py-px text-[9.5px] font-bold text-amber-200 uppercase ring-1 ring-amber-300/30">Anterior a la corrección</p>
+          )}
+          {d.opinion.matiz && <p className="mb-1 text-[10.5px] text-neutral-400">Le preguntaste: «{d.opinion.matiz}»</p>}
+          <TarjetaOpinion o={d.opinion.opinion} nombre={nombre} />
+        </div>
+      )}
+      {opinando ? (
+        <p className="text-[11px] text-neutral-400 italic">{nombre} está escribiendo su opinión…</p>
+      ) : abierto ? (
+        <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void pedir(); }}>
+          <Input autoFocus value={matiz} onChange={(e) => setMatiz(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
+            placeholder="Matiz opcional: ¿cuál harías primero?" className="h-7 border-white/10 bg-white/5 text-[11.5px] text-neutral-100 placeholder:text-neutral-500" />
+          <Button type="submit" size="sm" className="h-7 shrink-0 bg-white px-2 text-[11px] font-semibold text-neutral-900 hover:bg-white/90">Pedir</Button>
+        </form>
+      ) : (
+        <button type="button" disabled={!!fase} title={fase ? `Se conecta en la fase ${fase}` : 'Evalúa esta tarjeta con su contexto; no hace falta escribir la idea'}
+          onClick={() => setAbierto(true)}
+          className="inline-flex items-center gap-1 text-[10.5px] text-neutral-400 hover:text-white disabled:opacity-60">
+          <MessageCircleQuestion className="size-3.5" /> {d.opinion ? `Pedir otra opinión a ${nombre}` : `Pedir opinión a ${nombre}`}
+        </button>
+      )}
+      {error && <p className="text-[10.5px] text-amber-300">{error}</p>}
+    </div>
+  );
+}
+
 function DetalleReintentos({ corridaId }: { corridaId: string }) {
   const c = useMundo((s) => s.corridas.find((x) => x.id === corridaId));
   const peticiones = useMundo((s) => s.peticiones);
@@ -155,7 +379,6 @@ const BotonEnlace = ({ url, children, className }: { url: string; children: Reac
 function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alternar: () => void }) {
   const coordinadorId = useMundo((s) => s.areas.find((a) => a.id === d.areaOrigenId)?.coordinadorId ?? 'juan');
   const coordinador = useMundo((s) => s.personajes[coordinadorId]);
-  const opinando = useUi((s) => !!s.escribiendo[coordinadorId]);
   const critico = useMundo((s) => d.hallazgoId ? s.hallazgos.find((h) => h.id === d.hallazgoId)?.severidad === 'critica' : false);
   const pr = useMundo((s) => (d.prUrl ? s.prs.find((p) => p.url === d.prUrl) : undefined));
   const ciRojo = pr?.estado === 'abierto' && pr.ci === 'rojo';
@@ -183,7 +406,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
         onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolver(o.id))}
         className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
         <span className="truncate">{o.texto}</span>
-        {pendiente && <span className="shrink-0 text-[9.5px] font-normal opacity-80">· fase {pendiente.fase}</span>}
+        {pendiente && <span className="shrink-0 text-[9.5px] font-normal whitespace-nowrap opacity-80">· fase {pendiente.fase}</span>}
       </Button>
     );
   };
@@ -208,6 +431,13 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
         <div className="flex gap-1.5">
           {resto.map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}
         </div>
+      </div>
+    );
+  } else if (d.items) {
+    // "Propuestas de la junta": los botones de cada propuesta van en el detalle; aquí, "Archivar todas".
+    botones = (
+      <div className="mt-2.5 flex gap-1.5">
+        {d.opciones.filter((o) => !o.id.startsWith('item:')).map((o) => opcion(o, SECUNDARIO))}
       </div>
     );
   } else {
@@ -243,28 +473,23 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
           {d.prUrl && <DelPr url={d.prUrl} />}
           {d.enlaces && d.enlaces.length > 0 && <Enlaces enlaces={d.enlaces} />}
           {d.corridaId && <DeLaCorrida corridaId={d.corridaId} />}
+          {d.items && <PropuestasDeJunta d={d} resolver={resolver} />}
+          {d.propuesta && <p className="mt-1 rounded-md bg-amber-400/10 px-2 py-1 text-[11.5px] leading-snug text-amber-50 ring-1 ring-amber-300/30">{d.propuesta.texto}</p>}
           {d.tipo === 'reintentos_agotados' && d.corridaId && <DetalleReintentos corridaId={d.corridaId} />}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {d.origen && (
+              <button className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200"
+                onClick={() => (d.origen!.tipo === 'junta' ? useUi.getState().abrirJunta(d.origen!.id) : useUi.getState().abrirConversacion(d.origen!.id))}>
+                <MessagesSquare className="size-3.5" /> {d.origen.tipo === 'junta' ? 'Ver la junta' : 'Ver la conversación'}
+              </button>
+            )}
             {d.prUrl && d.tipo !== 'revisar_pr' && (
               <a href={d.prUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-sky-300 hover:text-sky-200">
                 <ExternalLink className="size-3.5" /> Abrir en GitHub
               </a>
             )}
-            {coordinador && (
-              <button
-                className="inline-flex items-center gap-1 text-[10.5px] text-neutral-400 hover:text-white disabled:opacity-60"
-                disabled={opinando || !!faseDe('opinion')} title={faseDe('opinion') ? `Se conecta en la fase ${faseDe('opinion')}` : undefined}
-                onClick={() => {
-                  useUi.getState().seleccionarPersonaje(coordinadorId);
-                  useUi.getState().setChat(true);
-                  void pedirOpinion(coordinadorId);
-                }}
-              >
-                <MessageCircleQuestion className="size-3.5" />
-                {opinando ? `${coordinador.nombre} está escribiendo…` : `Pedir opinión a ${coordinador.nombre}`}
-              </button>
-            )}
           </div>
+          {coordinador && <OpinionDeTarjeta d={d} coordinadorId={coordinadorId} nombre={coordinador.nombre} />}
         </div>
       )}
 
@@ -299,7 +524,7 @@ function EntradaHistorial({ d }: { d: Decision }) {
       <h3 className="mt-1 line-clamp-2 text-[12px] leading-snug font-semibold">{d.titulo}</h3>
       <div className="mt-1 text-[10.5px] leading-snug text-neutral-400">
         {opcion ? <>Acción: <span className="text-neutral-200">{opcion.texto}</span> · </> : null}
-        {d.resueltaEn ? `${fechaCorta(d.resueltaEn)} · ${hora(d.resueltaEn)}` : ''}
+        {d.resueltaEn ? hora(d.resueltaEn) : ''}
       </div>
       {d.resultado && <p className="mt-0.5 text-[10.5px] leading-snug text-neutral-300">{d.resultado}</p>}
     </article>
@@ -346,7 +571,12 @@ export function DecisionCards() {
             </>
           ) : (
             <>
-              {historial.map((d) => <EntradaHistorial key={d.id} d={d} />)}
+              {agruparPorDia(historial, (d) => d.resueltaEn).map((g) => (
+                <div key={g.dia} className="flex flex-col gap-2">
+                  <SeparadorDia fecha={g.dia} fondo />
+                  {g.items.map((d) => <EntradaHistorial key={d.id} d={d} />)}
+                </div>
+              ))}
               {!historial.length && <Vacio>Todavía no hay decisiones resueltas, archivadas ni cerradas.</Vacio>}
             </>
           )}

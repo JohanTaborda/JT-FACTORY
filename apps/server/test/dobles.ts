@@ -1,8 +1,10 @@
 // Dobles de los puertos para probar los casos de uso en memoria, sin red ni base de datos.
-import type { Decision, LineaActividad, MensajeMundo, PullRequest } from '@jt/shared';
+import type { Decision, Junta, LineaActividad, Memoria, MensajeMundo, PullRequest } from '@jt/shared';
 import { msDe } from '@jt/shared';
 import type { PrRemoto } from '../src/domain/office/engine';
-import type { Almacen, CambiosAlmacen, EventoGuardado } from '../src/ports/almacen';
+import type { Almacen, CambiosAlmacen, ConversacionGuardada, EventoGuardado } from '../src/ports/almacen';
+import type { RegistroConsumo } from '../src/domain/ia/consumo';
+import type { LlamadaIA, PuertoIA, RespuestaIA } from '../src/ports/modelo-ia';
 import { ErrorAccesoGit, type PuertoGit } from '../src/ports/git';
 import type { Publicador } from '../src/ports/publicador';
 import type { Reloj } from '../src/ports/reloj';
@@ -13,6 +15,11 @@ export class AlmacenMemoria implements Almacen {
   decisiones: Decision[] = [];
   actividad: LineaActividad[] = [];
   eventos: EventoGuardado[] = [];
+  conversaciones: ConversacionGuardada[] = [];
+  memorias: Memoria[] = [];
+  juntas: Junta[] = [];
+  consumo: RegistroConsumo[] = [];
+  ajustes: Record<string, unknown> = {};
   guardados = 0;
 
   leerPrs() { return structuredClone(this.prs); }
@@ -22,12 +29,56 @@ export class AlmacenMemoria implements Almacen {
     return structuredClone(this.decisiones.filter((d) => d.estado !== 'pendiente')
       .sort((a, b) => (b.resueltaEn ?? '').localeCompare(a.resueltaEn ?? '')).slice(0, limite));
   }
+  leerConversacion(personajeId: string) {
+    return structuredClone(this.conversaciones.find((c) => c.coordinadorId === personajeId && c.estado === 'abierta') ?? null);
+  }
+  leerConversacionPorId(id: string) { return structuredClone(this.conversaciones.find((c) => c.id === id) ?? null); }
+  leerConversacionesAbiertas() { return structuredClone(this.conversaciones.filter((c) => c.estado === 'abierta')); }
+  leerMemorias(personajeId: string) { return structuredClone(this.memorias.filter((m) => m.coordinadorId === personajeId)); }
+  leerJunta(id: string) { return structuredClone(this.juntas.find((j) => j.id === id) ?? null); }
+  leerJuntaActiva() { return structuredClone(this.juntas.find((j) => j.estado !== 'terminada') ?? null); }
+  leerJuntas(limite: number) {
+    return structuredClone(this.juntas.filter((j) => j.estado === 'terminada').sort((a, b) => b.inicio.localeCompare(a.inicio)).slice(0, limite));
+  }
+  leerConsumo(desde: string) { return structuredClone(this.consumo.filter((r) => r.fecha >= desde)); }
+  leerAjuste<T>(clave: string) { return (structuredClone(this.ajustes[clave]) as T | undefined) ?? null; }
   guardar(c: CambiosAlmacen) {
     this.guardados++;
     for (const pr of c.prs ?? []) this.prs = [pr, ...this.prs.filter((p) => p.repo !== pr.repo || p.numero !== pr.numero)];
     for (const d of c.decisiones ?? []) this.decisiones = [d, ...this.decisiones.filter((x) => x.id !== d.id)];
     this.actividad = [...[...(c.actividad ?? [])].reverse(), ...this.actividad];
     this.eventos.push(...(c.eventos ?? []));
+    for (const x of c.conversaciones ?? []) this.conversaciones = [...this.conversaciones.filter((y) => y.id !== x.id), structuredClone(x)];
+    for (const x of c.memorias ?? []) this.memorias = [...this.memorias.filter((y) => y.id !== x.id), structuredClone(x)];
+    for (const x of c.juntas ?? []) this.juntas = [...this.juntas.filter((y) => y.id !== x.id), structuredClone(x)];
+    this.consumo.push(...structuredClone(c.consumo ?? []));
+    Object.assign(this.ajustes, structuredClone(c.ajustes ?? {}));
+    this.juntas = this.juntas.filter((j) => !c.borrar?.juntas?.includes(j.id));
+    this.memorias = this.memorias.filter((m) => !c.borrar?.memorias?.includes(m.id));
+  }
+}
+
+/**
+ * Doble del puerto de IA: nunca llama a Claude. Responde con lo que se le programa (por defecto,
+ * un texto fijo), entrega el texto por partes si se pide streaming y registra cada llamada.
+ */
+export class IaFalsa implements PuertoIA {
+  llamadas: LlamadaIA[] = [];
+  /** Respuestas en orden; cuando se acaban, repite `porDefecto`. Una función recibe la llamada. */
+  respuestas: (string | ((l: LlamadaIA) => string) | Error)[] = [];
+  porDefecto = 'Respuesta de prueba.';
+  consumo = { entrada: 1000, salida: 200, cacheEscritura: 100, cacheLectura: 3000 };
+  huellaToken = 'c1';
+
+  huella() { return this.huellaToken; }
+
+  async responder(l: LlamadaIA, alFragmento?: (t: string) => void): Promise<RespuestaIA> {
+    this.llamadas.push(structuredClone(l));
+    const r = this.respuestas.shift() ?? this.porDefecto;
+    if (r instanceof Error) throw r;
+    const texto = typeof r === 'function' ? r(l) : r;
+    if (alFragmento) for (const parte of texto.match(/.{1,5}/gs) ?? []) alFragmento(parte);
+    return { texto, consumo: [{ modelo: l.modelo.modelo, ...this.consumo }] };
   }
 }
 

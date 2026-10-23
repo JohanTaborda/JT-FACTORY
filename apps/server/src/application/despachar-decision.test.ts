@@ -23,6 +23,51 @@ const alerta = (cambios: Partial<Decision> = {}) => decision({
   ...cambios,
 });
 
+describe('despachador: "Propuestas de la junta", una por una o todas', () => {
+  const item = (id: string, estado: 'pendiente' | 'archivada' = 'pendiente') => ({ id, texto: `Propuesta ${id}`, autores: ['mariana'], matices: [], estado });
+  const tarjeta = (cambios: Partial<Decision> = {}) => decision({
+    id: 'pj', tipo: 'propuesta', titulo: 'Propuestas de la junta «Delta»', prUrl: undefined, areaOrigenId: 'gerencia',
+    items: [item('a'), item('b')], preguntas: [],
+    opciones: [
+      { id: 'archivar', texto: 'Archivar todas', accion: 'archivar' },
+      { id: 'item:a:peticion', texto: 'A petición', accion: 'crear_peticion' }, { id: 'item:a:archivar', texto: 'Archivar', accion: 'archivar' },
+      { id: 'item:b:peticion', texto: 'A petición', accion: 'crear_peticion' }, { id: 'item:b:archivar', texto: 'Archivar', accion: 'archivar' },
+    ],
+    ...cambios,
+  });
+
+  it('archivar una propuesta la marca y la tarjeta sigue pendiente con las demás', () => {
+    const { almacen, publicador, despachar } = montar([tarjeta()]);
+    expect(despachar('pj', 'item:a:archivar')).toEqual({ ok: true });
+    const d = almacen.decisiones.find((x) => x.id === 'pj')!;
+    expect(d.estado).toBe('pendiente');
+    expect(d.items!.map((i) => i.estado)).toEqual(['archivada', 'pendiente']);
+    expect(publicador.ultimo('decision.actualizada')!.decision.items![0].estado).toBe('archivada');
+  });
+
+  it('al archivar la última (sin preguntas pendientes) la tarjeta queda archivada', () => {
+    const { almacen, publicador, despachar } = montar([tarjeta({ items: [item('a', 'archivada'), item('b')] })]);
+    expect(despachar('pj', 'item:b:archivar')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((x) => x.id === 'pj')).toMatchObject({ estado: 'archivada', resultado: 'Johan archivó todas las propuestas.' });
+    expect(publicador.ultimo('decision.resuelta')).toMatchObject({ id: 'pj', estado: 'archivada' });
+  });
+
+  it('con preguntas pendientes la tarjeta sigue aunque no queden propuestas; "Archivar todas" la cierra', () => {
+    const conPregunta = tarjeta({ items: [item('a', 'archivada'), item('b')], preguntas: [{ indice: 2, autorId: 'luisa', texto: '¿Sí?' }] });
+    const { almacen, despachar } = montar([conPregunta]);
+    despachar('pj', 'item:b:archivar');
+    expect(almacen.decisiones.find((x) => x.id === 'pj')!.estado).toBe('pendiente');
+    expect(despachar('pj', 'archivar')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((x) => x.id === 'pj')!.estado).toBe('archivada');
+  });
+
+  it('"A petición" de una propuesta llega en la fase 11; una propuesta ya archivada no se vuelve a archivar', () => {
+    const { despachar } = montar([tarjeta({ items: [item('a', 'archivada'), item('b')] })]);
+    expect(despachar('pj', 'item:b:peticion')).toMatchObject({ ok: false, codigo: 'no_disponible', fase: 11 });
+    expect(despachar('pj', 'item:a:archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+  });
+});
+
 describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () => {
   it('Archivar un PR: quita la tarjeta, deja de contar en Esperan a Johan y queda en el historial con su resultado', () => {
     const { almacen, publicador, despachar } = montar();

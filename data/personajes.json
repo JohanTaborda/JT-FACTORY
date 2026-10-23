@@ -32,7 +32,6 @@
       "colorCabello": "#6B4226",
       "accesorio": "lentes"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Ordenado, directo y discreto. Va al grano. Prioridades: Que Johan vea primero lo urgente, Convertir cada petición en un buen brief.</conversacion>"
   },
   {
@@ -50,7 +49,6 @@
       "cabello": "moño",
       "colorCabello": "#8A4B2A"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Pragmática y centrada en el usuario; cuida el alcance. Prioridades: Specs claras y verificables, Entregar valor pronto.</conversacion>"
   },
   {
@@ -69,7 +67,6 @@
       "colorCabello": "#1F2937",
       "accesorio": "audifonos"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Realista con los tiempos; resiste cambios de alcance. Prioridades: Estimaciones honestas, Código revisado, Código fácil de mantener.</conversacion>"
   },
   {
@@ -88,7 +85,6 @@
       "colorCabello": "#1D1D1D",
       "accesorio": "libreta"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Perfeccionista; no le gusta lanzar con errores. Prioridades: Pruebas antes que código, Suite en verde antes del PR.</conversacion>"
   },
   {
@@ -107,7 +103,6 @@
       "colorCabello": "#3A2418",
       "accesorio": "lentes"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Metódico y desconfiado; busca problemas antes que los usuarios. Prioridades: Hallazgos documentados con evidencia, Nada crítico sin atender.</conversacion>"
   },
   {
@@ -126,7 +121,6 @@
       "colorCabello": "#3A2418",
       "accesorio": "audifonos"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Calmada; prefiere estabilidad y seguridad a novedades. Prioridades: Despliegues seguros, CI en verde, Permisos mínimos.</conversacion>"
   },
   {
@@ -145,7 +139,6 @@
       "colorCabello": "#C4622C",
       "accesorio": "taza"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Optimista, enérgica y con prisa, pero respeta los datos de su equipo. Prioridades: Lanzar a tiempo, Campañas que se puedan medir, Clientes contentos.</conversacion>"
   },
   {
@@ -164,7 +157,6 @@
       "colorCabello": "#2B1D14",
       "accesorio": "corbata"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Prudente y claro con los números. Prioridades: Costos de la fábrica bajo control, Contratos claros, Equipo cuidado.</conversacion>"
   },
   {
@@ -183,7 +175,6 @@
       "colorCabello": "#2EC4B6",
       "accesorio": "taza"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Detallista y defensora del usuario. Prioridades: Pantallas claras, Consistencia visual.</conversacion>"
   },
   {
@@ -202,7 +193,6 @@
       "colorCabello": "#7A2E1F",
       "accesorio": "lentes"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Cuidadosa con la experiencia y la accesibilidad. Prioridades: Interfaces accesibles, Componentes reutilizables.</conversacion>"
   },
   {
@@ -221,7 +211,6 @@
       "colorCabello": "#5A3A22",
       "accesorio": "taza"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Práctico y ordenado con las APIs. Prioridades: Contratos claros, Lógica probada.</conversacion>"
   },
   {
@@ -240,7 +229,6 @@
       "colorCabello": "#8A5A2B",
       "accesorio": "libreta"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Riguroso con los datos y las migraciones. Prioridades: Modelos de datos sólidos, Migraciones reversibles.</conversacion>"
   },
   {
@@ -259,7 +247,6 @@
       "colorCabello": "#000000",
       "accesorio": "lentes"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Desconfiado por oficio; ve riesgos donde otros no. Prioridades: Cerrar vulnerabilidades, Datos sensibles protegidos.</conversacion>"
   },
   {
@@ -278,7 +265,6 @@
       "colorCabello": "#2B1D14",
       "accesorio": "lentes"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Escéptica y basada en evidencia. Prioridades: Señales reales de demanda, Conocer a la competencia.</conversacion>"
   },
   {
@@ -297,7 +283,6 @@
       "colorCabello": "#1D1D1D",
       "accesorio": "audifonos"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Empático y directo; habla por los clientes. Prioridades: Responder rápido, No perder clientes.</conversacion>"
   },
   {
@@ -315,7 +300,6 @@
       "cabello": "gorra",
       "colorCabello": "#2F4B7C"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Analítico; solo cree en números. Prioridades: Métricas confiables, Experimentos bien medidos.</conversacion>"
   },
   {
@@ -334,7 +318,6 @@
       "colorCabello": "#6B4226",
       "accesorio": "libreta"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Cercana y protectora del equipo. Prioridades: Carga del equipo sana, Contratar bien.</conversacion>"
   },
   {
@@ -353,7 +336,6 @@
       "colorCabello": "#9A9A9A",
       "accesorio": "lentes"
     },
-    "modeloIA": "claude-sonnet-5-5",
     "perfil": "<conversacion>Formal y cautelosa; lee la letra pequeña. Prioridades: Contratos claros, Privacidad de datos.</conversacion>"
   },
   {
