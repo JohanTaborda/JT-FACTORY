@@ -6,7 +6,7 @@ import { armarContexto, lineasDelArea } from './contexto';
 import { calcularConsumo, tokensQueCuentan, type RegistroConsumo } from './consumo';
 import { formatearHistorial, ventanaHistorial } from './historial';
 import { memoriaDeDecision, memoriasDeResumen, seleccionarMemorias } from './memorias';
-import { armarSistema, estimarTokens } from './prompt';
+import { armarSistema, estimarTokens, sistemaRevision } from './prompt';
 
 const PRESUPUESTO: PresupuestoTokens = { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 };
 const metricas = (cambios: Partial<Metricas> = {}): Metricas => ({ ...calcularMetricas({ prs: [], decisiones: [] }, AHORA), ...cambios });
@@ -27,6 +27,43 @@ describe('prompt de sistema: prompt base de conversación + perfil', () => {
     expect(estimarTokens('')).toBe(0);
     expect(estimarTokens('a'.repeat(400))).toBe(100);
     expect(estimarTokens('a'.repeat(401))).toBe(101);
+  });
+});
+
+describe('prompt corto para la revisión de aclaraciones', () => {
+  const perfil = [
+    '<trabajo>',
+    'Cargo: Coordinadora de DevSecOps.',
+    'Área y equipo: DevSecOps. Tu equipo: Samuel (seguridad).',
+    'Misión: desplegar sin sorpresas.',
+    'Responsabilidades:',
+    '- Abrir el PR solo con el CI en verde.',
+    'Dominio técnico: CI/CD con GitHub Actions, Docker,',
+    'servidores Linux y observabilidad.',
+    'Punto de control: antes de abrir el PR, confirma que el CI pasó',
+    'y que no hay secretos.',
+    'No haces: fusionar PR.',
+    '</trabajo>',
+    '<conversacion>',
+    'Personalidad y tono: calmada y de pocas palabras.',
+    '</conversacion>',
+  ].join('\n');
+
+  it('conserva nombre, cargo, área, dominio técnico y punto de control; sin el bloque <conversacion> ni el tono', () => {
+    const s = sistemaRevision(perfil, { nombre: 'Luisa', cargo: 'Coordinadora de DevSecOps', areaId: 'devsecops' });
+    expect(s).toContain('Eres Luisa, Coordinadora de DevSecOps, del área devsecops de JT Factory.');
+    expect(s).toContain('Dominio técnico: CI/CD con GitHub Actions, Docker,\nservidores Linux y observabilidad.');
+    expect(s).toContain('Punto de control: antes de abrir el PR, confirma que el CI pasó\ny que no hay secretos.');
+    expect(s).not.toContain('<conversacion>');
+    expect(s).not.toContain('tono');
+    expect(s).not.toContain('Responsabilidades');
+    expect(s).not.toContain('No haces');
+    expect(estimarTokens(s)).toBeLessThan(estimarTokens(armarSistema('Base larga de conversación. '.repeat(40), perfil, { nombre: 'Luisa', cargo: 'x' })) / 2);
+  });
+
+  it('es idéntico entre llamadas del mismo personaje (para la caché)', () => {
+    const a = sistemaRevision(perfil, { nombre: 'Luisa', cargo: 'Coordinadora de DevSecOps', areaId: 'devsecops' });
+    expect(sistemaRevision(perfil, { nombre: 'Luisa', cargo: 'Coordinadora de DevSecOps', areaId: 'devsecops' })).toBe(a);
   });
 });
 

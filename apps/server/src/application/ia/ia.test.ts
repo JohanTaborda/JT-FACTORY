@@ -445,6 +445,10 @@ describe('aclaraciones entre áreas en la junta', () => {
     ]);
     expect(s.ia.llamadas.every((l) => l.uso === 'junta')).toBe(true);           // todo cuenta en "Juntas"
     expect(s.ia.llamadas[3].mensaje).toContain('Luisa (luisa, área devsecops): El pipeline está en verde');
+    // La revisión usa un prompt de sistema corto: sin el prompt base de conversación ni el tono.
+    expect(s.ia.llamadas[3].sistema).toContain('Eres Mariana, Coordinadora de RevOps, del área revops de JT Factory.');
+    expect(s.ia.llamadas[3].sistema).not.toContain('Tono');
+    expect(s.ia.llamadas[3].sistema).not.toContain('1 o 2 párrafos');
     expect(s.ia.llamadas[6].mensaje).toContain('¿Lanzar con el PR de pagos abierto cambia la fecha?');
     expect(s.ia.llamadas[6].sistema).toContain('Eres Luisa');
     expect(eventos).toEqual(['revision', 'pregunta mariana→luisa']);
