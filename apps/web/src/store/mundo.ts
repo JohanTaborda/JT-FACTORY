@@ -327,6 +327,12 @@ export const useMundo = create<MundoState>()((set, get) => {
           });
           break;
         }
+        case 'junta.eliminada':
+          set({
+            juntasTerminadas: s.juntasTerminadas.filter((j) => j.id !== m.id),
+            ...(s.junta?.id === m.id ? { junta: null } : {}),
+          });
+          break;
         case 'hallazgo.nuevo':
         case 'hallazgo.actualizado':
           set({ hallazgos: upsert(s.hallazgos, m.hallazgo, (x) => x.id === m.hallazgo.id) });

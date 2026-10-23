@@ -530,13 +530,29 @@ async function enviarMensajeJuntaReal(junta: Junta, texto: string) {
   local((j) => ({ ...j, mensajes: [...j.mensajes, { rol: 'gerente', autorId: 'johan', texto: texto.trim(), fecha: ahora() }] }));
   let quien = '';
   let parcial = '';
-  const error = await leerSse(`/api/juntas/${encodeURIComponent(junta.id)}/mensajes`, { texto: texto.trim() }, (e) => {
+  const callar = () => { if (quien) useUi.getState().setEscribiendo(quien, false); quien = ''; };
+  const cuerpo = { texto: texto.trim(), aclaraciones: ui.aclaracionesJunta };
+  const error = await leerSse(`/api/juntas/${encodeURIComponent(junta.id)}/mensajes`, cuerpo, (e) => {
     if (e.tipo === 'turno') {
-      if (quien) useUi.getState().setEscribiendo(quien, false);
+      callar();
       quien = String(e.autorId);
+      // En una aclaración, el preguntado responde a quien preguntó ("Luisa → Mariana").
+      const destino = e.paraId ? { paraId: String(e.paraId), aclaracion: 'respuesta' as const } : {};
       parcial = '';
+      useUi.getState().setRevisandoJunta(false);
       useUi.getState().setEscribiendo(quien, true);
-      local((j) => ({ ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: quien, texto: '', fecha: ahora() }] }));
+      local((j) => ({ ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: quien, texto: '', fecha: ahora(), ...destino }] }));
+    }
+    // Ronda de aclaraciones: las áreas revisan; nadie anima mientras tanto.
+    if (e.tipo === 'revision') { callar(); useUi.getState().setRevisandoJunta(true); }
+    if (e.tipo === 'pregunta') {
+      const m = e.mensaje as Mensaje;
+      useUi.getState().setRevisandoJunta(false);
+      // El WebSocket puede haberla traído antes: no se repite.
+      local((j) => {
+        const ultima = j.mensajes.at(-1);
+        return ultima?.aclaracion === 'pregunta' && ultima.autorId === m.autorId && ultima.texto === m.texto ? j : { ...j, mensajes: [...j.mensajes, m] };
+      });
     }
     if (e.tipo === 'fragmento') {
       parcial += String(e.texto);
@@ -548,7 +564,8 @@ async function enviarMensajeJuntaReal(junta: Junta, texto: string) {
       });
     }
   });
-  if (quien) useUi.getState().setEscribiendo(quien, false);
+  callar();
+  useUi.getState().setRevisandoJunta(false);
   useUi.getState().setEscribiendo('junta', false);
   if (error) useUi.getState().setAvisoChat('junta', error);
 }
@@ -636,6 +653,22 @@ export async function generarResumenJunta(id: string): Promise<string | null> {
   if (DEMOSTRACION) return 'En la Demostración no se generan resúmenes.';
   const r = await enviarJson<{ junta: Junta }>(`/api/juntas/${encodeURIComponent(id)}/resumen`);
   return r.ok ? null : r.error;
+}
+
+/**
+ * Elimina una junta terminada (DELETE /api/juntas/:id): la junta, sus mensajes, su resumen y las
+ * memorias que dejó en los participantes. Devuelve el error para mostrarlo, o null.
+ */
+export async function eliminarJunta(id: string): Promise<string | null> {
+  if (DEMOSTRACION) { emitir({ tipo: 'junta.eliminada', id }); return null; }
+  try {
+    const r = await fetch(`/api/juntas/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' });
+    if (r.status === 401) { s().setSesion('requerida'); return 'Tu sesión venció.'; }
+    if (!r.ok) return ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'No se pudo eliminar.';
+    return null;
+  } catch {
+    return 'El servidor no responde.';
+  }
 }
 
 /** Una junta con su resumen y la conversación completa. */

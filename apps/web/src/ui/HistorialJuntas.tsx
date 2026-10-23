@@ -2,9 +2,11 @@
 // lista las juntas de la más reciente a la más antigua (fecha y hora, tema, duración y
 // participantes con el color de su área). Un clic en una abre su detalle: participantes, resumen
 // y conversación completa. Solo lee lo guardado; abrirlo no llama a la IA. Si una junta quedó sin
-// resumen, "Generar resumen" lo pide a mano (nunca se reintenta solo).
+// resumen, "Generar resumen" lo pide a mano (nunca se reintenta solo). Cada junta tiene un menú ⋯
+// (también con clic derecho) para eliminarla, con confirmación.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { CheckCircle2, CircleDashed, ListTodo, Loader2, MessagesSquare, Sparkles, Users } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { CheckCircle2, CircleDashed, ListTodo, Loader2, MessagesSquare, MoreHorizontal, Sparkles, Trash2, Users } from 'lucide-react';
 import type { Junta, JuntaEnHistorial } from '@jt/shared';
 import { hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
@@ -12,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
-import { cargarHistorialJuntas, cargarJunta, generarResumenJunta } from '@/net/api';
+import { cargarHistorialJuntas, cargarJunta, eliminarJunta, generarResumenJunta } from '@/net/api';
 import { DEMOSTRACION } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { EtiquetaArea } from './DecisionCards';
@@ -46,11 +48,70 @@ const ESTADO_RESUMEN: Record<NonNullable<JuntaEnHistorial['resumenEstado']>, { t
   no_disponible: { texto: 'Sin resumen', clase: 'text-neutral-500' },
 };
 
-/** La lista del panel de Johan. Se vuelve a leer cuando termina una junta o llega un resumen. */
+/** Menú de una junta (botón ⋯ o clic derecho), fijo donde se abrió. */
+function MenuJunta({ x, y, cerrar, alEliminar }: { x: number; y: number; cerrar: () => void; alEliminar: () => void }) {
+  return createPortal(
+    <div className="dark fixed inset-0 z-[70] font-sans" onClick={cerrar} onContextMenu={(e) => { e.preventDefault(); cerrar(); }}>
+      <div role="menu" className="fixed w-[150px] rounded-lg bg-neutral-900/95 p-1 text-[12px] text-neutral-100 shadow-2xl ring-1 ring-white/10 backdrop-blur-md"
+        style={{ top: Math.min(y, window.innerHeight - 50), left: Math.min(x, window.innerWidth - 160) }} onClick={(e) => e.stopPropagation()}>
+        <button role="menuitem" autoFocus onClick={() => { cerrar(); alEliminar(); }}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-red-300 hover:bg-red-500/15">
+          <Trash2 className="size-3.5" /> Eliminar
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Confirmación: tema, fecha y qué se borra. */
+function ConfirmarEliminar({ j, cerrar }: { j: JuntaEnHistorial | null; cerrar: () => void }) {
+  const [borrando, setBorrando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setError(null); }, [j]);
+  const eliminar = async () => {
+    if (!j) return;
+    setBorrando(true);
+    const e = await eliminarJunta(j.id);
+    setBorrando(false);
+    if (e) { setError(e); return; }
+    if (useUi.getState().juntaAbierta === j.id) useUi.getState().abrirJunta(null);
+    cerrar();
+  };
+  return (
+    <Dialog open={!!j} onOpenChange={(v) => !v && cerrar()}>
+      <DialogContent onEscapeKeyDown={(e) => e.stopPropagation()}
+        className="dark max-w-[440px] border-white/10 bg-neutral-900/95 text-neutral-100 backdrop-blur-md sm:max-w-[440px]">
+        {j && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="text-[15px]">¿Eliminar la junta «{j.tema ?? 'sin tema'}»?</DialogTitle>
+              <DialogDescription className="text-neutral-400">{fechaCorta(j.inicio)} · {hora(j.inicio)}</DialogDescription>
+            </DialogHeader>
+            <p className="text-[13px] leading-relaxed text-neutral-200">
+              Se borran la junta, sus mensajes, su resumen y las memorias que dejó en los participantes. No se puede deshacer.
+            </p>
+            {error && <p className="text-[12px] text-amber-300">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" className="text-neutral-200 ring-1 ring-white/15 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cancelar</Button>
+              <Button size="sm" className="bg-red-500/90 font-semibold text-white hover:bg-red-500" disabled={borrando} onClick={() => void eliminar()}>
+                <Trash2 /> {borrando ? 'Eliminando…' : 'Eliminar'}
+              </Button>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** La lista del panel de Johan. Se vuelve a leer cuando termina, cambia o se elimina una junta. */
 export function HistorialJuntas() {
   const version = useMundo((s) => s.juntasTerminadas);
   const [juntas, setJuntas] = useState<JuntaEnHistorial[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ j: JuntaEnHistorial; x: number; y: number } | null>(null);
+  const [aEliminar, setAEliminar] = useState<JuntaEnHistorial | null>(null);
   useEffect(() => {
     let vigente = true;
     void cargarHistorialJuntas().then((r) => {
@@ -67,21 +128,30 @@ export function HistorialJuntas() {
       </h3>
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
         {juntas?.map((j) => (
-          <button key={j.id} onClick={() => useUi.getState().abrirJunta(j.id)}
-            className="w-full rounded-lg bg-white/5 px-2.5 py-2 text-left ring-1 ring-white/8 hover:bg-white/10">
-            <div className="flex items-center gap-2 text-[10.5px] text-neutral-400">
-              <span>{fechaCorta(j.inicio)} · {hora(j.inicio)}</span>
-              <span>· {duracion(j.duracionMin)}</span>
-              {j.resumenEstado && <span className={cn('ml-auto font-semibold', ESTADO_RESUMEN[j.resumenEstado].clase)}>{ESTADO_RESUMEN[j.resumenEstado].texto}</span>}
-            </div>
-            <div className="mt-0.5 truncate text-[12.5px] font-semibold text-neutral-100">{j.tema ?? 'Junta sin tema'}</div>
-            <div className="mt-1.5"><Participantes ids={j.participantes} /></div>
-          </button>
+          <div key={j.id} className="relative" onContextMenu={(e) => { e.preventDefault(); setMenu({ j, x: e.clientX, y: e.clientY }); }}>
+            <button onClick={() => useUi.getState().abrirJunta(j.id)}
+              className="w-full rounded-lg bg-white/5 px-2.5 py-2 text-left ring-1 ring-white/8 hover:bg-white/10">
+              <div className="flex items-center gap-2 pr-6 text-[10.5px] text-neutral-400">
+                <span>{fechaCorta(j.inicio)} · {hora(j.inicio)}</span>
+                <span>· {duracion(j.duracionMin)}</span>
+                {j.resumenEstado && <span className={cn('ml-auto font-semibold', ESTADO_RESUMEN[j.resumenEstado].clase)}>{ESTADO_RESUMEN[j.resumenEstado].texto}</span>}
+              </div>
+              <div className="mt-0.5 truncate text-[12.5px] font-semibold text-neutral-100">{j.tema ?? 'Junta sin tema'}</div>
+              <div className="mt-1.5"><Participantes ids={j.participantes} /></div>
+            </button>
+            <button aria-label="Opciones de la junta" title="Opciones"
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ j, x: r.right - 150, y: r.bottom + 4 }); }}
+              className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white">
+              <MoreHorizontal className="size-4" />
+            </button>
+          </div>
         ))}
         {juntas && !juntas.length && <p className="py-3 text-center text-[11.5px] text-neutral-500">Todavía no hay juntas terminadas.</p>}
         {!juntas && !error && <p className="py-3 text-center text-[11.5px] text-neutral-500">Cargando…</p>}
         {error && <p className="py-2 text-[11.5px] text-amber-300">{error}</p>}
       </div>
+      {menu && <MenuJunta x={menu.x} y={menu.y} cerrar={() => setMenu(null)} alEliminar={() => setAEliminar(menu.j)} />}
+      <ConfirmarEliminar j={aEliminar} cerrar={() => setAEliminar(null)} />
     </div>
   );
 }
@@ -210,6 +280,10 @@ export function JuntaDialog() {
                       <span className="font-semibold" style={{ color: deJohan ? '#E0B43C' : colorDe(m.autorId) }}>
                         {deJohan ? 'Johan' : personajes[m.autorId ?? '']?.nombre ?? m.autorId}
                       </span>
+                      {m.paraId && <>
+                        <span className="mx-1 text-neutral-500">→</span>
+                        <span className="font-semibold" style={{ color: colorDe(m.paraId) }}>{personajes[m.paraId]?.nombre ?? m.paraId}</span>
+                      </>}
                       <span className="ml-1.5 text-[10.5px] text-neutral-500">{hora(m.fecha)}</span>
                       <p className="whitespace-pre-wrap text-neutral-100">{m.texto}</p>
                     </div>

@@ -2,6 +2,7 @@
 // en su turno, desde su área y por partes; al terminar no hay discurso de cierre: el resumen se
 // genera en segundo plano y queda en el historial de juntas (clic en Johan). En la Demostración
 // las respuestas son de ejemplo. El chat se lee como el de un personaje y también se expande.
+// Después de cada ronda puede haber aclaraciones entre áreas ("Asley → Carolina"), con su interruptor.
 import { useState, type CSSProperties } from 'react';
 import { DoorOpen, Send } from 'lucide-react';
 import { hora } from '@jt/shared';
@@ -26,6 +27,8 @@ export function MeetingPanel() {
   const aviso = useUi((s) => s.avisoChat.junta);
   const escribiendo = useUi((s) => s.escribiendo);
   const expandido = useUi((s) => s.chatExpandido);
+  const aclaraciones = useUi((s) => s.aclaracionesJunta);
+  const revisando = useUi((s) => s.revisandoJunta);
   const [texto, setTexto] = useState('');
   const scroll = useScrollPegado();
   if (!junta || junta.estado === 'terminada') return null;
@@ -42,17 +45,30 @@ export function MeetingPanel() {
   const ultimo = junta.mensajes.length - 1;
   // Responden en orden: quien sigue es el participante después de los que ya respondieron a Johan.
   const desdeJohan = junta.mensajes.slice(junta.mensajes.map((m) => m.rol).lastIndexOf('gerente') + 1);
-  const siguiente = junta.participantes[desdeJohan.filter((m) => m.texto).length];
+  const siguiente: string | undefined = junta.participantes[desdeJohan.filter((m) => m.texto && !m.aclaracion).length];
   const ultimoMsj = junta.mensajes[ultimo];
   const conTexto = !!ultimoMsj && ultimoMsj.rol !== 'gerente' && !!ultimoMsj.texto && !!escribiendo[ultimoMsj.autorId ?? ''];
-  const esperando = respondiendo && !conTexto && !!siguiente;
+  // Quien escribe sin texto todavía: el turno abierto (también el de una aclaración) o el siguiente en orden.
+  const vacio = ultimoMsj && ultimoMsj.rol !== 'gerente' && !ultimoMsj.texto ? ultimoMsj.autorId : undefined;
+  const quienEscribe = vacio ?? (respondiendo && !conTexto && !revisando ? siguiente : undefined);
+  const nombre = (id?: string) => personajes[id ?? '']?.nombre ?? id;
 
   return (
     <Panel titulo={junta.estado === 'convocando' ? `Convocando junta · ${sentados} de ${todos.length} en la sala` : 'Junta en curso'}
       className="min-h-[260px] flex-[1.6]"
       extra={<span className="flex items-center gap-1 text-[10px] text-neutral-500">desde {hora(junta.inicio)} <BotonExpandir /></span>}>
       <div className="px-3 pb-2">
-        <div className="text-[12.5px] font-semibold">{junta.tema ?? 'Junta sin tema'}</div>
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 truncate text-[12.5px] font-semibold">{junta.tema ?? 'Junta sin tema'}</div>
+          <button role="switch" aria-checked={aclaraciones} onClick={() => useUi.getState().setAclaracionesJunta(!aclaraciones)}
+            title="Después de cada ronda, un participante puede preguntarle a otro algo crítico que dijo (máximo 2, sin repreguntas)"
+            className="flex shrink-0 items-center gap-1.5 text-[10.5px] text-neutral-300">
+            Aclaraciones
+            <span className={cn('relative h-4 w-7 rounded-full transition-colors', aclaraciones ? 'bg-emerald-500' : 'bg-white/20')}>
+              <span className={cn('absolute top-0.5 size-3 rounded-full bg-white transition-all', aclaraciones ? 'left-3.5' : 'left-0.5')} />
+            </span>
+          </button>
+        </div>
         <div className="mt-1.5 flex flex-wrap gap-1">
           {todos.map((id) => {
             const p = personajes[id];
@@ -83,10 +99,21 @@ export function MeetingPanel() {
               if (!deJohan && !m.texto) return null;        // su turno aún sin texto: se ve "está escribiendo…"
               return (
                 <Burbuja key={i} deJohan={deJohan} texto={m.texto} vivo={!deJohan && i === ultimo && !!escribiendo[m.autorId ?? '']}
-                  encabezado={!deJohan && <span className="mb-1 text-[11.5px] font-semibold" style={{ color: colorDe(autor?.id ?? '') }}>{autor?.nombre}</span>} />
+                  encabezado={!deJohan && (
+                    <span className="mb-1 text-[11.5px] font-semibold">
+                      <span style={{ color: colorDe(autor?.id ?? '') }}>{autor?.nombre}</span>
+                      {m.paraId && <> <span className="text-neutral-500">→</span> <span style={{ color: colorDe(m.paraId) }}>{nombre(m.paraId)}</span></>}
+                    </span>
+                  )} />
               );
             })}
-            {esperando && <Escribiendo nombre={personajes[siguiente]?.nombre ?? ''} color={colorDe(siguiente)} />}
+            {revisando && !quienEscribe && (
+              <p className="flex items-center gap-2 text-[12.5px] text-neutral-400" role="status">
+                <span className="size-1.5 animate-pulse rounded-full bg-neutral-400" />
+                Las áreas revisan si hay algo crítico que aclarar…
+              </p>
+            )}
+            {quienEscribe && <Escribiendo nombre={nombre(quienEscribe) ?? ''} color={colorDe(quienEscribe)} />}
             {!junta.mensajes.length && (
               <p className="py-3 text-center text-[12.5px] text-neutral-500">
                 {junta.estado === 'convocando' ? 'Esperando a que todos lleguen a la sala…' : 'Plantea el tema y cada participante responderá en su turno.'}
