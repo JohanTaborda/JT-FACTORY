@@ -329,6 +329,20 @@ export async function pedirOpinionTarjeta(coordinadorId: string, decisionId: str
   return error;
 }
 
+/** Corrige un supuesto en la tarjeta de una junta terminada (sin IA). Devuelve el error, o null. */
+export async function corregirSupuestoTarjeta(decisionId: string, indice: number, texto: string): Promise<string | null> {
+  if (DEMOSTRACION) return 'En la Demostración no hay tarjetas de junta.';
+  const r = await enviarJson(`/api/decisiones/${encodeURIComponent(decisionId)}/supuestos/${indice}/corregir`, { texto: texto.trim() });
+  return r.ok ? null : r.error;
+}
+
+/** "Pedir que revise": quien hizo el supuesto revisa sus propuestas con el dato corregido (con IA). */
+export async function revisarSupuestoTarjeta(decisionId: string, indice: number): Promise<string | null> {
+  if (DEMOSTRACION) return 'En la Demostración no hay tarjetas de junta.';
+  const r = await enviarJson(`/api/decisiones/${encodeURIComponent(decisionId)}/supuestos/${indice}/revisar`);
+  return r.ok ? null : r.error;
+}
+
 /**
  * POST /api/chat/:coordinadorId/cerrar: la conversación se resume como memoria del personaje y el
  * chat empieza de nuevo la próxima vez (el personaje la recuerda por su memoria).

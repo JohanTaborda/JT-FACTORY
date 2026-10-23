@@ -17,13 +17,13 @@ import { cn } from '@/lib/utils';
 import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
 import { historialDecisiones, ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
-import { pedirOpinionTarjeta, resolverDecision } from '@/net/api';
+import { corregirSupuestoTarjeta, pedirOpinionTarjeta, resolverDecision, revisarSupuestoTarjeta } from '@/net/api';
 import { Input } from '@/components/ui/input';
 import { TarjetaOpinion } from './Chat';
 import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { Icono } from './Icono';
 import { ICONO_AREA } from './iconos';
-import { agruparPorDia, CI, ESTADO_DECISION, textoCorregir, TIPO_DECISION } from './formato';
+import { agruparPorDia, CI, ESTADO_DECISION, TIPO_DECISION } from './formato';
 import { SeparadorDia } from './SeparadorDia';
 
 const PRIORIDAD: Record<Decision['prioridad'], string> = {
@@ -149,7 +149,13 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
         const archivada = i.estado === 'archivada';
         return (
           <div key={i.id} className={cn('rounded-lg bg-amber-400/8 px-2 py-1.5 ring-1 ring-amber-300/25', archivada && 'opacity-50')}>
-            <p className={cn('text-[11.5px] leading-snug text-amber-50', archivada && 'line-through')}>{i.texto}</p>
+            <p className={cn('text-[11.5px] leading-snug text-amber-50', archivada && 'line-through')}>
+              {i.texto}
+              {i.actualizada && (
+                <span title={i.textoAnterior ? `Antes: ${i.textoAnterior}` : undefined}
+                  className="ml-1.5 rounded bg-emerald-400/15 px-1 py-px align-middle text-[9px] font-bold text-emerald-300 uppercase ring-1 ring-emerald-300/30">Actualizada</span>
+              )}
+            </p>
             <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
               {i.autores.map((a, k) => (
                 <span key={a}>{k > 0 && ', '}<span className="font-semibold" style={{ color: colorDe(a) }}>{nombre(a)}</span></span>
@@ -193,18 +199,31 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
 }
 
 /**
- * "N supuestos usados", plegado; al desplegarlo, uno por línea con "Corregir", que abre el chat
- * individual con quien lo hizo y el texto listo (lo que le digas queda en su memoria).
+ * "N supuestos usados", plegado; al desplegarlo, uno por línea. "Corregir" se escribe ahí mismo
+ * (sin IA ni otra tarjeta): el supuesto queda tachado con tu valor. "Pedir que revise" hace que
+ * quien lo supuso ajuste sus propuestas de esta tarjeta con el dato corregido.
  */
 function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: string) => string; nombre: (id: string) => string }) {
   const [abierto, setAbierto] = useState(false);
+  const [editando, setEditando] = useState<number | null>(null);
+  const [valor, setValor] = useState('');
+  const [ocupado, setOcupado] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const n = d.supuestos!.length;
-  const corregir = (autorId: string, texto: string) => {
-    const ui = useUi.getState();
-    ui.seleccionarPersonaje(autorId);
-    ui.setChat(true);
-    ui.setBorradorChat({ personajeId: autorId, texto: textoCorregir(nombre(autorId), texto) });
+  const guardar = async (k: number) => {
+    if (!valor.trim()) return;
+    setOcupado(k);
+    const e = await corregirSupuestoTarjeta(d.id, k, valor);
+    setOcupado(null);
+    setError(e);
+    if (!e) { setEditando(null); setValor(''); }
   };
+  const revisar = async (k: number) => {
+    setOcupado(k);
+    setError(await revisarSupuestoTarjeta(d.id, k));
+    setOcupado(null);
+  };
+  const tienePropuestas = (autorId: string) => (d.items ?? []).some((i) => i.estado === 'pendiente' && i.autores.includes(autorId));
   return (
     <div className="rounded-lg border border-dashed border-violet-300/40 bg-violet-400/8 px-2 py-1.5">
       <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto}
@@ -213,14 +232,41 @@ function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: st
         {n} {n === 1 ? 'supuesto usado' : 'supuestos usados'}
       </button>
       {abierto && d.supuestos!.map((s, k) => (
-        <div key={k} className="mt-1 flex items-start gap-1.5 text-[11px] leading-snug text-violet-50">
-          <p className="min-w-0 flex-1"><span className="font-semibold" style={{ color: colorDe(s.autorId) }}>{nombre(s.autorId)}:</span> {s.texto}</p>
-          <button type="button" title={`Corregir: abre el chat con ${nombre(s.autorId)}`} onClick={() => corregir(s.autorId, s.texto)}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] font-semibold text-violet-200 ring-1 ring-violet-300/40 hover:bg-violet-300/15">
-            <Pencil className="size-3" /> Corregir
-          </button>
+        <div key={k} className="mt-1 text-[11px] leading-snug text-violet-50">
+          <div className="flex items-start gap-1.5">
+            <p className="min-w-0 flex-1">
+              <span className="font-semibold" style={{ color: colorDe(s.autorId) }}>{nombre(s.autorId)}:</span>{' '}
+              {s.correccion ? (
+                <>
+                  <span className="text-violet-200/60 line-through">{s.texto}</span> <span className="font-semibold text-emerald-200">→ {s.correccion.texto}</span>
+                  <span className="ml-1 rounded bg-emerald-400/15 px-1 py-px text-[9px] font-bold text-emerald-300 uppercase ring-1 ring-emerald-300/30">Corregido por Johan</span>
+                </>
+              ) : s.texto}
+            </p>
+            {editando !== k && (
+              <button type="button" title="Escribe aquí tu corrección" onClick={() => { setEditando(k); setValor(s.correccion?.texto ?? ''); setError(null); }}
+                className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] font-semibold text-violet-200 ring-1 ring-violet-300/40 hover:bg-violet-300/15">
+                <Pencil className="size-3" /> Corregir
+              </button>
+            )}
+          </div>
+          {editando === k && (
+            <form className="mt-1 flex gap-1" onSubmit={(e) => { e.preventDefault(); void guardar(k); }}>
+              <Input autoFocus value={valor} onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setEditando(null); }}
+                placeholder="Tu valor, por ejemplo: piloto con 5 clientes" className="h-6 border-white/10 bg-white/5 text-[11px] text-neutral-100 placeholder:text-neutral-500" />
+              <Button type="submit" size="sm" disabled={!valor.trim() || ocupado === k} className="h-6 shrink-0 bg-white px-2 text-[10.5px] font-semibold text-neutral-900 hover:bg-white/90">Guardar</Button>
+            </form>
+          )}
+          {s.correccion && tienePropuestas(s.autorId) && editando !== k && (
+            <button type="button" disabled={ocupado === k} onClick={() => void revisar(k)}
+              title={`${nombre(s.autorId)} revisa sus propuestas de esta tarjeta con tu dato (usa la IA)`}
+              className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold text-emerald-200 ring-1 ring-emerald-300/40 hover:bg-emerald-300/15 disabled:opacity-60">
+              {ocupado === k ? `${nombre(s.autorId)} está revisando…` : 'Pedir que revise'}
+            </button>
+          )}
         </div>
       ))}
+      {error && <p className="mt-1 text-[10.5px] text-amber-300">{error}</p>}
     </div>
   );
 }
@@ -241,7 +287,10 @@ function OpinionDeTarjeta({ d, coordinadorId, nombre }: { d: Decision; coordinad
   return (
     <div className="mt-2 space-y-1.5">
       {d.opinion && (
-        <div className="text-neutral-200">
+        <div className={cn('text-neutral-200', d.opinion.anteriorACorreccion && 'opacity-70')}>
+          {d.opinion.anteriorACorreccion && (
+            <p className="mb-1 inline-block rounded bg-amber-400/15 px-1.5 py-px text-[9.5px] font-bold text-amber-200 uppercase ring-1 ring-amber-300/30">Anterior a la corrección</p>
+          )}
           {d.opinion.matiz && <p className="mb-1 text-[10.5px] text-neutral-400">Le preguntaste: «{d.opinion.matiz}»</p>}
           <TarjetaOpinion o={d.opinion.opinion} nombre={nombre} />
         </div>
