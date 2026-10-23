@@ -124,6 +124,8 @@ export interface ItemPropuesta {
   /** Revisada por su autor con un supuesto corregido ("Pedir que revise"): el texto de antes. */
   actualizada?: boolean;
   textoAnterior?: string;
+  /** La revisión concluyó que no cambia: el motivo, en una frase. */
+  sinCambios?: string;
 }
 
 /** Una "Pregunta para Johan" de una junta: quién la hizo, qué pregunta y en qué mensaje. */

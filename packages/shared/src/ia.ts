@@ -132,7 +132,15 @@ export const esquemaRevisionAclaracion = z.object({
 
 export type RevisionAclaracion = z.infer<typeof esquemaRevisionAclaracion>;
 
-/** "Pedir que revise": las propuestas revisadas con un supuesto corregido, por id. */
+/**
+ * "Pedir que revise": cada propuesta, revisada con el supuesto corregido. Si cambia, el texto
+ * completo (una propuesta puede ser larga: sus condiciones no se recortan); si no, el motivo.
+ */
 export const esquemaRevisionPropuestas = z.object({
-  propuestas: z.array(z.object({ id: z.string().min(1), texto: z.string().trim().min(1).max(400) })).min(1),
+  propuestas: z.array(z.object({
+    id: z.string().min(1),
+    cambia: z.boolean().optional(),
+    texto: z.string().trim().min(1).max(2000).optional(),
+    motivo: z.string().trim().min(1).max(300).optional(),
+  }).refine((p) => (p.cambia === false ? !!p.motivo : !!p.texto), 'si cambia, "texto" completo; si no, "motivo" en una frase')).min(1),
 });

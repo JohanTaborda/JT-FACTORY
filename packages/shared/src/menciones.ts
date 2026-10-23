@@ -65,7 +65,7 @@ export function respuestaDePregunta(mensajes: Mensaje[], indice: number, autorId
  * con clientes, alcance y qué clientes o personas participan.
  */
 const RESERVADO = [
-  /\b(presupuesto|montos?|gastos?|gastar|gastamos|invertir|inversion|usd|dolares|pesos)\b/,
+  /\b(presupuesto|montos?|gastos?|gastar|gastamos|invertir|inversion|costos?|precios?|usd|dolares|pesos)\b/,
   /\bcompromet/, /\bfecha\b.*\bclientes?\b/,
   /\balcance\b/,
   /\b(que|cuales|cuantos|cuantas) (clientes|personas|usuarios)\b/, /\bquienes\b/, /\bparticipan\b/,

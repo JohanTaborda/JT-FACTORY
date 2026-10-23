@@ -3,6 +3,7 @@
 import type { AreaId, Decision, ItemPropuesta, Junta, JuntaEnHistorial, Memoria, Mensaje, PreguntaJohan, ResumenJunta, ResumenJuntaIA, SupuestoJunta } from '@jt/shared';
 import { extraerMarcas, horasEntre, MAX_PREGUNTAS_ABIERTAS, preguntaParecida, preguntasDeJunta, respuestaDePregunta } from '@jt/shared';
 import { clavePropuesta } from './propuestas';
+import { caracteresDe } from './prompt';
 
 export interface ParticipanteJunta {
   id: string;
@@ -249,4 +250,49 @@ export function hitoJunta(j: Junta, c: ConsolidadoJunta): string {
     ...(c.preguntas.length ? [cuenta(c.preguntas.length, 'pregunta pendiente', 'preguntas pendientes')] : []),
   ];
   return `Junta terminada${j.tema ? ` «${j.tema}»` : ''}: ${partes.length ? partes.join(' y ') : 'sin propuestas ni preguntas pendientes'}.`;
+}
+
+// ---------------------------------------------------------------------------------------
+// Historial de un turno de junta: con su propio tope (data/modelos.json, junta.historialMaxTokens).
+// ---------------------------------------------------------------------------------------
+
+/** Las primeras `n` frases del cuerpo de un mensaje (sin sus líneas de PROPUESTA, SUPUESTO o PREGUNTA). */
+function primerasFrases(texto: string, n: number): string {
+  const cuerpo = extraerMarcas(texto).cuerpo.replace(/\s+/g, ' ').trim();
+  const frases = cuerpo.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [cuerpo];
+  return frases.slice(0, n).join('').trim();
+}
+
+/**
+ * El historial que recibe un participante en su turno, sin IA y dentro de `maxTokens`:
+ * - el último mensaje de Johan, completo;
+ * - las respuestas de la ronda en curso, completas si caben; si no, sus 2 primeras frases;
+ * - de las rondas anteriores, la primera frase de cada mensaje, de lo más reciente hacia atrás,
+ *   hasta llenar el tope;
+ * - lo dirigido a ese participante (una mención o la respuesta a su pregunta) va completo.
+ */
+export function historialJunta(mensajes: Mensaje[], paraId: string, nombreDe: (id: string) => string, maxTokens: number): string {
+  const max = caracteresDe(maxTokens);
+  const linea = (m: Mensaje, texto: string) => `${nombreDe(m.rol === 'gerente' ? 'johan' : m.autorId ?? '')}${m.paraId ? ` → ${nombreDe(m.paraId)}` : ''}: ${texto}`;
+  const suyas = new Set(preguntasDeJunta(mensajes).filter((q) => q.autorId === paraId).map((q) => q.indice));
+  const dirigido = (m: Mensaje) => m.rol === 'gerente' && (!!m.menciones?.includes(paraId) || (m.respondeA !== undefined && suyas.has(m.respondeA)));
+  const elegidas = new Map<number, string>();
+  let usados = 0;
+  const poner = (i: number, texto: string) => { const l = linea(mensajes[i], texto); elegidas.set(i, l); usados += l.length + 1; };
+
+  const ultimo = mensajes.map((m) => m.rol).lastIndexOf('gerente');
+  if (ultimo >= 0) poner(ultimo, mensajes[ultimo].texto);
+  const ronda = mensajes.map((_, i) => i).filter((i) => i > ultimo);
+  const completa = ronda.reduce((n, i) => n + linea(mensajes[i], mensajes[i].texto).length + 1, 0);
+  const cabe = usados + completa <= max;
+  for (const i of ronda) poner(i, cabe || dirigido(mensajes[i]) ? mensajes[i].texto : primerasFrases(mensajes[i].texto, 2));
+
+  for (let i = ultimo - 1; i >= 0; i--) {
+    const m = mensajes[i];
+    const l = linea(m, dirigido(m) ? m.texto : primerasFrases(m.texto, 1));
+    if (usados + l.length + 1 > max) continue;
+    elegidas.set(i, l);
+    usados += l.length + 1;
+  }
+  return [...elegidas.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => l).join('\n');
 }

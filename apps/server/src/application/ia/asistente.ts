@@ -9,6 +9,7 @@ import { ideaDeTarjeta } from '../../domain/ia/opinion';
 import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
+import { historialJunta } from '../../domain/ia/juntas';
 import { armarResumenJunta, consolidarJunta, contextoPreguntasJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
 import { memoriasDeResumen, seleccionarMemorias } from '../../domain/ia/memorias';
 import { armarSistema, caracteresDe, sistemaRevision } from '../../domain/ia/prompt';
@@ -336,15 +337,24 @@ export function crearAsistente(deps: DepsAsistente) {
     const r = await pedirJson({
       uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x),
       mensaje: `${j ? `${encabezadoJunta(j)}\n` : ''}<supuesto_corregido>\nTu supuesto: «${s.texto}»\nCorrección de Johan: «${s.correccion.texto}»\n</supuesto_corregido>\n`
-        + `<tus_propuestas>\n${suyas.map((i) => `- [${i.id}] ${i.texto}`).join('\n')}\n</tus_propuestas>\n`
-        + 'Revisa tus propuestas con el dato corregido. Responde solo con un objeto JSON: {"propuestas": [{"id": "id de la lista", "texto": "la propuesta revisada, en una frase"}]}. '
+        + `<tus_propuestas>\n${suyas.map((i) => `- id ${i.id}: ${i.texto}`).join('\n')}\n</tus_propuestas>\n`
+        + 'Revisa cada propuesta con el dato corregido. Responde solo con un objeto JSON: {"propuestas": [ ... ]}, una entrada por propuesta. '
+        + 'Si cambia: {"id": "id de la lista", "cambia": true, "texto": "la propuesta completa revisada, con todas sus condiciones, sin acortarla"}. '
+        + 'Si no cambia: {"id": "id de la lista", "cambia": false, "motivo": "por qué no cambia, en una frase"}. '
         + 'Sin marcas de chat (SUPUESTO:, PROPUESTA:, PREGUNTA PARA JOHAN:).',
     }, (v) => esquemaRevisionPropuestas.safeParse(v));
-    if (!r) throw new ErrorAsistente('La revisión no llegó en el formato esperado. Intenta de nuevo.', 502);
-    const nuevas = new Map(r.propuestas.filter((p) => suyas.some((i) => i.id === p.id)).map((p) => [p.id, p.texto]));
+    // El consumo de los intentos fallidos ya quedó registrado en Uso del plan (cada llamada lo registra).
+    if (!r) throw new ErrorAsistente(`${x.nombre} no pudo revisar sus propuestas: la respuesta no llegó en el formato esperado dos veces. Reintenta.`, 502);
+    const revision = new Map(r.propuestas.filter((p) => suyas.some((i) => i.id === p.id)).map((p) => [p.id, p]));
     const actualizada: Decision = {
       ...d,
-      items: d.items!.map((i) => (nuevas.has(i.id) ? { ...i, texto: nuevas.get(i.id)!, textoAnterior: i.textoAnterior ?? i.texto, actualizada: true } : i)),
+      items: d.items!.map((i) => {
+        const p = revision.get(i.id);
+        if (!p) return i;
+        if (p.cambia === false) return { ...i, sinCambios: p.motivo! };
+        const { sinCambios: _, ...resto } = i;
+        return { ...resto, texto: p.texto!, textoAnterior: i.textoAnterior ?? i.texto, actualizada: true };
+      }),
     };
     almacen.guardar({ decisiones: [actualizada] });
     publicador.publicar({ tipo: 'decision.actualizada', decision: actualizada });
@@ -398,9 +408,9 @@ export function crearAsistente(deps: DepsAsistente) {
     const metricas = contadores(almacen, reloj.ahora(), alertas).metricas;
     for (const pid of turnos) {
       const x = personaje(pid);
-      const recientes = j.mensajes.slice(-p.maxMensajes);
+      const historial = historialJunta(j.mensajes, x.id, (id) => nombreDe(id), modelos.usos.junta.historialMaxTokens);
       const preguntas = contextoPreguntasJunta(j.mensajes, (id) => nombreDe(id), x.id);
-      const mensaje = `${contextoDe(x, metricas)}\n${encabezadoJunta(j)}\n${preguntas ? `${preguntas}\n` : ''}<mensajes>\n${lineas(recientes)}\n</mensajes>\n`
+      const mensaje = `${contextoDe(x, metricas)}\n${encabezadoJunta(j)}\n${preguntas ? `${preguntas}\n` : ''}<mensajes>\n${historial}\n</mensajes>\n`
         + `Es tu turno en la junta${menciones.includes(x.id) ? ' (Johan te habló directamente)' : ''}. `
         + `Responde como ${x.nombre}, desde tu área, en un párrafo corto; no repitas lo que ya dijeron. `
         + 'Si te falta un dato, sigue con un SUPUESTO. Solo si la respuesta cambia la decisión y no se puede seguir con un supuesto, '
@@ -460,7 +470,8 @@ export function crearAsistente(deps: DepsAsistente) {
     j: Junta, a: Aclaracion, alFragmento?: (autorId: string, t: string, paraId?: string) => void, metricas?: Metricas,
   ): Promise<string> {
     const x = personaje(a.paraId);
-    const mensaje = `${contextoDe(x, metricas)}\n${encabezadoJunta(j)}\n<mensajes>\n${lineas(j.mensajes.slice(-p.maxMensajes))}\n</mensajes>\n`
+    const historial = historialJunta(j.mensajes, x.id, (id) => nombreDe(id), modelos.usos.junta.historialMaxTokens);
+    const mensaje = `${contextoDe(x, metricas)}\n${encabezadoJunta(j)}\n<mensajes>\n${historial}\n</mensajes>\n`
       + `${nombreDe(a.autorId)} te pregunta, citando lo que dijiste («${a.cita}»): «${a.pregunta}». `
       + `Responde como ${x.nombre} y desde tu área. Empieza con la respuesta directa a la pregunta, en la primera frase; `
       + 'después, si hace falta, agrega como máximo 3 o 4 frases. No repitas la pregunta ni hagas preguntas de vuelta.';
