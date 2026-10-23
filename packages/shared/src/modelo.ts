@@ -86,7 +86,10 @@ export interface Decision {
   /** Propuesta de un personaje: su clave evita repetirla aunque la vuelva a proponer. */
   propuesta?: { clave: string; autorId: string; texto: string };
   /** Dónde nació (una propuesta): la conversación o la junta, para abrirla desde la tarjeta. */
-  origen?: { tipo: 'conversacion' | 'junta'; id: string; personajeId: string };
+  origen?: { tipo: 'conversacion' | 'junta'; id: string; personajeId?: string };
+  /** "Propuestas de la junta": cada propuesta con sus botones y las preguntas que quedaron sin respuesta. */
+  items?: ItemPropuesta[];
+  preguntas?: PreguntaJohan[];
   resultado?: string;             // qué pasó al ejecutar la acción o por qué se cerró
 }
 
@@ -99,6 +102,26 @@ export interface Mensaje {
   aclaracion?: 'pregunta' | 'respuesta';
   /** A quién va la pregunta, o a quién responde ("Asley → Carolina"). */
   paraId?: string;
+  /** Mensaje de Johan en una junta: a quiénes mencionó con "@Nombre" (solo responden ellos). */
+  menciones?: string[];
+  /** Mensaje de Johan en una junta: el índice del mensaje con la "Pregunta para Johan" que responde. */
+  respondeA?: number;
+}
+
+/** Una propuesta de la tarjeta "Propuestas de la junta": parecidas fusionadas, con quién aportó cada matiz. */
+export interface ItemPropuesta {
+  id: string;
+  texto: string;
+  autores: string[];
+  matices: { personajeId: string; matiz: string }[];
+  estado: 'pendiente' | 'archivada';
+}
+
+/** Una "Pregunta para Johan" de una junta: quién la hizo, qué pregunta y en qué mensaje. */
+export interface PreguntaJohan {
+  indice: number;
+  autorId: string;
+  texto: string;
 }
 export interface Conversacion { id: string; coordinadorId: string; mensajes: Mensaje[]; resumida: boolean }
 

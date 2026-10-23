@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Junta, Mensaje } from '@jt/shared';
 import { AHORA } from '../../../test/datos';
-import { armarResumenJunta, historialJuntas, memoriasDeJunta, pedidoResumenJunta, type ParticipanteJunta } from './juntas';
+import { armarResumenJunta, consolidarJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta, propuestasDeJunta, type ParticipanteJunta } from './juntas';
 
 const PARTICIPANTES: ParticipanteJunta[] = [
   { id: 'mariana', nombre: 'Mariana', cargo: 'Coordinadora de RevOps', areaId: 'revops' },
   { id: 'luisa', nombre: 'Luisa', cargo: 'Coordinadora de DevSecOps', areaId: 'devsecops' },
   { id: 'brayan', nombre: 'Brayan', cargo: 'Coordinador de Calidad', areaId: 'qa' },
 ];
-const msj = (autorId: string, texto: string, fecha = '2026-10-20T10:05'): Mensaje =>
-  ({ rol: autorId === 'johan' ? 'gerente' : 'coordinador', autorId, texto, fecha });
+const msj = (autorId: string, texto: string, extra: Partial<Mensaje> = {}): Mensaje =>
+  ({ rol: autorId === 'johan' ? 'gerente' : 'coordinador', autorId, texto, fecha: '2026-10-20T10:05', ...extra });
 const junta = (cambios: Partial<Junta> = {}): Junta => ({
   id: 'j-1', participantes: ['mariana', 'luisa', 'brayan'], estado: 'terminada', tema: 'Lanzamiento de Delta',
   mensajes: [msj('johan', '¿Lanzamos el viernes?'), msj('mariana', 'Sí, la campaña está lista.'), msj('luisa', 'El pipeline está en verde.'), msj('brayan', 'Faltan pruebas de pago.')],
@@ -86,5 +86,92 @@ describe('historial de juntas', () => {
       { id: 'j-nueva', inicio: '2026-10-20T08:00', fin: '2026-10-20T09:15', duracionMin: 75, participantes: ['luisa'], resumenEstado: 'generando' },
       { id: 'j-vieja', tema: 'Lanzamiento de Delta', inicio: '2026-10-18T09:00', fin: '2026-10-18T09:30', duracionMin: 30, participantes: ['mariana', 'luisa', 'brayan'], resumenEstado: 'listo' },
     ]);
+  });
+});
+
+describe('al terminar: propuestas y preguntas de la junta en una sola tarjeta', () => {
+  const PROPUESTAS = [
+    msj('johan', '¿Lanzamos el viernes?'),
+    msj('mariana', 'La campaña está lista.\nPROPUESTA: Lanzar la campaña el viernes con descuento.'),
+    msj('luisa', 'Prefiero el lunes.\nPROPUESTA: Lanzar el lunes temprano.\nPREGUNTA PARA JOHAN: ¿Aprobamos la ventana del lunes?'),
+    msj('brayan', 'De acuerdo con el lunes.\nPROPUESTA: Lanzar el lunes, con las pruebas de pago completas.'),
+  ];
+  const ids = () => { let n = 0; return () => `i${++n}`; };
+
+  it('saca las propuestas de los participantes, una vez cada una', () => {
+    expect(propuestasDeJunta(junta({ mensajes: [...PROPUESTAS, msj('luisa', 'Repito.\nPROPUESTA: lanzar el LUNES temprano')] }))).toEqual([
+      { autorId: 'mariana', texto: 'Lanzar la campaña el viernes con descuento.' },
+      { autorId: 'luisa', texto: 'Lanzar el lunes temprano.' },
+      { autorId: 'brayan', texto: 'Lanzar el lunes, con las pruebas de pago completas.' },
+    ]);
+  });
+
+  it('con la fusión de Haiku: las parecidas quedan en una, con quién aportó cada matiz', () => {
+    const c = consolidarJunta(junta({ mensajes: PROPUESTAS }), [
+      { texto: 'Lanzar la campaña el viernes con descuento.', autores: ['mariana'], matices: [] },
+      { texto: 'Lanzar el lunes temprano con las pruebas de pago completas.', autores: ['luisa', 'brayan', 'asley'], matices: [
+        { personajeId: 'luisa', matiz: 'ventana del lunes temprano' }, { personajeId: 'brayan', matiz: 'pruebas de pago completas' }, { personajeId: 'asley', matiz: 'inventado' },
+      ] },
+    ], ids());
+    expect(c.items).toEqual([
+      { id: 'i1', texto: 'Lanzar la campaña el viernes con descuento.', autores: ['mariana'], matices: [], estado: 'pendiente' },
+      { id: 'i2', texto: 'Lanzar el lunes temprano con las pruebas de pago completas.', autores: ['luisa', 'brayan'], estado: 'pendiente',
+        matices: [{ personajeId: 'luisa', matiz: 'ventana del lunes temprano' }, { personajeId: 'brayan', matiz: 'pruebas de pago completas' }] },
+    ]);
+  });
+
+  it('sin fusión (o si la fusión deja fuera a alguien que propuso), una por propuesta, tal cual', () => {
+    const tal = consolidarJunta(junta({ mensajes: PROPUESTAS }), null, ids());
+    expect(tal.items.map((i) => [i.autores, i.texto])).toEqual([
+      [['mariana'], 'Lanzar la campaña el viernes con descuento.'], [['luisa'], 'Lanzar el lunes temprano.'], [['brayan'], 'Lanzar el lunes, con las pruebas de pago completas.'],
+    ]);
+    const incompleta = consolidarJunta(junta({ mensajes: PROPUESTAS }), [{ texto: 'Lanzar el lunes.', autores: ['luisa', 'brayan'], matices: [] }], ids());
+    expect(incompleta.items).toHaveLength(3);
+  });
+
+  it('las preguntas para Johan sin responder quedan como pendientes; las respondidas no', () => {
+    expect(consolidarJunta(junta({ mensajes: PROPUESTAS }), null, ids()).preguntas).toEqual([{ indice: 2, autorId: 'luisa', texto: '¿Aprobamos la ventana del lunes?' }]);
+    const respondida = [...PROPUESTAS, msj('johan', 'Sí, aprobada.', { respondeA: 2 })];
+    expect(consolidarJunta(junta({ mensajes: respondida }), null, ids()).preguntas).toEqual([]);
+  });
+
+  it('una sola decisión "Propuestas de la junta «tema»", de Gerencia, con botones por propuesta y "Archivar todas"', () => {
+    const j = junta({ mensajes: PROPUESTAS });
+    const c = consolidarJunta(j, null, ids());
+    const d = decisionDeJunta(j, c, 'd-j', AHORA)!;
+    expect(d).toMatchObject({
+      id: 'd-j', tipo: 'propuesta', estado: 'pendiente', prioridad: 'media', areaOrigenId: 'gerencia', creada: AHORA,
+      titulo: 'Propuestas de la junta «Lanzamiento de Delta»', contexto: '3 propuestas y 1 pregunta pendiente de tu respuesta.',
+      origen: { tipo: 'junta', id: 'j-1' }, items: c.items, preguntas: c.preguntas,
+    });
+    expect(d.opciones).toEqual([
+      { id: 'archivar', texto: 'Archivar todas', accion: 'archivar' },
+      ...c.items.flatMap((i) => [
+        { id: `item:${i.id}:peticion`, texto: 'A petición', accion: 'crear_peticion' },
+        { id: `item:${i.id}:archivar`, texto: 'Archivar', accion: 'archivar' },
+      ]),
+    ]);
+  });
+
+  it('sin propuestas ni preguntas pendientes no hay tarjeta', () => {
+    const j = junta();
+    expect(decisionDeJunta(j, consolidarJunta(j, null, ids()), 'd', AHORA)).toBeNull();
+    const soloPregunta = junta({ mensajes: [msj('luisa', 'PREGUNTA PARA JOHAN: ¿Sí?')] });
+    expect(decisionDeJunta(soloPregunta, consolidarJunta(soloPregunta, null, ids()), 'd', AHORA)!.contexto).toBe('1 pregunta pendiente de tu respuesta.');
+  });
+
+  it('un solo hito de Actividad al terminar', () => {
+    const j = junta({ mensajes: PROPUESTAS });
+    expect(hitoJunta(j, consolidarJunta(j, null, ids()))).toBe('Junta terminada «Lanzamiento de Delta»: 3 propuestas y 1 pregunta pendiente.');
+    expect(hitoJunta(junta(), { items: [], preguntas: [] })).toBe('Junta terminada «Lanzamiento de Delta»: sin propuestas ni preguntas pendientes.');
+    expect(hitoJunta(junta({ tema: undefined }), { items: [{ id: 'x', texto: 't', autores: ['luisa'], matices: [], estado: 'pendiente' }], preguntas: [] }))
+      .toBe('Junta terminada: 1 propuesta.');
+  });
+
+  it('el pedido del resumen trae las propuestas para fusionarlas', () => {
+    const p = pedidoResumenJunta(junta({ mensajes: PROPUESTAS }), PARTICIPANTES, 10_000);
+    expect(p).toContain('<propuestas>\n- mariana: Lanzar la campaña el viernes con descuento.\n- luisa: Lanzar el lunes temprano.');
+    expect(p).toContain('"propuestas"');
+    expect(pedidoResumenJunta(junta(), PARTICIPANTES, 10_000)).not.toContain('<propuestas>');
   });
 });

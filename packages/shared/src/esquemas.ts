@@ -19,6 +19,8 @@ export const esquemaMensajeChat = z.object({
 /** Mensaje de Johan a la junta; con `aclaraciones` (encendidas por defecto) sigue la ronda entre áreas. */
 export const esquemaMensajeJunta = esquemaMensajeChat.extend({
   aclaraciones: z.boolean().default(true),
+  /** Índice del mensaje con la "Pregunta para Johan" que este mensaje responde (botón Responder). */
+  respondeA: z.number().int().min(0).optional(),
 });
 
 /** Opinión formal sobre una idea (si no viene, se evalúa lo último de la conversación). */

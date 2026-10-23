@@ -68,6 +68,8 @@ function extraerJson(texto: string): unknown {
 export interface OpcionesMensajeJunta {
   /** Ronda de aclaraciones entre áreas al final (interruptor del panel; encendida por defecto). */
   aclaraciones?: boolean;
+  /** Índice del mensaje con la "Pregunta para Johan" que responde este mensaje (botón Responder). */
+  respondeA?: number;
   /** Empieza la revisión de aclaraciones. */
   alRevision?: () => void;
   /** Pasó una pregunta de un participante a otro. */

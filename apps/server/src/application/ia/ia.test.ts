@@ -535,16 +535,6 @@ describe('propuestas en el chat y en las juntas', () => {
     expect(s.almacen.decisiones).toEqual([]);
   });
 
-  it('una PROPUESTA en una junta (turno o respuesta de aclaración) enlaza a la junta', async () => {
-    const s = montar();
-    const j = s.asistente.convocar(['mariana', 'luisa'], 'Delta');
-    s.ia.respuestas = [CON_PROPUESTA, 'Sin objeciones.'];
-    await s.asistente.mensajeJunta(j.id, '¿Lanzamos?', undefined, { aclaraciones: false });
-    const d = s.almacen.decisiones.find((x) => x.tipo === 'propuesta')!;
-    expect(d).toMatchObject({ areaOrigenId: 'revops', origen: { tipo: 'junta', id: j.id, personajeId: 'mariana' } });
-    expect(d.contexto).toBe('Mariana lo propuso en la junta «Delta». Necesita tu aprobación.');
-  });
-
   it('la conversación de origen se puede leer (para el enlace de la tarjeta), aunque ya esté cerrada', async () => {
     const s = montar();
     s.ia.respuestas = [CON_PROPUESTA, JSON.stringify({ resumen: 'x', hechos: [], importancia: 2 })];
@@ -553,6 +543,120 @@ describe('propuestas en el chat y en las juntas', () => {
     await s.asistente.cerrar('mariana');
     expect(s.asistente.conversacion(id).mensajes.map((m) => m.rol)).toEqual(['gerente', 'coordinador']);
     expect(() => s.asistente.conversacion('c-no-existe')).toThrow('no existe');
+  });
+});
+
+describe('propuestas y preguntas para Johan en las juntas', () => {
+  const PROP_MARIANA = 'La campaña está lista.\nPROPUESTA: Lanzar la campaña el viernes con descuento.';
+  const PROP_LUISA = 'Prefiero el lunes.\nPROPUESTA: Lanzar el lunes temprano.\nPREGUNTA PARA JOHAN: ¿Aprobamos la ventana del lunes?';
+  const sinPregunta = (s: ReturnType<typeof montar>) => s.ia.llamadas.filter((l) => l.modelo === MODELOS.usos.junta);
+  const RESUMEN = JSON.stringify({ tema: 'Lanzamiento', aportes: [{ areaId: 'revops', aporte: 'Campaña lista.' }], acuerdos: [], pendientes: [] });
+  async function juntaConMensajes(s: ReturnType<typeof montar>) {
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Lanzamiento');
+    s.ia.respuestas = ['La campaña está lista.', 'El pipeline está en verde.'];
+    await s.asistente.mensajeJunta(j.id, '¿Lanzamos?', undefined, { aclaraciones: false });
+    s.ia.llamadas = [];
+    return j;
+  }
+
+  async function juntaConPropuestas(s: ReturnType<typeof montar>) {
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Lanzamiento');
+    s.ia.respuestas = [PROP_MARIANA, PROP_LUISA];
+    await s.asistente.mensajeJunta(j.id, '¿Lanzamos el viernes?', undefined, { aclaraciones: false });
+    return j;
+  }
+
+  it('durante la junta las propuestas no crean decisiones; el turno pide marcar las preguntas para Johan', async () => {
+    const s = montar();
+    await juntaConPropuestas(s);
+    expect(s.almacen.decisiones).toEqual([]);
+    expect(s.publicador.ultimo('decision.nueva')).toBeUndefined();
+    expect(sinPregunta(s)[0].mensaje).toContain('PREGUNTA PARA JOHAN:');
+  });
+
+  it('al terminar: una sola tarjeta con las propuestas fusionadas por Haiku, las preguntas pendientes y un solo hito', async () => {
+    const s = montar();
+    const j = await juntaConPropuestas(s);
+    s.publicador.mensajes = [];
+    s.ia.respuestas = [JSON.stringify({
+      tema: 'Lanzamiento', aportes: [{ areaId: 'revops', aporte: 'Campaña lista.' }], acuerdos: [], pendientes: [],
+      propuestas: [
+        { texto: 'Lanzar la campaña el viernes con descuento.', autores: ['mariana'], matices: [] },
+        { texto: 'Lanzar el lunes temprano.', autores: ['luisa'], matices: [{ personajeId: 'luisa', matiz: 'ventana del lunes' }] },
+      ],
+    })];
+    await s.asistente.terminarJunta(j.id).resumen;
+    expect(s.ia.llamadas.at(-1)!.mensaje).toContain('<propuestas>');
+    const tarjetas = s.almacen.decisiones.filter((d) => d.tipo === 'propuesta');
+    expect(tarjetas).toHaveLength(1);
+    expect(tarjetas[0]).toMatchObject({
+      titulo: 'Propuestas de la junta «Lanzamiento»', origen: { tipo: 'junta', id: j.id },
+      preguntas: [{ indice: 2, autorId: 'luisa', texto: '¿Aprobamos la ventana del lunes?' }],
+    });
+    expect(tarjetas[0].items!.map((i) => i.texto)).toEqual(['Lanzar la campaña el viernes con descuento.', 'Lanzar el lunes temprano.']);
+    expect(s.publicador.ultimo('decision.nueva')!.decision.id).toBe(tarjetas[0].id);
+    expect(s.publicador.ultimo('metricas.actualizadas')!.metricas.esperanAJohan).toBe(1);
+    // Actividad: un solo hito (no una línea por propuesta).
+    const hito = 'Junta terminada «Lanzamiento»: 2 propuestas y 1 pregunta pendiente.';
+    expect(s.almacen.actividad.filter((a) => a.fecha === AHORA).map((a) => a.texto)).toEqual([hito]);
+    expect(s.publicador.ultimo('notificacion')).toMatchObject({ areaId: 'gerencia', texto: hito });
+  });
+
+  it('una junta sin propuestas ni preguntas pendientes no deja tarjeta (sí su hito)', async () => {
+    const s = montar();
+    const j = await juntaConMensajes(s);
+    s.ia.respuestas = [RESUMEN];
+    await s.asistente.terminarJunta(j.id).resumen;
+    expect(s.almacen.decisiones).toEqual([]);
+    expect(s.almacen.actividad[0].texto).toBe('Junta terminada «Lanzamiento»: sin propuestas ni preguntas pendientes.');
+  });
+
+  it('sin IA al terminar, la tarjeta sale al instante con las propuestas tal cual', async () => {
+    const s = montar({ entorno: { apiKey: true } });
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Lanzamiento');
+    s.almacen.guardar({ juntas: [{ ...s.almacen.leerJunta(j.id)!, mensajes: [
+      { rol: 'gerente', autorId: 'johan', texto: '¿Lanzamos?', fecha: AHORA },
+      { rol: 'coordinador', autorId: 'mariana', texto: PROP_MARIANA, fecha: AHORA },
+    ] }] });
+    s.asistente.terminarJunta(j.id);
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'propuesta')!;
+    expect(d.items!.map((i) => [i.autores, i.texto])).toEqual([[['mariana'], 'Lanzar la campaña el viernes con descuento.']]);
+    expect(s.ia.llamadas).toEqual([]);
+  });
+
+  it('si el resumen falla, la tarjeta sale sin fusionar; generar el resumen después no la duplica', async () => {
+    const s = montar();
+    const j = await juntaConPropuestas(s);
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;
+    expect(s.almacen.decisiones.filter((d) => d.tipo === 'propuesta')).toHaveLength(1);
+    s.ia.respuestas = [RESUMEN];
+    await s.asistente.generarResumen(j.id).resumen;
+    expect(s.almacen.decisiones.filter((d) => d.tipo === 'propuesta')).toHaveLength(1);
+  });
+
+  it('con "@Nombre" responden solo los mencionados, en su orden, sin ronda de aclaraciones', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa', 'brayan'], 'Lanzamiento');
+    s.ia.llamadas = [];
+    const final = await s.asistente.mensajeJunta(j.id, '@Brayan y @Mariana, ¿llegan al viernes?');
+    expect(s.ia.llamadas.map((l) => l.personajeId)).toEqual(['brayan', 'mariana']);
+    expect(final.mensajes[0]).toMatchObject({ rol: 'gerente', menciones: ['brayan', 'mariana'] });
+    expect(final.mensajes.slice(1).map((m) => m.autorId)).toEqual(['brayan', 'mariana']);
+  });
+
+  it('responder una pregunta con el botón (respondeA) la deja respondida; un índice que no es pregunta se ignora', async () => {
+    const s = montar();
+    const j = await juntaConPropuestas(s);
+    s.ia.respuestas = ['Entendido.'];
+    const final = await s.asistente.mensajeJunta(j.id, '@Luisa sí, aprobada.', undefined, { respondeA: 2 });
+    expect(final.mensajes[3]).toMatchObject({ rol: 'gerente', respondeA: 2, menciones: ['luisa'] });
+    s.ia.respuestas = ['Ok.'];
+    const otra = await s.asistente.mensajeJunta(j.id, '@Luisa gracias', undefined, { respondeA: 1 });       // 1 no es una pregunta
+    expect(otra.mensajes.at(-2)!.respondeA).toBeUndefined();
+    s.ia.respuestas = [RESUMEN];
+    await s.asistente.terminarJunta(j.id).resumen;
+    expect(s.almacen.decisiones.find((d) => d.tipo === 'propuesta')!.preguntas).toEqual([]);
   });
 });
 

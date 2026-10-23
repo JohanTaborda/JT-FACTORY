@@ -88,6 +88,12 @@ export const esquemaResumenJunta = z.object({
   aportes: z.array(z.object({ areaId: z.string().min(1), aporte: z.string().min(1) })).min(1),
   acuerdos: z.array(z.string().min(1)).max(8),
   pendientes: z.array(z.string().min(1)).max(8),
+  /** Las propuestas de la junta, con las parecidas fusionadas y quién aportó cada matiz. */
+  propuestas: z.array(z.object({
+    texto: z.string().min(1),
+    autores: z.array(z.string().min(1)).min(1),
+    matices: z.array(z.object({ personajeId: z.string().min(1), matiz: z.string().min(1) })).default([]),
+  })).default([]),
 });
 
 export type ResumenJuntaIA = z.infer<typeof esquemaResumenJunta>;

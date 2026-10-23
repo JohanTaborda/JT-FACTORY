@@ -1,6 +1,6 @@
 // Juntas (secciones "Panel de la junta" e "Historial de juntas"): el pedido del resumen que
 // Haiku genera al terminar, cómo se arma y se guarda como memoria, y el historial de Johan.
-import type { AreaId, Junta, JuntaEnHistorial, Memoria, ResumenJunta, ResumenJuntaIA } from '@jt/shared';
+import type { AreaId, Decision, ItemPropuesta, Junta, JuntaEnHistorial, Memoria, PreguntaJohan, ResumenJunta, ResumenJuntaIA } from '@jt/shared';
 import { horasEntre } from '@jt/shared';
 
 export interface ParticipanteJunta {
@@ -41,7 +41,7 @@ export function pedidoResumenJunta(j: Junta, participantes: ParticipanteJunta[],
  * El resumen que se guarda: los participantes salen de la junta (no de la IA) y los aportes solo
  * de sus áreas, uno por área y en el orden de los participantes. El tema de Johan manda.
  */
-export function armarResumenJunta(r: ResumenJuntaIA, j: Junta, participantes: ParticipanteJunta[], fecha: string): ResumenJunta {
+export function armarResumenJunta(r: Omit<ResumenJuntaIA, 'propuestas'>, j: Junta, participantes: ParticipanteJunta[], fecha: string): ResumenJunta {
   const enJunta = j.participantes.map((id) => participantes.find((p) => p.id === id)).filter((p): p is ParticipanteJunta => !!p);
   const areas = [...new Set(enJunta.map((p) => p.areaId))];
   return {
@@ -82,3 +82,12 @@ export function historialJuntas(juntas: Junta[]): JuntaEnHistorial[] {
       ...(j.resumenEstado ? { resumenEstado: j.resumenEstado } : {}),
     }));
 }
+
+// --- Pendiente de implementar (TDD): propuestas y preguntas de la junta al terminar. ---
+export interface ConsolidadoJunta { items: ItemPropuesta[]; preguntas: PreguntaJohan[] }
+export function propuestasDeJunta(j: Junta): { autorId: string; texto: string }[] { void j; return []; }
+export function consolidarJunta(j: Junta, fusion: ResumenJuntaIA['propuestas'] | null, nuevoId: () => string): ConsolidadoJunta {
+  void j; void fusion; void nuevoId; return { items: [], preguntas: [] };
+}
+export function decisionDeJunta(j: Junta, c: ConsolidadoJunta, id: string, ahora: string): Decision | null { void j; void c; void id; void ahora; return null; }
+export function hitoJunta(j: Junta, c: ConsolidadoJunta): string { void j; void c; return ''; }
