@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, CircleHelp, CornerDownRight, Lightbulb, Maximize2, Minimize2, Milestone, Pencil } from 'lucide-react';
-import { extraerMarcas } from '@jt/shared';
+import { extraerMarcas, temaReservado } from '@jt/shared';
 
 /** Marcas de un mensaje de la junta: la propuesta se junta al terminar; la pregunta se responde ahí. */
 export interface MarcasJunta {
@@ -74,6 +74,7 @@ export function TextoConPropuestas({ texto, cursor = false, marcas }: { texto: s
           <span>
             <span className="block text-[10px] font-bold tracking-wide text-violet-300 uppercase">Supuesto · corrígelo si no te sirve</span>
             {s}
+            {temaReservado(s) && <span className="mt-1 block rounded bg-amber-400/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-200 ring-1 ring-amber-300/30">Esto lo decides tú: no debería suponerse</span>}
             {marcas?.alCorregir && (
               <span className="mt-1 block">
                 <button type="button" onClick={() => marcas.alCorregir!(s)}

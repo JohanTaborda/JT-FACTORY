@@ -6,7 +6,7 @@
 // (también con clic derecho) para eliminarla, con confirmación.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, CircleDashed, ListTodo, Loader2, MessagesSquare, MoreHorizontal, Sparkles, Trash2, Users } from 'lucide-react';
+import { CheckCircle2, CircleDashed, ListTodo, Loader2, MessagesSquare, MoreHorizontal, Pencil, Sparkles, Trash2, Users } from 'lucide-react';
 import type { Junta, JuntaEnHistorial } from '@jt/shared';
 import { hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
@@ -259,6 +259,20 @@ export function JuntaDialog() {
                 {r.supuestos && r.supuestos.length > 0 && (
                   <Seccion icono={<ListTodo className="size-3.5" />} titulo="Supuestos usados">
                     <Lista items={r.supuestos.map((s) => `${personajes[s.autorId]?.nombre ?? s.autorId}: ${s.texto}`)} vacio="" />
+                  </Seccion>
+                )}
+                {junta.correcciones && junta.correcciones.length > 0 && (
+                  <Seccion icono={<Pencil className="size-3.5" />} titulo="Supuestos corregidos por Johan">
+                    <div className="space-y-1.5">
+                      {junta.correcciones.map((c, k) => (
+                        <div key={k} className="text-[13px] leading-relaxed">
+                          <span className="font-semibold" style={{ color: colorDe(c.autorId) }}>{personajes[c.autorId]?.nombre ?? c.autorId}:</span>{' '}
+                          <span className="text-neutral-400 line-through">{c.supuesto}</span>{' '}
+                          <span className="font-semibold text-emerald-200">→ {c.correccion}</span>
+                          <span className="ml-1.5 text-[10.5px] text-neutral-500">{fechaCorta(c.fecha)} · {hora(c.fecha)}</span>
+                        </div>
+                      ))}
+                    </div>
                   </Seccion>
                 )}
               </>

@@ -9,7 +9,7 @@ import {
   MessagesSquare, RotateCcw, ScrollText, Send, Lightbulb,
 } from 'lucide-react';
 import type { Decision, TipoDecision } from '@jt/shared';
-import { accionPendiente, haceCuanto, hora } from '@jt/shared';
+import { accionPendiente, haceCuanto, hora, temaReservado } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
@@ -156,6 +156,7 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
                   className="ml-1.5 rounded bg-emerald-400/15 px-1 py-px align-middle text-[9px] font-bold text-emerald-300 uppercase ring-1 ring-emerald-300/30">Actualizada</span>
               )}
             </p>
+            {i.sinCambios && <p className="mt-0.5 text-[10.5px] leading-snug text-neutral-300"><span className="font-semibold text-neutral-200">Sin cambios:</span> {i.sinCambios}</p>}
             <p className="mt-0.5 text-[10px] leading-snug text-neutral-400">
               {i.autores.map((a, k) => (
                 <span key={a}>{k > 0 && ', '}<span className="font-semibold" style={{ color: colorDe(a) }}>{nombre(a)}</span></span>
@@ -209,6 +210,7 @@ function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: st
   const [valor, setValor] = useState('');
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fallo, setFallo] = useState<number | null>(null);
   const n = d.supuestos!.length;
   const guardar = async (k: number) => {
     if (!valor.trim()) return;
@@ -220,7 +222,10 @@ function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: st
   };
   const revisar = async (k: number) => {
     setOcupado(k);
-    setError(await revisarSupuestoTarjeta(d.id, k));
+    setError(null);
+    const e = await revisarSupuestoTarjeta(d.id, k);
+    setError(e);
+    setFallo(e ? k : null);
     setOcupado(null);
   };
   const tienePropuestas = (autorId: string) => (d.items ?? []).some((i) => i.estado === 'pendiente' && i.autores.includes(autorId));
@@ -242,6 +247,7 @@ function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: st
                   <span className="ml-1 rounded bg-emerald-400/15 px-1 py-px text-[9px] font-bold text-emerald-300 uppercase ring-1 ring-emerald-300/30">Corregido por Johan</span>
                 </>
               ) : s.texto}
+              {!s.correccion && temaReservado(s.texto) && <span className="mt-1 block rounded bg-amber-400/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-200 ring-1 ring-amber-300/30">Esto lo decides tú: no debería suponerse</span>}
             </p>
             {editando !== k && (
               <button type="button" title="Escribe aquí tu corrección" onClick={() => { setEditando(k); setValor(s.correccion?.texto ?? ''); setError(null); }}
@@ -266,7 +272,17 @@ function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: st
           )}
         </div>
       ))}
-      {error && <p className="mt-1 text-[10.5px] text-amber-300">{error}</p>}
+      {error && (
+        <p className="mt-1 text-[10.5px] leading-snug text-amber-300">
+          {error}
+          {fallo !== null && (
+            <button type="button" disabled={ocupado !== null} onClick={() => void revisar(fallo)}
+              className="ml-1.5 rounded px-1.5 py-px font-semibold text-amber-100 ring-1 ring-amber-300/50 hover:bg-amber-300/15 disabled:opacity-60">
+              Reintentar
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }
