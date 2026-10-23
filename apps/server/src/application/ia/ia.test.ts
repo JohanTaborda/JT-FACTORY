@@ -718,6 +718,44 @@ describe('caché: el prefijo fijo del prompt', () => {
   });
 });
 
+describe('opinión formal desde una tarjeta de la bandeja', () => {
+  it('la idea es la tarjeta con su contexto (más el matiz); la opinión queda en la tarjeta y en la memoria', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Piloto');
+    s.ia.respuestas = ['Va.\nSUPUESTO: tope de 500 USD.\nPROPUESTA: Piloto con 20 clientes.', 'Ok.\nPREGUNTA PARA JOHAN: ¿Apruebas la ventana del lunes?'];
+    await s.asistente.mensajeJunta(j.id, '¿Hacemos un piloto?', undefined, { aclaraciones: false });
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;
+    const tarjeta = s.almacen.decisiones.find((d) => d.tipo === 'propuesta')!;
+    s.publicador.mensajes = [];
+    s.ia.respuestas = [JSON.stringify({ veredicto: 'dudosa', razones: ['Falta la ventana.'], riesgos: ['Lanzar sin pruebas.'], recomendacion: 'Primero la ventana.' })];
+
+    const o = await s.asistente.opinion('juan', '¿Cuál harías primero?', tarjeta.id);
+    expect(o.veredicto).toBe('dudosa');
+    const l = s.ia.llamadas.at(-1)!;
+    expect(l).toMatchObject({ uso: 'opinion', personajeId: 'juan' });
+    expect(l.mensaje).toContain('- Piloto con 20 clientes. (Mariana)');
+    expect(l.mensaje).toContain('- Mariana: tope de 500 USD.');
+    expect(l.mensaje).toContain('- Luisa: ¿Apruebas la ventana del lunes?');
+    expect(l.mensaje).toContain('<matiz_de_johan>\n¿Cuál harías primero?\n</matiz_de_johan>');
+    const guardada = s.almacen.decisiones.find((d) => d.id === tarjeta.id)!;
+    expect(guardada.opinion).toEqual({ personajeId: 'juan', fecha: AHORA, opinion: o, matiz: '¿Cuál harías primero?' });
+    expect(s.publicador.ultimo('decision.actualizada')!.decision.opinion!.opinion).toEqual(o);
+    expect(s.almacen.memorias.at(-1)).toMatchObject({ coordinadorId: 'juan', tipo: 'opinion' });
+    expect(s.almacen.memorias.at(-1)!.contenido).toContain('Propuestas de la junta «Piloto»');
+  });
+
+  it('sin matiz también; una tarjeta que no existe da error', async () => {
+    const s = montar();
+    s.procesar({ tipo: 'pr', pr: prRemoto() });
+    const d = s.almacen.decisiones[0];
+    s.ia.respuestas = [JSON.stringify({ veredicto: 'buena', razones: ['r'], riesgos: ['x'], recomendacion: 'y' })];
+    await s.asistente.opinion('luisa', undefined, d.id);
+    expect(s.ia.llamadas.at(-1)!.mensaje).toContain('PR #7 en johan/prueba');
+    await expect(s.asistente.opinion('luisa', undefined, 'd-no-existe')).rejects.toThrow('no existe');
+  });
+});
+
 describe('uso del plan', () => {
   it('cada llamada suma su consumo (entrada + salida + escritura de caché) y se publica, con la lectura aparte', async () => {
     const s = montar();

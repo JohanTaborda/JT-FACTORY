@@ -235,3 +235,34 @@ describe('supuestos y preguntas de la junta', () => {
     expect(contextoPreguntasJunta([msj('johan', 'Hola')], nombre, 'brayan')).toBe('');
   });
 });
+
+describe('fusión más fuerte y supuestos en una línea', () => {
+  const ids = () => { let n = 0; return () => `i${++n}`; };
+
+  it('el pedido de la fusión explica cuándo juntar (condición o parte del mismo objetivo) y cuándo no, con un ejemplo de cada caso', () => {
+    const j = junta({ mensajes: [msj('luisa', 'PROPUESTA: Piloto condicionado a fusionar el PR de pagos.'), msj('brayan', 'PROPUESTA: Condiciones de salida del piloto: cero errores de pago.')] });
+    const p = pedidoResumenJunta(j, PARTICIPANTES, 10_000);
+    expect(p).toContain('mismo objetivo');
+    expect(p).toContain('condición o parte de la otra');
+    expect(p).toContain('Ejemplo de fusión');
+    expect(p).toContain('Ejemplo de propuestas separadas');
+  });
+
+  it('pide los supuestos resumidos en una línea cada uno', () => {
+    const j = junta({ mensajes: [msj('mariana', 'SUPUESTO: piloto con 20 clientes, con un tope de gasto de 500 USD que revisamos al mes.')] });
+    const p = pedidoResumenJunta(j, PARTICIPANTES, 10_000);
+    expect(p).toContain('<supuestos>\n- mariana: piloto con 20 clientes');
+    expect(p).toContain('"supuestos"');
+    expect(p).toContain('una sola línea');
+  });
+
+  it('usa los supuestos resumidos por Haiku si cubren a todos los que supusieron; si no, los originales', () => {
+    const j = junta({ mensajes: [msj('mariana', 'SUPUESTO: piloto con 20 clientes y tope de 500 USD al mes.'), msj('luisa', 'SUPUESTO: ventana el lunes temprano.')] });
+    const resumidos = [{ autorId: 'mariana', texto: 'Piloto: 20 clientes, 500 USD/mes.' }, { autorId: 'luisa', texto: 'Ventana: lunes temprano.' }, { autorId: 'asley', texto: 'Inventado.' }];
+    expect(consolidarJunta(j, null, ids(), resumidos).supuestos).toEqual(resumidos.slice(0, 2));
+    expect(consolidarJunta(j, null, ids(), [resumidos[0]]).supuestos).toEqual([
+      { autorId: 'mariana', texto: 'piloto con 20 clientes y tope de 500 USD al mes.' }, { autorId: 'luisa', texto: 'ventana el lunes temprano.' },
+    ]);
+    expect(consolidarJunta(j, null, ids(), null).supuestos).toHaveLength(2);
+  });
+});
