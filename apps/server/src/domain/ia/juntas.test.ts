@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Junta, Mensaje } from '@jt/shared';
 import { AHORA } from '../../../test/datos';
+import { historialJunta } from './juntas';
+import { estimarTokens } from './prompt';
 import { armarResumenJunta, consolidarJunta, contextoPreguntasJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta, propuestasDeJunta, supuestosDeJunta, type ParticipanteJunta } from './juntas';
 
 const PARTICIPANTES: ParticipanteJunta[] = [
@@ -264,5 +266,65 @@ describe('fusión más fuerte y supuestos en una línea', () => {
       { autorId: 'mariana', texto: 'piloto con 20 clientes y tope de 500 USD al mes.' }, { autorId: 'luisa', texto: 'ventana el lunes temprano.' },
     ]);
     expect(consolidarJunta(j, null, ids(), null).supuestos).toHaveLength(2);
+  });
+});
+
+describe('historial de un turno de junta: tope propio, sin IA', () => {
+  const nombre = (id: string) => ({ johan: 'Johan', mariana: 'Mariana', luisa: 'Luisa', brayan: 'Brayan' } as Record<string, string>)[id] ?? id;
+  const largo = (prefijo: string, frases: number) => Array.from({ length: frases }, (_, i) => `${prefijo} frase ${i + 1} con bastante detalle sobre el piloto y sus condiciones.`).join(' ');
+  const rondas = (): Mensaje[] => [
+    msj('johan', 'Primera pregunta de Johan. Con un detalle más.'),
+    msj('mariana', 'M1 frase uno. M1 frase dos.\nPROPUESTA: Lanzar el piloto.'),
+    msj('luisa', 'L1 uno. L1 dos.'),
+    msj('johan', 'Segunda pregunta de Johan. Y su detalle.'),
+    msj('mariana', 'M2 a. M2 b. M2 c.'),
+  ];
+
+  it('tu último mensaje y las respuestas de la ronda en curso, completos si caben; de las anteriores, la primera frase', () => {
+    const h = historialJunta(rondas(), 'brayan', nombre, 1500);
+    expect(h.split('\n')).toEqual([
+      'Johan: Primera pregunta de Johan.',
+      'Mariana: M1 frase uno.',
+      'Luisa: L1 uno.',
+      'Johan: Segunda pregunta de Johan. Y su detalle.',
+      'Mariana: M2 a. M2 b. M2 c.',
+    ]);
+  });
+
+  it('si la ronda en curso no cabe, sus respuestas van recortadas a 2 frases; lo anterior llena hasta el tope', () => {
+    const ms = [
+      msj('johan', 'Pregunta vieja. Detalle viejo.'),
+      msj('luisa', largo('Vieja', 5)),
+      msj('johan', 'Pregunta nueva. Detalle nuevo.'),
+      msj('mariana', largo('Mariana', 40)),
+      msj('luisa', largo('Luisa', 40)),
+    ];
+    const h = historialJunta(ms, 'brayan', nombre, 300);
+    expect(estimarTokens(h)).toBeLessThanOrEqual(300);
+    expect(h).toContain('Johan: Pregunta nueva. Detalle nuevo.');
+    expect(h).toContain('Mariana: Mariana frase 1 con bastante detalle sobre el piloto y sus condiciones. Mariana frase 2');
+    expect(h).not.toContain('Mariana frase 3');
+    expect(h).not.toContain('Luisa frase 3');
+  });
+
+  it('lo que va dirigido a ese participante va completo: una mención o la respuesta a su pregunta', () => {
+    const ms = [
+      msj('brayan', 'Necesito saberlo.\nPREGUNTA PARA JOHAN: ¿Probamos con tarjetas reales?'),
+      msj('johan', '@Brayan explícame el plan. Necesito los pasos.', { menciones: ['brayan'] }),
+      msj('johan', 'Sí, con tarjetas reales. Pero solo cinco.', { respondeA: 0 }),
+      msj('mariana', 'Ok. Sigo.'),
+      msj('johan', 'Última pregunta. Detalle.'),
+    ];
+    const brayan = historialJunta(ms, 'brayan', nombre, 1500);
+    expect(brayan).toContain('Johan: @Brayan explícame el plan. Necesito los pasos.');
+    expect(brayan).toContain('Johan: Sí, con tarjetas reales. Pero solo cinco.');
+    const luisa = historialJunta(ms, 'luisa', nombre, 1500);
+    expect(luisa).toContain('Johan: @Brayan explícame el plan.');
+    expect(luisa).not.toContain('Necesito los pasos');
+  });
+
+  it('las marcas (propuestas, supuestos, preguntas) no se repiten en el historial recortado: viajan en sus bloques', () => {
+    const h = historialJunta(rondas(), 'brayan', nombre, 1500);
+    expect(h).not.toContain('PROPUESTA:');
   });
 });

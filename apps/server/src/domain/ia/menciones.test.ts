@@ -136,7 +136,8 @@ describe('decisiones reservadas a Johan', () => {
     for (const t of [
       '¿Cuál es el presupuesto máximo del piloto?', '¿Cuánto podemos gastar en anuncios?', '¿Qué monto apruebas?',
       '¿Qué fecha le comprometemos al cliente?', '¿El alcance incluye la app móvil?', '¿Qué clientes entran al piloto?',
-      '¿Quiénes participan en el piloto?', '¿Cuántos USD le asignamos?',
+      '¿Quiénes participan en el piloto?', '¿Cuántos USD le asignamos?', '¿Qué costo tiene el piloto?', '¿Cuáles son los costos?',
+      '¿Qué precio le ponemos?', 'Los precios del plan Pro',
     ]) expect(temaReservado(t), t).toBe(true);
     for (const t of ['¿Aprobamos la ventana del lunes?', '¿Usamos Docker en el servidor?', '¿Probamos con tarjetas reales?']) expect(temaReservado(t), t).toBe(false);
   });

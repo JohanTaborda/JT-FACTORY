@@ -10,6 +10,7 @@ import { crearMonitorGithub } from '../monitor-github';
 import { crearAsistente } from './asistente';
 import { crearMonitorClaude } from './monitor-claude';
 import { preguntasDeJunta } from '@jt/shared';
+import { estimarTokens } from '../../domain/ia/prompt';
 
 const MODELOS: ConfigModelos = {
   usos: {
@@ -876,6 +877,90 @@ describe('corregir un supuesto desde la tarjeta de una junta terminada', () => {
     expect(() => s.asistente.corregirSupuesto(tarjeta.id, 5, 'x')).toThrow('no existe');
     expect(() => s.asistente.corregirSupuesto(tarjeta.id, 0, '  ')).toThrow('Escribe');
     expect(() => s.asistente.corregirSupuesto('d-no', 0, 'x')).toThrow('no existe');
+  });
+});
+
+describe('historial de la junta con tope', () => {
+  it('con respuestas largas, el turno respeta junta.historialMaxTokens; la revisión de aclaraciones sigue con las respuestas completas', async () => {
+    const s = montar();
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Piloto');
+    const larga = (quien: string) => Array.from({ length: 80 }, (_, i) => `${quien} frase ${i + 1} sobre el piloto.`).join(' ');
+    s.ia.respuestas = [larga('Mariana'), larga('Luisa'), 'no es JSON', 'no es JSON'];
+    await s.asistente.mensajeJunta(j.id, 'Primera ronda.', undefined, { aclaraciones: true });
+    const revision = s.ia.llamadas.find((l) => l.modelo.esfuerzo === 'low')!;
+    expect(revision.mensaje).toContain('Luisa frase 80 sobre el piloto.');                // completa, para poder citar
+    s.ia.llamadas = [];
+    s.ia.respuestas = [larga('Mariana'), larga('Luisa')];
+    await s.asistente.mensajeJunta(j.id, 'Segunda ronda.', undefined, { aclaraciones: false });
+    for (const l of s.ia.llamadas) {
+      const historial = /<mensajes>\n([\s\S]*?)\n<\/mensajes>/.exec(l.mensaje)![1];
+      expect(estimarTokens(historial)).toBeLessThanOrEqual(MODELOS.usos.junta.historialMaxTokens);
+      expect(historial).toContain('Johan: Segunda ronda.');
+    }
+  });
+});
+
+describe('"Pedir que revise": los cuatro casos', () => {
+  async function tarjeta(s: ReturnType<typeof montar>, propuesta: string) {
+    const j = s.asistente.convocar(['mariana', 'luisa'], 'Facturación');
+    s.ia.respuestas = [`Va.\nSUPUESTO: dos clientes de prueba.\nPROPUESTA: ${propuesta}`, 'Ok.\nSUPUESTO: sin cambios en el token.'];
+    await s.asistente.mensajeJunta(j.id, '¿Cómo lo hacemos?', undefined, { aclaraciones: false });
+    s.ia.respuestas = ['no es JSON', 'tampoco'];
+    await s.asistente.terminarJunta(j.id).resumen;
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'propuesta')!;
+    s.asistente.corregirSupuesto(d.id, 0, 'Debe permitir levantar 5 clientes de pruebas');
+    s.ia.llamadas = [];
+    return { d, item: d.items![0] };
+  }
+  const SAMUEL = 'Incluir en la spec como criterios obligatorios y de aceptación: aislamiento por cliente tomado del token y verificado con pruebas entre dos clientes (listado y descarga de PDF y XML), límite de peticiones por cliente, descargas servidas solo por el backend, secreto del proveedor de solo lectura fuera del código y descarte de proveedores sin filtro por cliente. La activación queda condicionada al veredicto aprobado de seguridad, y el sandbox de la investigación usa solo datos ficticios.';
+
+  it('reproduce el error: una propuesta larga revisada (más de 400 caracteres) ahora es válida', async () => {
+    const s = montar();
+    const { d, item } = await tarjeta(s, SAMUEL);
+    expect(SAMUEL.length).toBeGreaterThan(400);
+    const revisada = SAMUEL.replace('entre dos clientes', 'entre cinco clientes');
+    s.ia.respuestas = [JSON.stringify({ propuestas: [{ id: item.id, cambia: true, texto: revisada }] })];
+    const r = await s.asistente.revisarConCorreccion(d.id, 0);
+    expect(r.items![0]).toMatchObject({ texto: revisada, actualizada: true, textoAnterior: SAMUEL });
+    expect(s.ia.llamadas).toHaveLength(1);
+    expect(s.ia.llamadas[0].mensaje).toContain('con todas sus condiciones');
+  });
+
+  it('si concluye que no cambia, es válido: "Sin cambios" con su motivo, sin tocar el texto', async () => {
+    const s = montar();
+    const { d, item } = await tarjeta(s, 'Lanzar el piloto.');
+    s.ia.respuestas = [JSON.stringify({ propuestas: [{ id: item.id, cambia: false, motivo: 'El número de clientes de prueba no cambia los criterios de aceptación.' }] })];
+    const r = await s.asistente.revisarConCorreccion(d.id, 0);
+    expect(r.items![0]).toMatchObject({ texto: 'Lanzar el piloto.', sinCambios: 'El número de clientes de prueba no cambia los criterios de aceptación.' });
+    expect(r.items![0].actualizada).toBeUndefined();
+  });
+
+  it('si cambia, se actualiza en la misma tarjeta, marcada "Actualizada"', async () => {
+    const s = montar();
+    const { d, item } = await tarjeta(s, 'Lanzar el piloto con dos clientes.');
+    const antes = s.almacen.decisiones.length;
+    s.ia.respuestas = [JSON.stringify({ propuestas: [{ id: item.id, cambia: true, texto: 'Lanzar el piloto con cinco clientes.' }] })];
+    const r = await s.asistente.revisarConCorreccion(d.id, 0);
+    expect(r.items![0]).toMatchObject({ texto: 'Lanzar el piloto con cinco clientes.', actualizada: true });
+    expect(s.almacen.decisiones).toHaveLength(antes);
+  });
+
+  it('si falla dos veces: mensaje claro para reintentar, y el consumo de los intentos queda en Uso del plan', async () => {
+    const s = montar();
+    const { d } = await tarjeta(s, 'Lanzar el piloto.');
+    const consumoAntes = s.almacen.consumo.length;
+    s.ia.respuestas = ['no es JSON', '{"propuestas": []}'];
+    await expect(s.asistente.revisarConCorreccion(d.id, 0)).rejects.toThrow('Reintenta');
+    expect(s.ia.llamadas).toHaveLength(2);
+    expect(s.almacen.consumo.slice(consumoAntes).map((c) => [c.uso, c.personajeId])).toEqual([['junta', 'mariana'], ['junta', 'mariana']]);
+  });
+
+  it('sin propuestas pendientes de esa persona no hay nada que revisar (el botón no aparece)', async () => {
+    const s = montar();
+    const { d } = await tarjeta(s, 'Lanzar el piloto.');
+    s.asistente.corregirSupuesto(d.id, 1, 'cambia el token');
+    await expect(s.asistente.revisarConCorreccion(d.id, 1)).rejects.toThrow('no tiene propuestas pendientes');
+    expect(s.ia.llamadas).toEqual([]);
   });
 });
 
