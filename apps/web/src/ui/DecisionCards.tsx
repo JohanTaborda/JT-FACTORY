@@ -143,12 +143,21 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
   const colorDe = (id: string) => areas.find((a) => a.id === personajes[id]?.areaId)?.color ?? '#999';
   const nombre = (id: string) => personajes[id]?.nombre ?? id;
   const fase = DEMOSTRACION ? null : accionPendiente('propuesta', 'crear_peticion');
+  // "Ver" desde el resultado de "Pedir que revise": la tarjeta va hasta la propuesta y la resalta un momento.
+  const [resaltada, setResaltada] = useState<string | null>(null);
+  const verPropuesta = (id: string) => {
+    document.querySelector(`[data-propuesta="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setResaltada(id);
+    setTimeout(() => setResaltada((x) => (x === id ? null : x)), 1800);
+  };
   return (
     <div className="mt-1.5 space-y-1.5">
       {(d.items ?? []).map((i) => {
         const archivada = i.estado === 'archivada';
         return (
-          <div key={i.id} className={cn('rounded-lg bg-amber-400/8 px-2 py-1.5 ring-1 ring-amber-300/25', archivada && 'opacity-50')}>
+          <div key={i.id} data-propuesta={i.id}
+            className={cn('rounded-lg bg-amber-400/8 px-2 py-1.5 ring-1 ring-amber-300/25 transition-shadow duration-500', archivada && 'opacity-50',
+              resaltada === i.id && 'ring-2 ring-emerald-300 shadow-[0_0_0_4px_rgba(110,231,183,0.25)]')}>
             <p className={cn('text-[11.5px] leading-snug text-amber-50', archivada && 'line-through')}>
               {i.texto}
               {i.actualizada && (
@@ -194,7 +203,7 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
           ))}
         </div>
       )}
-      {(d.supuestos ?? []).length > 0 && <SupuestosUsados d={d} colorDe={colorDe} nombre={nombre} />}
+      {(d.supuestos ?? []).length > 0 && <SupuestosUsados d={d} colorDe={colorDe} nombre={nombre} verPropuesta={verPropuesta} />}
     </div>
   );
 }
@@ -204,7 +213,9 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
  * (sin IA ni otra tarjeta): el supuesto queda tachado con tu valor. "Pedir que revise" hace que
  * quien lo supuso ajuste sus propuestas de esta tarjeta con el dato corregido.
  */
-function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: string) => string; nombre: (id: string) => string }) {
+function SupuestosUsados({ d, colorDe, nombre, verPropuesta }: {
+  d: Decision; colorDe: (id: string) => string; nombre: (id: string) => string; verPropuesta: (itemId: string) => void;
+}) {
   const [abierto, setAbierto] = useState(false);
   const [editando, setEditando] = useState<number | null>(null);
   const [valor, setValor] = useState('');
@@ -263,11 +274,22 @@ function SupuestosUsados({ d, colorDe, nombre }: { d: Decision; colorDe: (id: st
               <Button type="submit" size="sm" disabled={!valor.trim() || ocupado === k} className="h-6 shrink-0 bg-white px-2 text-[10.5px] font-semibold text-neutral-900 hover:bg-white/90">Guardar</Button>
             </form>
           )}
-          {s.correccion && tienePropuestas(s.autorId) && editando !== k && (
+          {/* El resultado de "Pedir que revise" va aquí mismo; el botón no vuelve hasta que corrijas otra vez. */}
+          {s.correccion && editando !== k && ocupado !== k && s.revision?.correccionFecha === s.correccion.fecha && s.revision.resultados.length > 0 ? (
+            <div className="mt-1 space-y-0.5">
+              {s.revision.resultados.map((r) => (
+                <p key={r.itemId} className={cn('text-[10.5px] leading-snug', r.cambio ? 'font-semibold text-emerald-200' : 'text-neutral-300')}>
+                  {r.cambio ? `✓ Propuesta de ${nombre(s.autorId)} actualizada` : <><span className="font-semibold text-neutral-200">Sin cambios:</span> {r.motivo}</>}
+                  {' · '}
+                  <button type="button" onClick={() => verPropuesta(r.itemId)} className="font-semibold text-sky-300 underline-offset-2 hover:underline">Ver</button>
+                </p>
+              ))}
+            </div>
+          ) : s.correccion && tienePropuestas(s.autorId) && editando !== k && (
             <button type="button" disabled={ocupado === k} onClick={() => void revisar(k)}
               title={`${nombre(s.autorId)} revisa sus propuestas de esta tarjeta con tu dato (usa la IA)`}
               className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold text-emerald-200 ring-1 ring-emerald-300/40 hover:bg-emerald-300/15 disabled:opacity-60">
-              {ocupado === k ? `${nombre(s.autorId)} está revisando…` : 'Pedir que revise'}
+              {ocupado === k ? 'Revisando…' : 'Pedir que revise'}
             </button>
           )}
         </div>
