@@ -95,7 +95,7 @@ instalar_sudoers() {
 crear_usuarios() {
   paso "Usuarios johan y fabrica"
   if ! id johan >/dev/null 2>&1; then
-    adduser --disabled-password --gecos 'Johan (administración)' johan
+    adduser --disabled-password --gecos 'Johan (administracion)' johan
   fi
   usermod -aG sudo johan
   # El sudo de johan pide su contraseña (la regla del grupo sudo de Ubuntu). Una versión anterior
