@@ -32,3 +32,27 @@ export function crearServidorWebhooks({ secretoGithub, procesarEventoGithub, log
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'No existe.' }));
   return app;
 }
+
+/**
+ * Abre el puerto de webhooks. Si otro programa lo ocupa: en desarrollo avisa y el servidor sigue
+ * sin ese puerto (true si escucha); en producción lanza un error claro, para que la fábrica se
+ * detenga y systemd y el aviso de caída lo noten.
+ */
+export async function escucharWebhooks(app: ReturnType<typeof crearServidorWebhooks>, { puerto, host, produccion, avisar }: {
+  puerto: number;
+  host: string;
+  produccion: boolean;
+  avisar: (mensaje: string) => void;
+}): Promise<boolean> {
+  try {
+    await app.listen({ port: puerto, host });
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
+    if (produccion) {
+      throw new Error(`Puerto de webhooks ${puerto} ocupado: en producción la fábrica no arranca sin él. Libera el puerto o cambia PUERTO_WEBHOOKS.`);
+    }
+    avisar(`Puerto de webhooks ${puerto} ocupado; el servidor sigue sin ese puerto.`);
+    return false;
+  }
+}

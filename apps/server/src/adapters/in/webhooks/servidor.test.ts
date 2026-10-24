@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto';
+import { createServer, type Server } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EventoGithub } from '../../../domain/office/engine';
-import { crearServidorWebhooks } from './servidor';
+import { crearServidorWebhooks, escucharWebhooks } from './servidor';
 
 const SECRETO = 'secreto-de-prueba';
 const firmar = (cuerpo: string) => 'sha256=' + createHmac('sha256', SECRETO).update(cuerpo).digest('hex');
@@ -85,5 +86,42 @@ describe('puerto de webhooks (lo único que publica Tailscale Funnel)', () => {
     expect(registro).not.toContain(firma.slice(7));
     expect(registro).not.toContain(firmar('otro').slice(7));
     expect(registro.toLowerCase()).not.toContain('x-hub-signature');
+  });
+});
+
+describe('puerto de webhooks ocupado', () => {
+  /** Otro programa ocupa un puerto libre de 127.0.0.1 (como otro proyecto en el 3001 del PC). */
+  async function ocupar(): Promise<{ puerto: number; servidor: Server }> {
+    const servidor = createServer();
+    await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
+    return { puerto: (servidor.address() as { port: number }).port, servidor };
+  }
+  const cerrar = (s: Server) => new Promise((ok) => s.close(ok));
+
+  it('en desarrollo avisa y el servidor sigue sin ese puerto', async () => {
+    const { puerto, servidor } = await ocupar();
+    const s = montar();
+    const avisos: string[] = [];
+    const escucha = await escucharWebhooks(s.app, { puerto, host: '127.0.0.1', produccion: false, avisar: (m) => avisos.push(m) });
+    expect(escucha).toBe(false);
+    expect(avisos).toEqual([`Puerto de webhooks ${puerto} ocupado; el servidor sigue sin ese puerto.`]);
+    await cerrar(servidor);
+  });
+
+  it('en producción se detiene con un mensaje claro (systemd y el aviso de caída lo notan)', async () => {
+    const { puerto, servidor } = await ocupar();
+    const s = montar();
+    await expect(escucharWebhooks(s.app, { puerto, host: '127.0.0.1', produccion: true, avisar: () => {} }))
+      .rejects.toThrow(`Puerto de webhooks ${puerto} ocupado: en producción la fábrica no arranca sin él. Libera el puerto o cambia PUERTO_WEBHOOKS.`);
+    await cerrar(servidor);
+  });
+
+  it('con el puerto libre escucha normalmente', async () => {
+    const { puerto, servidor } = await ocupar();
+    await cerrar(servidor);
+    const s = montar();
+    expect(await escucharWebhooks(s.app, { puerto, host: '127.0.0.1', produccion: true, avisar: () => {} })).toBe(true);
+    const r = await fetch(`http://127.0.0.1:${puerto}/api/estado`);
+    expect(r.status).toBe(404);
   });
 });

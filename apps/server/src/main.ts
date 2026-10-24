@@ -17,7 +17,7 @@ import { crearSincronizarGithub } from './application/sincronizar-github';
 import { verificarHash } from './adapters/in/http/contrasena';
 import { crearServidor } from './adapters/in/http/servidor';
 import { iniciarScheduler, iniciarTareasServidor } from './adapters/in/scheduler';
-import { crearServidorWebhooks } from './adapters/in/webhooks/servidor';
+import { crearServidorWebhooks, escucharWebhooks } from './adapters/in/webhooks/servidor';
 import { crearIaClaude } from './adapters/out/claude/claude';
 import { crearGitGithub } from './adapters/out/github/github';
 import { crearAvisoHealthchecks } from './adapters/out/healthchecks/healthchecks';
@@ -136,4 +136,16 @@ process.on('SIGINT', cerrar);
 process.on('SIGTERM', cerrar);
 
 await app.listen({ port: config.PORT, host: config.HOST });
-await webhooks.listen({ port: config.PUERTO_WEBHOOKS, host: config.HOST });
+try {
+  await escucharWebhooks(webhooks, {
+    puerto: config.PUERTO_WEBHOOKS, host: config.HOST, produccion: config.NODE_ENV === 'production', avisar: (m) => app.log.warn(m),
+  });
+} catch (e) {
+  // En producción, sin el puerto de webhooks la fábrica se detiene: systemd y Healthchecks lo notan.
+  app.log.error(e instanceof Error ? e.message : String(e));
+  detener();
+  detenerTareas();
+  await app.close();
+  almacen.cerrar();
+  process.exit(1);
+}
