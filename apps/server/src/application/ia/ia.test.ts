@@ -82,7 +82,7 @@ describe('chat con un personaje', () => {
     await s.asistente.conversar('luisa', '¿Cuántos PRs tengo por revisar?');
     const m = s.ia.llamadas[0].mensaje;
     expect(m).toContain('PRs por revisar: 2.');
-    expect(m).toContain('Errores en producción: sin dato (Sentry se conecta en la fase 12).');
+    expect(m).toContain('Errores en producción: sin dato (Sentry se conecta en la fase 13).');
     expect(m).toContain('- PR #7 en johan/prueba');
   });
 

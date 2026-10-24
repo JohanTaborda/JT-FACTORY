@@ -15,7 +15,7 @@ export interface AccionPendiente {
 /**
  * Fase en que llega una acción, o null si ya funciona. Fusionar necesita el token con permisos de
  * escritura de los agentes (fase 11); las acciones de los hallazgos llegan con Auditoría y Sentry
- * (fase 12); el resto mueve corridas y peticiones, que llegan con los carriles (fase 11).
+ * (fase 13); el resto mueve corridas y peticiones, que llegan con los carriles (fase 11).
  */
 export function accionPendiente(tipo: TipoDecision, accion: AccionDecision): AccionPendiente | null {
   if (ACCIONES_CONECTADAS.includes(accion)) return null;
@@ -23,7 +23,7 @@ export function accionPendiente(tipo: TipoDecision, accion: AccionDecision): Acc
     return { fase: 11, motivo: 'Fusiónalo en GitHub: el token de esta fase es de solo lectura.' };
   }
   if (tipo === 'hallazgo' || accion === 'abrir_correccion' || accion === 'descartar_hallazgo') {
-    return { fase: 12, motivo: 'Los hallazgos llegan con Auditoría y Sentry en la fase 12.' };
+    return { fase: 13, motivo: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' };
   }
   return { fase: 11, motivo: 'Esta acción mueve corridas y peticiones, que llegan con los carriles en la fase 11.' };
 }

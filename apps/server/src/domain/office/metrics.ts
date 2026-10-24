@@ -4,7 +4,7 @@ import type { Decision, FuentesPendientes, Metricas, PullRequest, SemanaEntregas
 import { horasEntre, lunesDe } from '@jt/shared';
 
 /** Contadores sin fuente todavía, con la fase en que se conectan: muestran "—". */
-export const FUENTES_PENDIENTES: FuentesPendientes = { curso: 11, errores: 12, hallazgos: 12 };
+export const FUENTES_PENDIENTES: FuentesPendientes = { curso: 11, errores: 13, hallazgos: 13 };
 
 export interface DatosMetricas {
   prs: PullRequest[];
