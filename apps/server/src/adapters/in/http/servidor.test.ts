@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +13,9 @@ import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
 
-function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud } = {}) {
+function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string } = {}) {
   const resueltas: [string, string][] = [];
+  const eventos: unknown[] = [];
   const tiempoReal = new TiempoRealWs();
   const servidor = crearServidor({
     consultas: { foto: () => FOTO, metricas: () => FOTO.metricas, historial: () => ({ decisiones: [] }) },
@@ -22,16 +24,16 @@ function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpet
       return opcionId === 'fusionar' ? { ok: false, codigo: 'no_disponible', fase: 11, mensaje: 'Fusiónalo en GitHub.' } : { ok: true };
     },
     iniciarSesion: (c) => (c === 'correcta' ? { ok: true } : { ok: false, motivo: 'incorrecta' }),
-    procesarEventoGithub: () => {},
+    procesarEventoGithub: (e) => { eventos.push(e); },
     secretoSesion: 'un-secreto-de-sesion-de-prueba-de-32-caracteres',
-    secretoWebhook: '',
+    secretoWebhook: opciones.secretoWebhook ?? '',
     produccion: opciones.produccion ?? false,
     tiempoReal,
     salud: opciones.salud ?? (() => ({ estado: 'ok', version: '0.10.0', base: 'ok' })),
     carpetaWeb: opciones.carpetaWeb,
     ahoraMs: opciones.ahoraMs,
   });
-  return { ...servidor, resueltas, tiempoReal };
+  return { ...servidor, resueltas, tiempoReal, eventos };
 }
 
 let abierto: ReturnType<typeof montar> | null = null;
@@ -190,7 +192,7 @@ describe('rutas de IA', () => {
       salud: () => ({ estado: 'ok', version: '0.10.0', base: 'ok' }),
       ia,
     });
-    return { ...servidor, resueltas: [], tiempoReal: new TiempoRealWs() } as ReturnType<typeof montar>;
+    return { ...servidor, resueltas: [], tiempoReal: new TiempoRealWs(), eventos: [] } as ReturnType<typeof montar>;
   }
   const eventos = (cuerpo: string) => cuerpo.split('\n\n').filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, '')));
 
@@ -341,5 +343,52 @@ describe('GET /salud', () => {
     const r = await s.app.inject({ method: 'GET', url: '/salud' });
     expect(r.statusCode).toBe(503);
     expect(r.json()).toEqual({ estado: 'error', version: '0.10.0', base: 'error' });
+  });
+});
+
+describe('POST /api/webhooks/github en el puerto principal', () => {
+  const SECRETO = 'secreto-del-webhook';
+  const cuerpo = JSON.stringify({
+    repository: { full_name: 'johan/prueba' },
+    pull_request: {
+      number: 7, title: 'Prueba', html_url: 'https://github.com/johan/prueba/pull/7', head: { ref: 'f', sha: 'a1' },
+      draft: false, state: 'open', merged: false, created_at: '2026-10-20T14:00:00Z', merged_at: null, closed_at: null,
+    },
+  });
+  const firma = (secreto: string) => 'sha256=' + createHmac('sha256', secreto).update(cuerpo).digest('hex');
+  const enviar = (s: ReturnType<typeof montar>, headers: Record<string, string> = {}) => s.app.inject({
+    method: 'POST', url: '/api/webhooks/github', payload: cuerpo,
+    headers: { 'content-type': 'application/json', 'x-github-event': 'pull_request', ...headers },
+  });
+
+  it('no pide sesión: con firma válida y sin cookie entrega el evento', async () => {
+    const s = (abierto = montar({ secretoWebhook: SECRETO }));
+    const r = await enviar(s, { 'x-hub-signature-256': firma(SECRETO) });
+    expect(r.statusCode).toBe(200);
+    expect(s.eventos).toHaveLength(1);
+  });
+
+  it('lo que lo protege es la firma: sin ella o con otra, 401 «Firma inválida» (no «Inicia sesión»)', async () => {
+    const s = (abierto = montar({ secretoWebhook: SECRETO }));
+    for (const headers of [{}, { 'x-hub-signature-256': firma('otro-secreto') }] as Record<string, string>[]) {
+      const r = await enviar(s, headers);
+      expect(r.statusCode).toBe(401);
+      expect(r.json()).toEqual({ error: 'Firma inválida.' });
+    }
+    expect(s.eventos).toEqual([]);
+  });
+
+  it('sin GITHUB_WEBHOOK_SECRET responde 503 (webhook desactivado), también sin sesión', async () => {
+    const s = (abierto = montar());
+    const r = await enviar(s, { 'x-hub-signature-256': firma('') });
+    expect(r.statusCode).toBe(503);
+    expect(r.json().error).toContain('El webhook está desactivado');
+  });
+
+  it('el resto de /api sí pide sesión, aunque traiga una firma válida', async () => {
+    const s = (abierto = montar({ secretoWebhook: SECRETO }));
+    const r = await s.app.inject({ method: 'GET', url: '/api/estado', headers: { 'x-hub-signature-256': firma(SECRETO) } });
+    expect(r.statusCode).toBe(401);
+    expect(r.json()).toEqual({ error: 'Inicia sesión.' });
   });
 });
