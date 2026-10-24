@@ -4,8 +4,9 @@
 # Lo ejecuta johan con sudo, conectado por Tailscale (ssh johan@jt-factory):
 #   sudo bash cerrar-ssh-publico.sh
 #
-# Antes de tocar nada revisa que tailscale0 exista y esté conectado, que johan tenga su llave y
-# sudo, y que esta sesión no llegue por internet; si algo falta, no cambia nada. Después:
+# Antes de tocar nada revisa que tailscale0 exista y esté conectado, que johan tenga su llave,
+# sudo y contraseña para sudo, y que esta sesión no llegue por internet; si algo falta, no
+# cambia nada. Después:
 #   - En /etc/ssh/sshd_config.d/00-jt-factory.conf deja PermitRootLogin no, y mantiene
 #     PasswordAuthentication no y KbdInteractiveAuthentication no.
 #   - Valida la configuración con sshd -t antes de reiniciar SSH (si falla, deja el archivo como estaba).
@@ -41,7 +42,9 @@ verificar() {
   info "Tailscale conectado: $(tailscale ip -4 2>/dev/null | sed -n 1p)."
   [[ -s /home/johan/.ssh/authorized_keys ]] || abortar "johan no tiene llaves en /home/johan/.ssh/authorized_keys."
   id -nG johan | tr ' ' '\n' | grep -x sudo >/dev/null || abortar "johan no está en el grupo sudo."
-  info "johan tiene llave SSH y sudo."
+  # Su sudo pide contraseña: sin ella, al cerrar root nadie podría administrar el servidor por SSH.
+  [[ "$(passwd -S johan | awk '{print $2}')" == P ]] || abortar "johan no tiene contraseña para sudo: pónsela con passwd johan (LEEME.md, paso 2)."
+  info "johan tiene llave SSH, sudo y contraseña para sudo (SSH sigue siendo solo con llave)."
 
   # La sesión desde la que se corre debe llegar por Tailscale (o ser la consola de Contabo).
   local origen

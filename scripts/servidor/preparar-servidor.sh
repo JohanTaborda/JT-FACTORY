@@ -9,8 +9,9 @@
 #
 # Qué hace:
 #   - Zona horaria America/Bogota y 4 GB de swap (vm.swappiness=10).
-#   - Usuario johan (sudo, con las llaves SSH de root) y usuario fabrica (sin sudo ni contraseña),
-#     dueño de /opt/fabrica y /var/backups/fabrica.
+#   - Usuario johan (sudo con contraseña, que pones tú con "passwd johan"; SSH solo con las
+#     llaves de root) y usuario fabrica (sin contraseña), dueño de /opt/fabrica y
+#     /var/backups/fabrica, que con sudo solo puede detener, arrancar y reiniciar su servicio.
 #   - Actualizaciones de seguridad automáticas, con reinicio a las 4:00 si hace falta.
 #   - Firewall ufw: todo lo entrante cerrado salvo Tailscale, y el 22 abierto hasta que corras
 #     cerrar-ssh-publico.sh.
@@ -80,13 +81,15 @@ configurar_swap() {
 }
 
 instalar_sudoers() {
-  # instalar_sudoers <archivo en /etc/sudoers.d> <contenido>: lo valida con visudo antes de instalarlo.
+  # instalar_sudoers <archivo en /etc/sudoers.d> <contenido>: valida la regla con visudo antes de
+  # instalarla y, ya instalada, toda la configuración de sudo; si algo falla, la quita.
   local tmp
   tmp="$(mktemp)"
   printf '%s\n' "$2" > "$tmp"
   visudo -cqf "$tmp" || { rm -f "$tmp"; abortar "La regla de sudo para $1 no es válida."; }
   install -m 440 -o root -g root "$tmp" "/etc/sudoers.d/$1"
   rm -f "$tmp"
+  visudo -cq || { rm -f "/etc/sudoers.d/$1"; abortar "La configuración de sudo quedó inválida con $1; se quitó."; }
 }
 
 crear_usuarios() {
@@ -95,9 +98,9 @@ crear_usuarios() {
     adduser --disabled-password --gecos 'Johan (administración)' johan
   fi
   usermod -aG sudo johan
-  # johan entra solo con su llave SSH (sin contraseña), así que su sudo no la pide.
-  instalar_sudoers 90-jt-factory-johan '# JT Factory: johan administra el servidor; entra solo con su llave SSH.
-johan ALL=(ALL) NOPASSWD:ALL'
+  # El sudo de johan pide su contraseña (la regla del grupo sudo de Ubuntu). Una versión anterior
+  # de este script dejaba una regla sin contraseña: se quita si existe.
+  rm -f /etc/sudoers.d/90-jt-factory-johan
 
   install -d -m 700 -o johan -g johan /home/johan/.ssh
   touch /home/johan/.ssh/authorized_keys
@@ -119,8 +122,17 @@ johan ALL=(ALL) NOPASSWD:ALL'
   # johan lee los respaldos (grupo fabrica); el .env sigue siendo solo de fabrica.
   usermod -aG fabrica johan
   # fabrica no tiene sudo: solo puede detener, arrancar y reiniciar su propio servicio (desplegar.sh).
-  instalar_sudoers 91-jt-factory-fabrica '# JT Factory: fabrica solo maneja su servicio al desplegar.
-fabrica ALL=(root) NOPASSWD: /usr/bin/systemctl restart fabrica, /usr/bin/systemctl stop fabrica, /usr/bin/systemctl start fabrica'
+  # Con argumentos fijos, sudo solo acepta exactamente estos tres comandos.
+  instalar_sudoers 91-jt-factory-fabrica '# JT Factory: fabrica solo detiene, arranca y reinicia su servicio al desplegar.
+fabrica ALL=(root) NOPASSWD: /usr/bin/systemctl stop fabrica, /usr/bin/systemctl start fabrica, /usr/bin/systemctl restart fabrica'
+  info "sudo de fabrica: $(sudo -l -U fabrica | sed -n 's/^[[:space:]]*(root) NOPASSWD: //p')"
+
+  if [[ "$(passwd -S johan | awk '{print $2}')" == P ]]; then
+    info "johan tiene contraseña para sudo."
+  else
+    info "AVISO: johan todavía no tiene contraseña, así que su sudo no funciona."
+    info "       Pónsela ahora como root: passwd johan (LEEME.md, paso 2). SSH sigue siendo solo con llave."
+  fi
 }
 
 crear_carpetas() {
