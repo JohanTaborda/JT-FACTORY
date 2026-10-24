@@ -62,7 +62,7 @@ export function crearMonitorClaude(deps: DepsMonitorClaude): MonitorClaude {
     actual = 'api_key';
     poner({ claude: 'api_key', motivoClaude: 'ANTHROPIC_API_KEY está en el entorno: tendría prioridad sobre el token del plan, así que la IA está desactivada. Quítala y reinicia el servidor.' });
   } else if (!ia) {
-    poner({ claude: 'sin_token', motivoClaude: 'Falta CLAUDE_CODE_OAUTH_TOKEN en apps/server/.env.' });
+    poner({ claude: 'sin_token', motivoClaude: 'Falta CLAUDE_CODE_OAUTH_TOKEN en el .env del servidor.' });
   } else {
     const ultima = almacen.leerAjuste<Verificacion>(CLAVE);
     if (ultima && ultima.huella === ia.huella()) {
@@ -84,7 +84,7 @@ export function crearMonitorClaude(deps: DepsMonitorClaude): MonitorClaude {
 
     disponible: () => {
       if (apiKey) return { ok: false, motivo: 'La IA está desactivada: ANTHROPIC_API_KEY está en el entorno del servidor y tendría prioridad sobre el token del plan.' };
-      if (!ia) return { ok: false, motivo: 'Falta CLAUDE_CODE_OAUTH_TOKEN en apps/server/.env: la IA no está conectada.' };
+      if (!ia) return { ok: false, motivo: 'Falta CLAUDE_CODE_OAUTH_TOKEN en el .env del servidor: la IA no está conectada.' };
       return { ok: true };
     },
 

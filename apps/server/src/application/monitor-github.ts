@@ -15,14 +15,14 @@ export interface MonitorGithub {
 }
 
 function estadoGithub(a: AccesoGithub): Partial<EstadoServidor> {
-  if (a.estado === 'invalido') return { github: 'invalido', motivo: 'GitHub rechaza el token (401). Revisa GITHUB_TOKEN en apps/server/.env.', tokenGithubVence: undefined };
+  if (a.estado === 'invalido') return { github: 'invalido', motivo: 'GitHub rechaza el token (401). Revisa GITHUB_TOKEN en el .env del servidor.', tokenGithubVence: undefined };
   if (a.estado === 'sin_acceso') return { github: 'sin_acceso', motivo: `El token no puede leer ${[...(a.sinAcceso ?? [])].sort().join(', ')} (403).`, tokenGithubVence: undefined };
   return { github: 'ok', motivo: undefined, tokenGithubVence: a.vence };
 }
 
 export function crearMonitorGithub({ publicador, tieneToken, estado }: { publicador: Publicador; tieneToken: boolean; estado?: EstadoServidorVivo }): MonitorGithub {
   let acceso: AccesoGithub | null = null;
-  const inicial: Partial<EstadoServidor> = tieneToken ? { github: 'revisando' } : { github: 'sin_token', motivo: 'Falta GITHUB_TOKEN en apps/server/.env.' };
+  const inicial: Partial<EstadoServidor> = tieneToken ? { github: 'revisando' } : { github: 'sin_token', motivo: 'Falta GITHUB_TOKEN en el .env del servidor.' };
   const vivo = estado ?? crearEstadoServidor(publicador, inicial as EstadoServidor);
   if (estado) estado.actualizar(inicial);
   return {
