@@ -104,10 +104,25 @@ La fábrica real corre en el VPS; la del PC queda para desarrollo. La guía comp
 
 Para probar en el PC el modo de producción (la web compilada servida por Fastify en el mismo origen):
 
-```bash
-pnpm build
-cd apps/server
-NODE_ENV=production pnpm start   # en PowerShell: $env:NODE_ENV='production'; pnpm start
-```
+1. Apaga primero el modo desarrollo (`pnpm servidor` y `pnpm dev`). Los dos modos usan los mismos puertos, 8787 y 3001.
+2. Abre una ventana de PowerShell **aparte**, solo para esta prueba:
 
-Abre http://localhost:8787. En producción la cookie de sesión lleva `Secure`; sin HTTPS, Chrome y Edge la aceptan solo en `localhost`. En el servidor el HTTPS lo da Tailscale.
+   ```powershell
+   pnpm build
+   cd apps/server
+   $env:NODE_ENV='production'; pnpm start
+   ```
+
+3. Abre http://localhost:8787 y entra con tu contraseña.
+   - En producción la cookie de sesión lleva `Secure`. Sin HTTPS, Chrome y Edge la aceptan solo en `localhost`.
+   - En el servidor el HTTPS lo da Tailscale.
+4. Revisa las rutas:
+   - http://localhost:8787/salud responde `{"estado":"ok",…}`.
+   - En el puerto de webhooks, `curl.exe -i -X POST http://127.0.0.1:3001/webhooks/github` responde **503** «El webhook está desactivado» si tu `.env` no tiene `GITHUB_WEBHOOK_SECRET` (lo normal en el PC). El 401 «Firma inválida» solo aparece cuando el secreto existe, como en el servidor.
+   - `curl.exe -i http://127.0.0.1:3001/api/estado` responde 404.
+5. Al terminar, detén el servidor con Ctrl+C y **cierra esa ventana**. `NODE_ENV=production` queda puesto en ella y haría que un `pnpm install` posterior omitiera las dependencias de desarrollo.
+
+Si otro programa ocupa el puerto de webhooks (`PUERTO_WEBHOOKS`, 3001 por defecto), el comportamiento depende del modo:
+
+- **En desarrollo:** el servidor avisa «Puerto de webhooks 3001 ocupado; el servidor sigue sin ese puerto» y sigue funcionando.
+- **En producción:** se detiene con un mensaje claro, para que systemd y el aviso de caída lo noten.

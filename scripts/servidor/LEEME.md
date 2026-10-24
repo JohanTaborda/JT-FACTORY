@@ -73,8 +73,21 @@ bash /root/servidor/preparar-servidor.sh
 Debes ver una lista de pasos `==>` que termina en `Listo. Sigue con LEEME.md (paso 3…)`. Tarda unos minutos.
 
 - En el paso de la llave de despliegue aparece una línea `ssh-ed25519 AAAA… jt-factory despliegue`. Es la llave **pública**: la usarás en el paso 5.
+- En el paso de los usuarios aparece `sudo de fabrica: /usr/bin/systemctl stop fabrica, /usr/bin/systemctl start fabrica, /usr/bin/systemctl restart fabrica`. Es lo único que `fabrica` puede hacer con sudo.
+- También aparece `AVISO: johan todavía no tiene contraseña`. Es normal: la pones ahora.
 - Al final, `ufw status` muestra `22/tcp ALLOW` y `Anywhere on tailscale0 ALLOW`.
 - El script no toca `/etc/ssh/sshd_config.d/00-jt-factory.conf`.
+
+Ponle a `johan` su contraseña para sudo. **Servidor (root)**:
+
+```bash
+passwd johan
+```
+
+Escríbela dos veces; no se ve mientras la escribes. Debes ver `passwd: password updated successfully`. Guárdala en tu gestor de contraseñas.
+
+- **Esta contraseña es solo para `sudo`.** SSH sigue siendo solo con llave: `00-jt-factory.conf` tiene `PasswordAuthentication no`, así que nadie puede entrar por SSH con esta contraseña.
+- Desde ahora, cada `sudo` de johan la pide; sudo la recuerda unos minutos por sesión.
 
 Antes de seguir, comprueba que `johan` entra. **PC**, en otra ventana:
 
@@ -83,7 +96,7 @@ ssh -i $HOME\.ssh\jt_factory_oracle johan@<IP>
 sudo whoami
 ```
 
-Debe responder `root`, sin pedir contraseña. `johan` entra solo con tu llave; por eso su `sudo` no pide contraseña.
+`ssh` entra sin pedir contraseña: usa tu llave. `sudo` sí la pide, y después debe responder `root`.
 
 ## 3. Conectar Tailscale
 
@@ -121,7 +134,7 @@ sudo bash /root/servidor/cerrar-ssh-publico.sh
 Antes de cambiar nada, el script revisa varias cosas. Si alguna falla, se detiene y no cambia nada:
 
 - que `tailscale0` existe y está conectado;
-- que `johan` tiene llave y sudo;
+- que `johan` tiene llave, sudo y contraseña para sudo (sin ella, al cerrar root nadie podría administrar el servidor);
 - que tu sesión llega por Tailscale.
 
 Si todo está bien, termina en `Listo. SSH solo por Tailscale`.
@@ -234,24 +247,33 @@ Si algo falla, el script lo dice y lo deja anotado en `/opt/fabrica/despliegues.
 sudo bash /opt/fabrica/app/scripts/servidor/serve-funnel.sh
 ```
 
-El script configura la oficina en el puerto 443, solo para la tailnet, y en el 8443 publica solo `/webhooks`. Después lo comprueba de punta a punta. Debes ver:
+El script configura la oficina en el puerto 443, solo para la tailnet, y en el 8443 publica solo `/webhooks`. Después lo comprueba. Debes ver, resumido:
 
 ```
+==> Revisando la configuración de Tailscale
     Funnel solo en jt-factory.<tu-tailnet>.ts.net:8443/webhooks; la oficina (443) es solo de la tailnet.
-    :8443/webhooks/github → llega al servidor (401 sin firma, como debe ser).
+==> Comprobando que la oficina no responde en el puerto público (dentro de la tailnet)
     :8443/ → 404
-    :8443/api/salud → 404
-    :8443/salud → 404
-    :8443/api/estado → 404
-    :8443/webhooks/sentry → 404
+    :8443/index.html → 404
+    … (salud, login, api/salud, api/estado, api/login, api/ws, api/webhooks/github, webhooks/sentry)
+==> Comprobando que el webhook llega como /webhooks/github
+    :8443/webhooks/github → llega al servidor (dentro de la tailnet; 401 sin firma, como debe ser).
     https://jt-factory.<tu-tailnet>.ts.net/salud → 200 (la oficina responde dentro de la tailnet).
+==> Comprobando desde fuera de la tailnet (la entrada pública de Funnel)
+    Entrada pública de Funnel: <IP>.
+    :8443/ → 404
+    … (las mismas rutas, todas 404)
+    https://jt-factory.<tu-tailnet>.ts.net (oficina) → no responde desde internet (000).
+    :8443/webhooks/github → llega al servidor (desde internet; 401 sin firma, como debe ser).
 ==> Listo
 ```
 
 Qué comprueba:
 
-- **El prefijo `/webhooks` llega completo.** Un aviso a `:8443/webhooks/github` debe llegar al servidor como `/webhooks/github`, sin perder ni duplicar el prefijo. Si con un destino la ruta no llega, el script prueba el otro.
-- **Si nada funciona, no queda nada público.** El script apaga Funnel, deja la oficina solo en la tailnet y te avisa.
+- **Que la oficina no quedó pública, siempre.** Revisa la configuración y que todas las rutas de la oficina respondan 404 en el 8443. Lo hace dentro de la tailnet, con cada forma del prefijo que prueba, y desde fuera, por la entrada pública de Funnel, como llegaría cualquiera desde internet. También comprueba que la oficina (443) no responde desde internet.
+- **Si la oficina quedara pública**, el script apaga Funnel, deja la oficina solo en la tailnet y se detiene con un `ERROR`.
+- **El prefijo `/webhooks` llega completo.** Un aviso a `:8443/webhooks/github` debe llegar al servidor como `/webhooks/github`, sin perder ni duplicar el prefijo. Si con un destino la ruta no llega, el script prueba el otro. Si ninguno funciona, apaga Funnel y te avisa.
+- **El DNS público puede tardar.** Para comprobar desde fuera, el script espera a que el DNS público publique el nombre del servidor, hasta 4 minutos. Si no alcanza, termina con un aviso: Funnel queda configurado y comprobado dentro de la tailnet. Vuelve a correr el script en unos minutos o haz la prueba del celular del paso 10.
 - **Puedes revisar la configuración cuando quieras** con `tailscale serve status` y `tailscale funnel status`. Solo `:8443/webhooks` debe decir *Funnel on*.
 
 ## 9. Webhook de GitHub
