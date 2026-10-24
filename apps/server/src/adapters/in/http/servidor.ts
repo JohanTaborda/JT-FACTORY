@@ -1,12 +1,17 @@
 // Adaptador de entrada HTTP: Fastify con el inicio de sesión, la API (incluido el chat con IA), el
-// WebSocket y el webhook de GitHub. Todas las rutas exigen la sesión, salvo el login y el webhook (que exige su firma).
+// WebSocket, el webhook de GitHub, /salud y, en producción, la web compilada en el mismo origen.
+// Todas las rutas de la API exigen la sesión, salvo el login y el webhook (que exige su firma).
+// Fuera de /api solo están /salud y la web, que no tienen datos.
+import { sep } from 'node:path';
 import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { esquemaLogin, esquemaResolverDecision, type Decision, type FotoServidor } from '@jt/shared';
 import type { EventoGithub } from '../../../domain/office/engine';
 import type { ResultadoSesion } from '../../../application/iniciar-sesion';
 import type { ResultadoDecision } from '../../../application/despachar-decision';
+import type { Salud } from '../../../application/salud';
 import type { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { registrarWebhookGithub } from '../webhooks/github';
 import { registrarRutasIA, type RutasIA } from './ia';
@@ -27,6 +32,10 @@ export interface DepsServidor {
   /** En producción la cookie solo viaja por HTTPS. */
   produccion: boolean;
   tiempoReal: TiempoRealWs;
+  /** Versión y estado de la base, para GET /salud. */
+  salud: () => Salud;
+  /** La web compilada (apps/web/dist) en producción; en el PC la sirve Vite. */
+  carpetaWeb?: string;
   /** Chat, opinión y juntas con IA (fase 9). */
   ia?: RutasIA;
   ahoraMs?: () => number;
@@ -35,7 +44,8 @@ export interface DepsServidor {
 
 export function crearServidor(deps: DepsServidor) {
   const ahoraMs = deps.ahoraMs ?? Date.now;
-  const app = Fastify({ logger: deps.log ? { level: 'info' } : false, bodyLimit: 1_048_576 });
+  // Tailscale Serve entrega las peticiones desde 127.0.0.1: solo de ahí se cree X-Forwarded-For.
+  const app = Fastify({ logger: deps.log ? { level: 'info' } : false, bodyLimit: 1_048_576, trustProxy: '127.0.0.1' });
   const rutas: { metodo: string; url: string }[] = [];
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) rutas.push({ metodo: m, url: r.url });
@@ -54,10 +64,36 @@ export function crearServidor(deps: DepsServidor) {
   };
 
   app.addHook('onRequest', async (req, reply) => {
-    const ruta = `${req.method} ${req.routeOptions.url ?? req.url}`;
-    if (RUTAS_PUBLICAS.has(ruta)) return;
+    // Se mira la ruta que encontró Fastify (no solo la URL, que puede venir codificada) y la URL,
+    // para que una ruta de la API que no existe tampoco responda sin sesión.
+    const patron = req.routeOptions.url ?? req.url;
+    if (!patron.startsWith('/api/') && !req.url.startsWith('/api/')) return;
+    if (RUTAS_PUBLICAS.has(`${req.method} ${patron}`)) return;
     if (!sesionValida(req)) return reply.code(401).send({ error: 'Inicia sesión.' });
   });
+
+  app.get('/salud', async (_req, reply) => {
+    const salud = deps.salud();
+    return reply.code(salud.estado === 'ok' ? 200 : 503).header('cache-control', 'no-store').send(salud);
+  });
+
+  if (deps.carpetaWeb) {
+    // Los archivos de assets/ llevan su huella en el nombre (Vite): se guardan un año. index.html
+    // se revisa siempre, así una versión nueva llega al recargar.
+    const assets = `${sep}assets${sep}`;
+    app.register(fastifyStatic, {
+      root: deps.carpetaWeb,
+      setHeaders: (reply, ruta) => reply.header('cache-control', ruta.includes(assets) ? 'public, max-age=31536000, immutable' : 'no-cache'),
+    });
+    // Las rutas de la interfaz (sin extensión) reciben index.html; lo demás, 404.
+    app.setNotFoundHandler((req, reply) => {
+      const ruta = req.url.split('?')[0];
+      if (req.method === 'GET' && !req.url.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(ruta)) {
+        return reply.sendFile('index.html');
+      }
+      return reply.code(404).send({ error: 'No existe.' });
+    });
+  }
 
   app.register(async (api) => {
     api.post('/api/login', async (req, reply) => {

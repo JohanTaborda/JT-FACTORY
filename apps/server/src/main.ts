@@ -1,6 +1,8 @@
-// Composición: conecta los adaptadores (SQLite, GitHub, Claude, WebSocket, Fastify y la consulta
-// periódica) con los casos de uso. Es el único lugar que conoce a todos.
+// Composición: conecta los adaptadores (SQLite, GitHub, Claude, WebSocket, Fastify, el puerto de
+// webhooks, los respaldos, Healthchecks y las tareas periódicas) con los casos de uso. Es el único
+// lugar que conoce a todos.
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { crearConsultas } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearAsistente } from './application/ia/asistente';
@@ -8,14 +10,19 @@ import { crearMonitorClaude } from './application/ia/monitor-claude';
 import { crearMonitorGithub } from './application/monitor-github';
 import { crearProcesarEventoPr } from './application/procesar-evento-pr';
 import { crearDespacharDecision } from './application/despachar-decision';
+import { crearRespaldarBase } from './application/respaldar-base';
 import { crearRevisarAlertas } from './application/revisar-alertas';
+import { crearSalud } from './application/salud';
 import { crearSincronizarGithub } from './application/sincronizar-github';
 import { verificarHash } from './adapters/in/http/contrasena';
 import { crearServidor } from './adapters/in/http/servidor';
-import { iniciarScheduler } from './adapters/in/scheduler';
+import { iniciarScheduler, iniciarTareasServidor } from './adapters/in/scheduler';
+import { crearServidorWebhooks } from './adapters/in/webhooks/servidor';
 import { crearIaClaude } from './adapters/out/claude/claude';
 import { crearGitGithub } from './adapters/out/github/github';
+import { crearAvisoHealthchecks } from './adapters/out/healthchecks/healthchecks';
 import { relojReal } from './adapters/out/reloj';
+import { crearRespaldosEnCarpeta } from './adapters/out/respaldos/carpeta';
 import { crearAlmacenSqlite } from './adapters/out/sqlite/almacen';
 import { TiempoRealWs } from './adapters/out/ws/tiempo-real';
 import { cargarConfig } from './config';
@@ -57,6 +64,8 @@ const asistente = crearAsistente({
 });
 asistente.alArrancar();
 const adminHash = config.ADMIN_PASSWORD_HASH;
+const salud = crearSalud({ almacen, version: config.version });
+const carpetaWeb = config.carpetaWeb && existsSync(config.carpetaWeb) ? config.carpetaWeb : undefined;
 
 const { app } = crearServidor({
   consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos, servidor: monitor.servidor }),
@@ -67,6 +76,8 @@ const { app } = crearServidor({
   secretoWebhook: config.GITHUB_WEBHOOK_SECRET,
   produccion: config.NODE_ENV === 'production',
   tiempoReal,
+  salud,
+  carpetaWeb,
   ia: {
     ...asistente,
     verificarClaude: async () => {
@@ -85,11 +96,28 @@ const detener = config.GITHUB_TOKEN
     revisarAlertas,
     avisar: (m) => app.log.warn(m),
   })
-  : (app.log.warn('Falta GITHUB_TOKEN en apps/server/.env: no se consultará GitHub.'), iniciarScheduler({
+  : (app.log.warn('Falta GITHUB_TOKEN en el .env del servidor: no se consultará GitHub.'), iniciarScheduler({
     sincronizar: async () => ({ repos: 0, prs: 0, errores: [] }), revisarAlertas,
   }));
 
-if (!config.GITHUB_WEBHOOK_SECRET) app.log.info('Webhook de GitHub desactivado hasta la fase 10 (falta GITHUB_WEBHOOK_SECRET).');
+if (!config.GITHUB_WEBHOOK_SECRET) app.log.warn('Webhook de GitHub desactivado: falta GITHUB_WEBHOOK_SECRET.');
+if (config.carpetaWeb && !carpetaWeb) app.log.error(`No está la web compilada en ${config.carpetaWeb}: ejecuta pnpm build.`);
+
+// Puerto aparte, solo con los webhooks: es el único al que llega Tailscale Funnel desde internet.
+const webhooks = crearServidorWebhooks({ secretoGithub: config.GITHUB_WEBHOOK_SECRET, procesarEventoGithub: (e) => { procesar(e); }, log: true });
+
+// Respaldo nocturno de la base (3:00 de Bogotá) y aviso de vida a Healthchecks.io cada 5 minutos.
+const respaldar = crearRespaldarBase(
+  { ...deps, respaldos: crearRespaldosEnCarpeta({ dir: config.DIR_RESPALDOS, respaldar: almacen.respaldar }) },
+  revisarAlertas,
+);
+const detenerTareas = iniciarTareasServidor({
+  respaldar,
+  avisoVida: config.HEALTHCHECK_URL ? crearAvisoHealthchecks(config.HEALTHCHECK_URL) : null,
+  salud,
+  avisar: (m) => app.log.warn(m),
+});
+if (!config.HEALTHCHECK_URL) app.log.info('Aviso de vida desactivado (falta HEALTHCHECK_URL).');
 
 // La conexión con Claude se comprueba al arrancar solo si la última verificación tiene más de
 // 12 horas (tsx watch reinicia con cada cambio y cada verificación es una llamada).
@@ -99,7 +127,8 @@ void monitorClaude.alArrancar()
 
 const cerrar = async () => {
   detener();
-  await app.close();
+  detenerTareas();
+  await Promise.all([app.close(), webhooks.close()]);
   almacen.cerrar();
   process.exit(0);
 };
@@ -107,3 +136,4 @@ process.on('SIGINT', cerrar);
 process.on('SIGTERM', cerrar);
 
 await app.listen({ port: config.PORT, host: config.HOST });
+await webhooks.listen({ port: config.PUERTO_WEBHOOKS, host: config.HOST });
