@@ -48,7 +48,7 @@ verificar() {
 
   # La sesión desde la que se corre debe llegar por Tailscale (o ser la consola de Contabo).
   local origen
-  origen="$(who -m 2>/dev/null | sed -nE 's/.*\(([^)]+)\).*/\1/p')"
+  origen="$(who -m 2>/dev/null | sed -nE 's/.*\(([^)]+)\).*/\1/p')" || true
   if [[ -n "$origen" && "$origen" != :* ]]; then
     es_de_tailscale "$origen" || abortar "Esta sesión llega por internet ($origen). Conéctate por Tailscale (ssh johan@jt-factory) y vuelve a correrlo."
     info "Esta sesión llega por Tailscale ($origen)."
@@ -85,7 +85,7 @@ cerrar_ssh() {
   rm -f "$copia"
   # La configuración que de verdad aplica sshd (00- se lee primero y gana sobre los demás archivos).
   local efectiva
-  efectiva="$(sshd -T 2>/dev/null)"
+  efectiva="$(sshd -T 2>/dev/null)" || abortar "sshd -T no pudo leer la configuración efectiva."
   for esperado in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no'; do
     grep -qx "$esperado" <<<"$efectiva" || abortar "sshd no aplica \"$esperado\": revisa los demás archivos de /etc/ssh/sshd_config.d/."
   done

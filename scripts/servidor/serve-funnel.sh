@@ -142,8 +142,8 @@ main() {
   local estado
   estado="$(tailscale status --json 2>/dev/null)" || abortar "Tailscale no responde."
   [[ "$(jq -r .BackendState <<<"$estado")" == Running ]] || abortar "Tailscale no está conectado (LEEME.md, paso 3)."
-  HOST="$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$estado")"
-  IP_TAILSCALE="$(tailscale ip -4 | sed -n 1p)"
+  HOST="$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$estado")" || abortar "No pude leer el nombre del servidor en Tailscale."
+  IP_TAILSCALE="$(tailscale ip -4 | sed -n 1p)" || abortar "No pude leer la IP de Tailscale del servidor."
   PUERTO="$(valor_env PORT 8787)"
   PUERTO_WEBHOOKS="$(valor_env PUERTO_WEBHOOKS 3001)"
   CUERPO="$(mktemp)"

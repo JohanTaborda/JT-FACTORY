@@ -21,7 +21,11 @@
 #     comando fabrica-desplegar.
 #
 # No toca /etc/ssh/sshd_config.d/00-jt-factory.conf ni ningún .env.
-set -euo pipefail
+#
+# Si termina, la última línea es "==> Listo: servidor preparado". Si cualquier comando falla, dice
+# cuál y en qué línea, y avisa "INCOMPLETO": se puede volver a correr. Las pruebas que no
+# necesitan un servidor están en pruebas/preparar-servidor.test.sh.
+set -Eeuo pipefail
 
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly AQUI
@@ -36,6 +40,48 @@ readonly HUELLA_GITHUB='SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU'
 paso() { printf '\n==> %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
 abortar() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+# Ningún corte en silencio: un comando que falla dice cuál fue, y si el script no llega al final
+# lo avisa (también con "| tee", donde el código de salida que se ve es el de tee).
+TERMINADO=0
+al_fallar() { printf '\nERROR: falló «%s» (línea %s, código %s).\n' "$BASH_COMMAND" "$1" "$2" >&2; }
+al_salir() {
+  local codigo=$?
+  ((TERMINADO)) && return 0
+  printf '\n==> INCOMPLETO: preparar-servidor.sh no llegó al final (código %s). Revisa el ERROR de arriba; se puede volver a correr.\n' "$codigo" >&2
+}
+instalar_trampas() {
+  trap 'al_fallar "$LINENO" "$?"' ERR
+  trap al_salir EXIT
+}
+terminar() {
+  TERMINADO=1
+  paso "Listo: servidor preparado. Sigue con LEEME.md (paso 3: conectar Tailscale)."
+}
+
+# huella_de <archivo known_hosts>: la huella SHA256 de su primera llave, o nada si no tiene.
+huella_de() {
+  local huella
+  huella="$(ssh-keygen -lf "$1" 2>/dev/null | awk 'NR == 1 {print $2}')" || true
+  printf '%s' "$huella"
+}
+
+# known_hosts_github <json de api.github.com/meta> <destino>: escribe el known_hosts de GitHub
+# (github.com por el 22 y ssh.github.com por el 443, que usan la misma llave) solo si la huella
+# es la que publica GitHub; si no, se detiene sin dejar el archivo.
+known_hosts_github() {
+  local llave
+  llave="$(grep -oE '"ssh-ed25519 [A-Za-z0-9+/]+=*"' "$1" | sed -n 1p | tr -d '"')" || true
+  [[ -n "$llave" ]] || abortar "GitHub no publicó su llave ed25519 en api.github.com/meta."
+  printf 'github.com %s\n[ssh.github.com]:443 %s\n' "$llave" "$llave" > "$2.nuevo"
+  local huella
+  huella="$(huella_de "$2.nuevo")"
+  if [[ "$huella" != "$HUELLA_GITHUB" ]]; then
+    rm -f "$2.nuevo"
+    abortar "La llave de github.com (${huella:-sin huella}) no es la publicada por GitHub ($HUELLA_GITHUB)."
+  fi
+  mv -f "$2.nuevo" "$2"
+}
 
 verificar_sistema() {
   [[ $EUID -eq 0 ]] || abortar "Ejecútalo como root o con sudo."
@@ -151,26 +197,36 @@ crear_carpetas() {
 
 preparar_llave_despliegue() {
   paso "Llave de despliegue de fabrica (solo lectura en GitHub)"
-  local ssh="$BASE/.ssh" tmp huella
+  local ssh="$BASE/.ssh" meta servidor=github.com puerto=22
   if [[ ! -f "$ssh/jt_factory_despliegue" ]]; then
     sudo -u fabrica ssh-keygen -q -t ed25519 -N '' -C 'jt-factory despliegue' -f "$ssh/jt_factory_despliegue"
     info "Llave nueva creada."
   fi
-  cat > "$ssh/config" <<'CONFIG'
+  # La llave del host de GitHub se lee por HTTPS (no con ssh-keyscan, que puede no traer nada si
+  # el puerto 22 no sale) y solo se acepta si su huella es la que publica GitHub.
+  meta="$(mktemp)"
+  curl -fsS --max-time 20 -o "$meta" https://api.github.com/meta \
+    || { rm -f "$meta"; abortar "No pude leer las llaves SSH de GitHub en https://api.github.com/meta."; }
+  known_hosts_github "$meta" "$ssh/known_hosts"
+  rm -f "$meta"
+  chown fabrica:fabrica "$ssh/known_hosts"
+  chmod 644 "$ssh/known_hosts"
+  info "known_hosts de GitHub con la huella publicada ($HUELLA_GITHUB)."
+  # Si el puerto 22 hacia GitHub no sale, se usa ssh.github.com por el 443 (la misma llave).
+  if ! timeout 10 bash -c 'exec 3<>/dev/tcp/github.com/22' 2>/dev/null; then
+    servidor=ssh.github.com
+    puerto=443
+    info "El puerto 22 hacia GitHub no responde: se usa ssh.github.com por el 443."
+  fi
+  cat > "$ssh/config" <<CONFIG
 # GitHub con la llave de despliegue del repositorio JT-FACTORY (solo lectura).
 Host github.com
-  HostName github.com
+  HostName $servidor
+  Port $puerto
   User git
   IdentityFile ~/.ssh/jt_factory_despliegue
   IdentitiesOnly yes
 CONFIG
-  # La llave del host de GitHub solo se acepta si su huella es la que publica GitHub.
-  tmp="$(mktemp)"
-  ssh-keyscan -q -t ed25519 github.com > "$tmp" 2>/dev/null || true
-  huella="$(ssh-keygen -lf "$tmp" 2>/dev/null | awk '{print $2}')"
-  [[ "$huella" == "$HUELLA_GITHUB" ]] || { rm -f "$tmp"; abortar "La huella de github.com ($huella) no es la publicada por GitHub."; }
-  install -m 644 -o fabrica -g fabrica "$tmp" "$ssh/known_hosts"
-  rm -f "$tmp"
   chown fabrica:fabrica "$ssh/config"
   chmod 600 "$ssh/config"
   info "Llave pública (agrégala en GitHub como deploy key de solo lectura):"
@@ -214,7 +270,7 @@ instalar_node() {
     local url="https://nodejs.org/dist/latest-v$NODE_MAYOR.x" tmp archivo
     tmp="$(mktemp -d)"
     curl -fsSL -o "$tmp/SHASUMS256.txt" "$url/SHASUMS256.txt"
-    archivo="$(grep -oE "node-v$NODE_MAYOR\.[0-9]+\.[0-9]+-linux-x64\.tar\.xz" "$tmp/SHASUMS256.txt" | sed -n 1p)"
+    archivo="$(grep -oE "node-v$NODE_MAYOR\.[0-9]+\.[0-9]+-linux-x64\.tar\.xz" "$tmp/SHASUMS256.txt" | sed -n 1p)" || true
     [[ -n "$archivo" ]] || abortar "No encontré Node $NODE_MAYOR para linux-x64 en nodejs.org."
     curl -fsSL -o "$tmp/$archivo" "$url/$archivo"
     (cd "$tmp" && grep " $archivo\$" SHASUMS256.txt | sha256sum -c --quiet -) || abortar "La suma SHA-256 de $archivo no coincide."
@@ -256,6 +312,7 @@ instalar_servicio() {
 }
 
 main() {
+  instalar_trampas
   verificar_sistema
   configurar_zona_horaria
   instalar_paquetes
@@ -268,7 +325,10 @@ main() {
   instalar_node
   instalar_tailscale
   instalar_servicio
-  paso "Listo. Sigue con LEEME.md (paso 3: conectar Tailscale)."
+  terminar
 }
 
-main "$@"
+# Al cargarlo con "source" (las pruebas) solo define las funciones.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

@@ -78,9 +78,9 @@ descargar() {
 resolver() {
   case "$1" in
     ultima)
-      NOMBRE="$(git -C "$APP" tag -l 'v[0-9]*' --sort=-v:refname | sed -n 1p)"
+      NOMBRE="$(git -C "$APP" tag -l 'v[0-9]*' --sort=-v:refname | sed -n 1p)" || true
       [[ -n "$NOMBRE" ]] || abortar "No hay versiones publicadas (etiquetas vX.Y.Z)."
-      OBJETIVO="$(git -C "$APP" rev-parse --verify --quiet "refs/tags/$NOMBRE^{commit}")" ;;
+      OBJETIVO="$(git -C "$APP" rev-parse --verify --quiet "refs/tags/$NOMBRE^{commit}")" || abortar "No pude leer la versión $NOMBRE." ;;
     etiqueta)
       NOMBRE="$2"
       OBJETIVO="$(git -C "$APP" rev-parse --verify --quiet "refs/tags/$NOMBRE^{commit}")" || abortar "No existe la versión $NOMBRE." ;;
@@ -200,7 +200,7 @@ main() {
   paso "Instalando, compilando y revisando tipos"
   preparar_codigo "$OBJETIVO" || volver_sin_tocar_la_base "no compiló"
   local version
-  version="$(version_del_codigo)"
+  version="$(version_del_codigo)" || volver_sin_tocar_la_base "no se pudo leer la versión del código"
 
   paso "Reiniciando con la versión nueva"
   servicio stop
