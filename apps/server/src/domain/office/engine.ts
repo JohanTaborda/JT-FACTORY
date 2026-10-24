@@ -3,6 +3,7 @@
 // Escucha GitHub (PRs y CI) y revisa las reglas de alerta; los carriles y Sentry llegan en sus fases.
 import type { Alertas, Decision, EstadoCi, LineaActividad, MensajeMundo, PullRequest } from '@jt/shared';
 import { decisionAlerta, decisionDelPr, decisionRevisarPr, masUrgente, ultimaAlerta } from '../decisions';
+import { alertaRespaldo, type EstadoRespaldo } from '../respaldos';
 import {
   alertaAccesoClaude, alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, alertaUsoPlan, CLAVES_ALERTA, prioridadRevisarPr,
   vuelveAlerta, type AccesoClaude, type AccesoGithub, type AlertaCalculada,
@@ -144,6 +145,8 @@ function aPullRequest(r: PrRemoto, previo?: PullRequest): PullRequest {
 export interface OtrasFuentes {
   claude?: AccesoClaude | null;
   usoPlan?: { porcentaje: number; semana: string } | null;
+  /** El último respaldo nocturno de la base; sin dato (nunca ha corrido) no se toca su alerta. */
+  respaldo?: EstadoRespaldo | null;
 }
 
 /**
@@ -161,7 +164,7 @@ export function revisarAlertas(estado: EstadoOficina, ctx: Contexto, github?: Ac
     conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.venceGithub, alertaTokenPorVencer('github', github, ctx.ahora, ctx.alertas), ctx,
       'El token de GitHub se renovó: ya no vence pronto.');
   }
-  const { claude, usoPlan } = otras;
+  const { claude, usoPlan, respaldo } = otras;
   if (claude) {
     if (claude.estado !== 'revisando') {
       conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.accesoClaude, alertaAccesoClaude(claude), ctx, 'El token de Claude volvió a funcionar.');
@@ -172,6 +175,9 @@ export function revisarAlertas(estado: EstadoOficina, ctx: Contexto, github?: Ac
   if (usoPlan) {
     conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.usoPlan, alertaUsoPlan(usoPlan.porcentaje, usoPlan.semana, ctx.alertas), ctx,
       'El uso del plan volvió por debajo del aviso.');
+  }
+  if (respaldo) {
+    conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.respaldo, alertaRespaldo(respaldo, ctx.alertas), ctx, 'El respaldo nocturno volvió a funcionar.');
   }
   for (const d of estado.decisiones) {
     if (d.tipo !== 'revisar_pr' || d.estado !== 'pendiente') continue;

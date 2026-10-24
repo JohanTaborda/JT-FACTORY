@@ -152,3 +152,24 @@ describe('almacén SQLite', () => {
     expect(b.leerActividad(10)).toHaveLength(2);
   });
 });
+
+describe('salud y respaldo de la base', () => {
+  it('comprobar contesta con la base abierta y falla con la base cerrada', () => {
+    const a = crearAlmacenSqlite(':memory:');
+    expect(() => a.comprobar()).not.toThrow();
+    a.cerrar();
+    expect(() => a.comprobar()).toThrow();
+  });
+
+  it('respalda una copia consistente con la API de SQLite, que se abre con sus datos', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jt-respaldo-'));
+    temporales.push(dir);
+    const a = abrir(join(dir, 'fabrica.db'));
+    a.guardar({ prs: [prGuardado()], decisiones: [decision()] });
+    await a.respaldar(join(dir, 'copia.db'));
+    const copia = crearAlmacenSqlite(join(dir, 'copia.db'));
+    abiertos.push(copia);
+    expect(copia.leerPrs()).toEqual(a.leerPrs());
+    expect(copia.leerDecisiones()).toEqual(a.leerDecisiones());
+  });
+});
