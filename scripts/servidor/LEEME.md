@@ -207,7 +207,7 @@ Guarda con Ctrl+O y Enter, y sal con Ctrl+X. `ADMIN_PASSWORD_HASH` se agrega en 
 1. **Servidor (johan)**. Descarga el código e instala las dependencias para generar el hash de tu contraseña:
 
    ```bash
-   sudo -u fabrica -i bash -c 'git clone git@github.com:JohanTaborda/JT-FACTORY.git /opt/fabrica/app && cd /opt/fabrica/app && git checkout --detach origin/feature/fase-10-despliegue && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 HUSKY=0 pnpm install --frozen-lockfile --prod=false'
+   sudo -u fabrica -i bash -c 'git clone git@github.com:JohanTaborda/JT-FACTORY.git /opt/fabrica/app && cd /opt/fabrica/app && git checkout --detach origin/main && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 HUSKY=0 pnpm install --frozen-lockfile --prod=false'
    sudo -u fabrica -i bash -c 'cd /opt/fabrica/app/apps/server && pnpm crear-hash'
    ```
 
@@ -215,19 +215,17 @@ Guarda con Ctrl+O y Enter, y sal con Ctrl+X. `ADMIN_PASSWORD_HASH` se agrega en 
 
    `crear-hash` pide la contraseña dos veces, sin mostrarla, e imprime solo el hash (`scrypt$…`). Agrégalo al `.env` como `ADMIN_PASSWORD_HASH=…` con `sudo -u fabrica nano /opt/fabrica/config/.env`.
 
-2. Despliega la rama de la fase 10. Cuando la fase se publique, despliega su etiqueta en lugar de la rama:
+2. Despliega la última versión publicada (la etiqueta `vX.Y.Z` más reciente de `main`):
 
    ```bash
-   sudo -u fabrica -i fabrica-desplegar --ref feature/fase-10-despliegue
+   sudo -u fabrica -i fabrica-desplegar
    ```
 
    Debes ver los pasos de instalación, compilación y revisión de tipos, y al final una línea así:
 
    ```
-   AAAA-MM-DD HH:MM:SS | feature/fase-10-despliegue (abc1234) | ok | /salud responde la versión 0.9.0
+   AAAA-MM-DD HH:MM:SS | v0.10.0 (abc1234) | ok | /salud responde la versión 0.10.0
    ```
-
-   La rama todavía tiene la versión 0.9.0; la 0.10.0 llega con la release.
 
 3. Comprueba:
 
