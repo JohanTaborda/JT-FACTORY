@@ -10,13 +10,18 @@ coverage/
 *.env
 !.env.example
 
-# Base de datos de la fábrica y sus copias (respaldos, journal, WAL)
-data/*.db
-data/*.db-*
-data/*.db.*
-data/*.db~
+# Base de datos de la fábrica y sus copias (respaldos, journal, WAL), en cualquier carpeta:
+# la base nunca termina en GitHub.
+*.db
+*.db-*
+*.db.*
+*.db~
+*.sqlite
+*.sqlite3
 # Carpeta propia de Claude Code para la fábrica (configuración y sesiones aisladas de la de Johan)
 data/claude/
+# Respaldos nocturnos de la base en el PC (en el servidor van en /var/backups/fabrica)
+data/respaldos/
 
 # Packs de Kenney descargados (los GLB que usa la app están en apps/web/public/models/)
 packs/

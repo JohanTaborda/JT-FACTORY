@@ -39,7 +39,7 @@ describe('métricas de la barra superior', () => {
   });
 
   it('marca las fuentes que se conectan en fases posteriores (Uso del plan ya está conectado)', () => {
-    expect(FUENTES_PENDIENTES).toEqual({ curso: 11, errores: 12, hallazgos: 12 });
+    expect(FUENTES_PENDIENTES).toEqual({ curso: 11, errores: 13, hallazgos: 13 });
   });
 
   it('Uso del plan: el porcentaje del consumo de la semana', () => {

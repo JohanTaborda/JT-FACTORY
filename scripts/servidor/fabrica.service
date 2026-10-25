@@ -1,0 +1,66 @@
+# Servicio de la fábrica (sección "Despliegue 24/7" del documento). preparar-servidor.sh lo
+# instala en /etc/systemd/system/fabrica.service y lo activa al arrancar el servidor.
+#
+# Corre como el usuario fabrica, sin privilegios. El código (/opt/fabrica/app) y el .env
+# (/opt/fabrica/config/.env) quedan de solo lectura para el proceso: solo puede escribir la base,
+# los respaldos y la carpeta de Claude Code de la fábrica.
+[Unit]
+Description=JT Factory (oficina de la fábrica)
+Documentation=https://github.com/JohanTaborda/JT-FACTORY
+After=network-online.target
+Wants=network-online.target
+# Si falla muchas veces seguidas, systemd espera en vez de reiniciarla sin parar.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=fabrica
+Group=fabrica
+WorkingDirectory=/opt/fabrica/app
+Environment=NODE_ENV=production
+# La aplicación carga el .env desde aquí (fuera del clon, así un despliegue nunca lo toca).
+Environment=FABRICA_ENV_FILE=/opt/fabrica/config/.env
+# Claude Code de la fábrica: configuración y carpeta de trabajo propias, escribibles.
+Environment=CLAUDE_CONFIG_DIR=/opt/fabrica/.claude
+Environment=HOME=/opt/fabrica
+# Cualquier caché o estado que use Claude Code va dentro de su carpeta escribible.
+Environment=XDG_CACHE_HOME=/opt/fabrica/.claude/xdg/cache
+Environment=XDG_CONFIG_HOME=/opt/fabrica/.claude/xdg/config
+Environment=XDG_DATA_HOME=/opt/fabrica/.claude/xdg/data
+Environment=XDG_STATE_HOME=/opt/fabrica/.claude/xdg/state
+# El servidor corre con tsx, igual que en el PC (desplegar.sh revisa los tipos antes de reiniciar).
+ExecStart=/usr/local/bin/node apps/server/node_modules/tsx/dist/cli.mjs --tsconfig apps/server/tsconfig.json apps/server/src/main.ts
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+# Los archivos nuevos (respaldos, base) quedan legibles para el grupo fabrica (johan está en él).
+UMask=0027
+
+# Endurecimiento
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/fabrica/datos /var/backups/fabrica /opt/fabrica/.claude
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RemoveIPC=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+# Sin MemoryDenyWriteExecute: Node (V8) necesita generar código en memoria.
+
+[Install]
+WantedBy=multi-user.target

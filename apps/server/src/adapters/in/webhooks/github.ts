@@ -1,6 +1,7 @@
-// Adaptador de entrada: el webhook de GitHub (POST /api/webhooks/github). Verifica la firma
-// X-Hub-Signature-256 sobre los bytes exactos del cuerpo y entrega el mismo evento que la
-// consulta cada 5 minutos al mismo caso de uso. Se activa en la fase 10, con dirección pública.
+// Adaptador de entrada: el webhook de GitHub. Verifica la firma X-Hub-Signature-256 sobre los
+// bytes exactos del cuerpo y entrega el mismo evento que la consulta cada 5 minutos al mismo caso
+// de uso. En el servidor llega por Tailscale Funnel a POST /webhooks/github, en el puerto de
+// webhooks; el puerto principal conserva POST /api/webhooks/github.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { fechaBogota, type EstadoCi } from '@jt/shared';
@@ -58,15 +59,16 @@ export function eventoDesdeWebhook(nombre: string, payload: unknown): EventoGith
   return null;
 }
 
-export function registrarWebhookGithub(app: FastifyInstance, { secreto, procesar }: {
+export function registrarWebhookGithub(app: FastifyInstance, { ruta = '/api/webhooks/github', secreto, procesar }: {
+  ruta?: string;
   secreto: string;
   procesar: (evento: EventoGithub) => void;
 }) {
   // Plugin encapsulado: solo esta ruta recibe el cuerpo crudo, que es lo que firma GitHub.
   app.register(async (sub) => {
     sub.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, cuerpo, listo) => listo(null, cuerpo));
-    sub.post('/api/webhooks/github', async (req, reply) => {
-      if (!secreto) return reply.code(503).send({ error: 'El webhook se activa en la fase 10 (falta GITHUB_WEBHOOK_SECRET).' });
+    sub.post(ruta, async (req, reply) => {
+      if (!secreto) return reply.code(503).send({ error: 'El webhook está desactivado: falta GITHUB_WEBHOOK_SECRET.' });
       const cuerpo = req.body as Buffer;
       if (!Buffer.isBuffer(cuerpo) || !firmaValida(secreto, cuerpo, req.headers['x-hub-signature-256'] as string | undefined)) {
         return reply.code(401).send({ error: 'Firma inválida.' });

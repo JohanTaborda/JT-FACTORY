@@ -8,6 +8,7 @@ import type { LlamadaIA, PuertoIA, RespuestaIA } from '../src/ports/modelo-ia';
 import { ErrorAccesoGit, type PuertoGit } from '../src/ports/git';
 import type { Publicador } from '../src/ports/publicador';
 import type { Reloj } from '../src/ports/reloj';
+import type { PuertoRespaldos } from '../src/ports/respaldos';
 import { AHORA } from './datos';
 
 export class AlmacenMemoria implements Almacen {
@@ -21,6 +22,8 @@ export class AlmacenMemoria implements Almacen {
   consumo: RegistroConsumo[] = [];
   ajustes: Record<string, unknown> = {};
   guardados = 0;
+  /** La base deja de contestar (para probar /salud). */
+  roto = false;
 
   leerPrs() { return structuredClone(this.prs); }
   leerDecisiones() { return structuredClone(this.decisiones); }
@@ -42,6 +45,7 @@ export class AlmacenMemoria implements Almacen {
   }
   leerConsumo(desde: string) { return structuredClone(this.consumo.filter((r) => r.fecha >= desde)); }
   leerAjuste<T>(clave: string) { return (structuredClone(this.ajustes[clave]) as T | undefined) ?? null; }
+  comprobar() { if (this.roto) throw new Error('base rota'); }
   guardar(c: CambiosAlmacen) {
     this.guardados++;
     for (const pr of c.prs ?? []) this.prs = [pr, ...this.prs.filter((p) => p.repo !== pr.repo || p.numero !== pr.numero)];
@@ -122,5 +126,21 @@ export class GitFalso implements PuertoGit {
   }
   token() {
     return this.vence ? { huella: this.huella, vence: this.vence } : { huella: this.huella };
+  }
+}
+
+/** Doble del puerto de respaldos: una carpeta en memoria que puede fallar al copiar o al borrar. */
+export class RespaldosFalsos implements PuertoRespaldos {
+  archivos: string[] = [];
+  falla: Error | null = null;
+  fallaBorrar: Error | null = null;
+  async crear(nombre: string) {
+    if (this.falla) throw this.falla;
+    this.archivos = [...this.archivos.filter((a) => a !== nombre), nombre];
+  }
+  async listar() { return [...this.archivos]; }
+  async borrar(nombre: string) {
+    if (this.fallaBorrar) throw this.fallaBorrar;
+    this.archivos = this.archivos.filter((a) => a !== nombre);
   }
 }

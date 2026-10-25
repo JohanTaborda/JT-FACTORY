@@ -123,7 +123,7 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
       ['aprobar_spec', 'aprobar_paso', 11], ['aprobar_spec', 'pedir_cambios', 11],
       ['revisar_pr', 'pedir_cambios', 11], ['revisar_pr', 'cancelar_corrida', 11],
       ['reintentos_agotados', 'cancelar_corrida', 11], ['propuesta', 'crear_peticion', 11],
-      ['hallazgo', 'abrir_correccion', 12], ['hallazgo', 'descartar_hallazgo', 12],
+      ['hallazgo', 'abrir_correccion', 13], ['hallazgo', 'descartar_hallazgo', 13],
     ];
     for (const [tipo, accion, fase] of casos) {
       const { almacen, despachar } = montar([decision({ id: 'x', tipo, opciones: [{ id: 'o', texto: 'O', accion }] })]);

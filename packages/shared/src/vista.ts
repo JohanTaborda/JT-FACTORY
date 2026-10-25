@@ -69,6 +69,8 @@ export interface Alertas {
   reintentosMax: number;
   sentryUmbralUsuarios: number;
   tokenAvisoDias: number;
+  /** Noches seguidas sin respaldo de la base antes de avisar en la bandeja. */
+  respaldoNochesFallidas: number;
 }
 
 /** Costos fijos mensuales que anota Johan (data/costos.json). */

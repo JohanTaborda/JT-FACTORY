@@ -55,6 +55,7 @@ export const CLAVES_ALERTA = {
   venceGithub: 'token_github_vence',
   venceClaude: 'token_claude_vence',
   usoPlan: 'uso_plan',
+  respaldo: 'respaldo_nocturno',
 } as const;
 
 const TOKENS_GITHUB = { texto: 'Tokens de GitHub', url: 'https://github.com/settings/personal-access-tokens' };
@@ -100,7 +101,7 @@ export function alertaAccesoGithub(acceso: AccesoGithub): AlertaCalculada | null
       ...base,
       condicion: `invalido:${acceso.huella}`,
       titulo: 'GitHub rechaza el token (401)',
-      contexto: 'El servidor no puede leer tus PRs. Revisa GITHUB_TOKEN en apps/server/.env y reinicia el servidor.',
+      contexto: 'El servidor no puede leer tus PRs. Revisa GITHUB_TOKEN en el .env del servidor y reinicia el servidor.',
     };
   }
   if (acceso.estado === 'sin_acceso') {
@@ -116,8 +117,8 @@ export function alertaAccesoGithub(acceso: AccesoGithub): AlertaCalculada | null
 }
 
 const TOKEN = {
-  github: { clave: CLAVES_ALERTA.venceGithub, nombre: 'El token de GitHub', cambio: 'Genera uno nuevo en GitHub, reemplázalo en GITHUB_TOKEN (apps/server/.env) y reinicia el servidor.', area: 'devsecops' },
-  claude: { clave: CLAVES_ALERTA.venceClaude, nombre: 'El token del plan de Claude', cambio: 'Genera uno nuevo con claude setup-token, reemplázalo en CLAUDE_CODE_OAUTH_TOKEN (apps/server/.env) y reinicia el servidor.', area: 'devsecops' },
+  github: { clave: CLAVES_ALERTA.venceGithub, nombre: 'El token de GitHub', cambio: 'Genera uno nuevo en GitHub, reemplázalo en GITHUB_TOKEN (en el .env del servidor) y reinicia el servidor.', area: 'devsecops' },
+  claude: { clave: CLAVES_ALERTA.venceClaude, nombre: 'El token del plan de Claude', cambio: 'Genera uno nuevo con claude setup-token, reemplázalo en CLAUDE_CODE_OAUTH_TOKEN (en el .env del servidor) y reinicia el servidor.', area: 'devsecops' },
 } as const;
 
 /** Un token que vence en menos de `tokenAvisoDias` días. El de Claude recibe datos en la fase 9. */
@@ -178,7 +179,7 @@ export function alertaAccesoClaude(acceso: AccesoClaude): AlertaCalculada | null
       ...base,
       condicion: `invalido:${acceso.huella}`,
       titulo: 'Claude rechaza el token del plan',
-      contexto: 'Los coordinadores no pueden responder. Genera uno nuevo con claude setup-token, reemplázalo en CLAUDE_CODE_OAUTH_TOKEN y CLAUDE_TOKEN_FECHA (apps/server/.env) y reinicia el servidor.',
+      contexto: 'Los coordinadores no pueden responder. Genera uno nuevo con claude setup-token, reemplázalo en CLAUDE_CODE_OAUTH_TOKEN y CLAUDE_TOKEN_FECHA (en el .env del servidor) y reinicia el servidor.',
     };
   }
   return null;

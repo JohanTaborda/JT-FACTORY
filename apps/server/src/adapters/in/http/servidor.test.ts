@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { createHmac } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { FotoServidor, MensajeMundo } from '@jt/shared';
 import type { ResultadoDecision } from '../../../application/despachar-decision';
+import type { Salud } from '../../../application/salud';
 import { ErrorAsistente } from '../../../application/ia/asistente';
 import { TiempoRealWs } from '../../out/ws/tiempo-real';
 import type { RutasIA } from './ia';
@@ -8,8 +13,9 @@ import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
 
-function montar(opciones: { ahoraMs?: () => number } = {}) {
+function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string } = {}) {
   const resueltas: [string, string][] = [];
+  const eventos: unknown[] = [];
   const tiempoReal = new TiempoRealWs();
   const servidor = crearServidor({
     consultas: { foto: () => FOTO, metricas: () => FOTO.metricas, historial: () => ({ decisiones: [] }) },
@@ -18,14 +24,16 @@ function montar(opciones: { ahoraMs?: () => number } = {}) {
       return opcionId === 'fusionar' ? { ok: false, codigo: 'no_disponible', fase: 11, mensaje: 'Fusiónalo en GitHub.' } : { ok: true };
     },
     iniciarSesion: (c) => (c === 'correcta' ? { ok: true } : { ok: false, motivo: 'incorrecta' }),
-    procesarEventoGithub: () => {},
+    procesarEventoGithub: (e) => { eventos.push(e); },
     secretoSesion: 'un-secreto-de-sesion-de-prueba-de-32-caracteres',
-    secretoWebhook: '',
-    produccion: false,
+    secretoWebhook: opciones.secretoWebhook ?? '',
+    produccion: opciones.produccion ?? false,
     tiempoReal,
+    salud: opciones.salud ?? (() => ({ estado: 'ok', version: '0.10.0', base: 'ok' })),
+    carpetaWeb: opciones.carpetaWeb,
     ahoraMs: opciones.ahoraMs,
   });
-  return { ...servidor, resueltas, tiempoReal };
+  return { ...servidor, resueltas, tiempoReal, eventos };
 }
 
 let abierto: ReturnType<typeof montar> | null = null;
@@ -39,10 +47,13 @@ async function entrar(s: ReturnType<typeof montar>) {
 }
 
 describe('sesión', () => {
-  it('todas las rutas, menos el login y el webhook, exigen la sesión (incluido el WebSocket)', async () => {
-    const s = (abierto = montar());
+  it('todas las rutas de la API, menos el login y el webhook, exigen la sesión (incluido el WebSocket)', async () => {
+    const s = (abierto = montar({ carpetaWeb: web() }));
     await s.app.ready();
-    const protegidas = s.rutas.filter((r) => !RUTAS_PUBLICAS.has(`${r.metodo} ${r.url}`) && r.metodo !== 'HEAD');
+    // Fuera de /api solo están /salud y la web compilada, que no tienen datos.
+    const fueraDeApi = [...new Set(s.rutas.filter((r) => !r.url.startsWith('/api/')).map((r) => r.url))];
+    expect(fueraDeApi.sort()).toEqual(['/*', '/salud']);
+    const protegidas = s.rutas.filter((r) => r.url.startsWith('/api/') && !RUTAS_PUBLICAS.has(`${r.metodo} ${r.url}`) && r.metodo !== 'HEAD');
     expect(protegidas.map((r) => `${r.metodo} ${r.url}`)).toEqual(expect.arrayContaining([
       'GET /api/estado', 'GET /api/metricas', 'GET /api/historial', 'POST /api/decisiones/:id', 'GET /api/ws', 'GET /api/sesion', 'POST /api/logout',
     ]));
@@ -50,16 +61,18 @@ describe('sesión', () => {
       const res = await s.app.inject({ method: r.metodo as 'GET', url: r.url.replace(':id', 'd-1'), payload: r.metodo === 'POST' ? {} : undefined });
       expect(res.statusCode, `${r.metodo} ${r.url}`).toBe(401);
     }
-    // Una ruta que no existe tampoco responde sin sesión.
+    // Una ruta de la API que no existe tampoco responde sin sesión (ni cae en la web).
     expect((await s.app.inject({ method: 'GET', url: '/api/no-existe' })).statusCode).toBe(401);
+    expect((await s.app.inject({ method: 'GET', url: '/api/no-existe', headers: { cookie: await entrar(s) } })).statusCode).toBe(404);
     await expect(s.app.injectWS('/api/ws')).rejects.toThrow();
   });
 
-  it('el login con contraseña correcta deja una cookie firmada, httpOnly y sameSite strict', async () => {
+  it('el login con contraseña correcta deja una cookie firmada, httpOnly y sameSite strict; en el PC sin Secure, para funcionar sin HTTPS', async () => {
     const s = (abierto = montar());
     const r = await s.app.inject({ method: 'POST', url: '/api/login', payload: { contrasena: 'correcta' } });
     const cookie = r.cookies.find((c) => c.name === 'jt_sesion')!;
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/' });
+    expect(cookie.secure).toBeFalsy();
     expect(cookie.value).not.toContain('correcta');
     const conSesion = await s.app.inject({ method: 'GET', url: '/api/estado', headers: { cookie: await entrar(s) } });
     expect(conSesion.statusCode).toBe(200);
@@ -176,9 +189,10 @@ describe('rutas de IA', () => {
       secretoWebhook: '',
       produccion: false,
       tiempoReal: new TiempoRealWs(),
+      salud: () => ({ estado: 'ok', version: '0.10.0', base: 'ok' }),
       ia,
     });
-    return { ...servidor, resueltas: [], tiempoReal: new TiempoRealWs() } as ReturnType<typeof montar>;
+    return { ...servidor, resueltas: [], tiempoReal: new TiempoRealWs(), eventos: [] } as ReturnType<typeof montar>;
   }
   const eventos = (cuerpo: string) => cuerpo.split('\n\n').filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, '')));
 
@@ -257,5 +271,124 @@ describe('rutas de IA', () => {
     expect((await s.app.inject({ method: 'POST', url: '/api/chat/mariana/opinion', headers: { cookie }, payload: { idea: 'X' } })).json()).toMatchObject({ opinion: { veredicto: 'buena' } });
     expect((await s.app.inject({ method: 'POST', url: '/api/chat/mariana/cerrar', headers: { cookie } })).json()).toEqual({ memorias: 2 });
     expect((await s.app.inject({ method: 'POST', url: '/api/servidor/verificar-claude', headers: { cookie } })).json()).toEqual({ servidor: { github: 'ok', claude: 'ok' } });
+  });
+});
+
+const carpetasWeb: string[] = [];
+afterAll(() => carpetasWeb.forEach((d) => rmSync(d, { recursive: true, force: true })));
+/** Una web compilada mínima, como la que deja `pnpm build` en apps/web/dist. */
+function web() {
+  const dir = mkdtempSync(join(tmpdir(), 'jt-web-'));
+  carpetasWeb.push(dir);
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Oficina Factory</title>');
+  writeFileSync(join(dir, 'assets', 'app-abc123.js'), 'console.log(1)');
+  return dir;
+}
+
+describe('producción: un solo origen para la web, la API y el WebSocket', () => {
+  it('en producción la cookie de sesión lleva Secure (Tailscale da HTTPS)', async () => {
+    const s = (abierto = montar({ produccion: true }));
+    const r = await s.app.inject({ method: 'POST', url: '/api/login', payload: { contrasena: 'correcta' } });
+    expect(r.cookies.find((c) => c.name === 'jt_sesion')).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Strict' });
+  });
+
+  it('sirve la web compilada sin sesión, con index.html para las rutas de la interfaz', async () => {
+    const s = (abierto = montar({ produccion: true, carpetaWeb: web() }));
+    const raiz = await s.app.inject({ method: 'GET', url: '/' });
+    expect(raiz.statusCode).toBe(200);
+    expect(raiz.headers['content-type']).toContain('text/html');
+    expect(raiz.headers['cache-control']).toBe('no-cache');
+    expect(raiz.body).toContain('Oficina Factory');
+    const js = await s.app.inject({ method: 'GET', url: '/assets/app-abc123.js' });
+    expect(js.statusCode).toBe(200);
+    expect(js.headers['cache-control']).toContain('immutable');
+    const ruta = await s.app.inject({ method: 'GET', url: '/oficina/desarrollo', headers: { accept: 'text/html' } });
+    expect(ruta.statusCode).toBe(200);
+    expect(ruta.body).toContain('Oficina Factory');
+    expect((await s.app.inject({ method: 'GET', url: '/assets/no-existe.js' })).statusCode).toBe(404);
+    // La API sigue cerrada.
+    expect((await s.app.inject({ method: 'GET', url: '/api/estado' })).statusCode).toBe(401);
+  });
+
+  it('sin carpeta de la web (en el PC la sirve Vite) no hay rutas fuera de la API, salvo /salud', async () => {
+    const s = (abierto = montar());
+    expect((await s.app.inject({ method: 'GET', url: '/' })).statusCode).toBe(404);
+  });
+
+  it('confía en X-Forwarded-For solo si la conexión viene de 127.0.0.1 (Tailscale Serve)', async () => {
+    const s = (abierto = montar());
+    let ip = '';
+    s.app.get('/api/prueba-ip', async (req) => { ip = req.ip; return {}; });
+    const cookie = await entrar(s);
+    await s.app.inject({ method: 'GET', url: '/api/prueba-ip', headers: { cookie, 'x-forwarded-for': '100.101.102.103' }, remoteAddress: '127.0.0.1' });
+    expect(ip).toBe('100.101.102.103');
+    await s.app.inject({ method: 'GET', url: '/api/prueba-ip', headers: { cookie, 'x-forwarded-for': '100.101.102.103' }, remoteAddress: '203.0.113.9' });
+    expect(ip).toBe('203.0.113.9');
+  });
+});
+
+describe('GET /salud', () => {
+  it('responde 200 con la versión y el estado de la base, sin sesión ni datos sensibles', async () => {
+    const s = (abierto = montar());
+    const r = await s.app.inject({ method: 'GET', url: '/salud' });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ estado: 'ok', version: '0.10.0', base: 'ok' });
+    expect(r.headers['set-cookie']).toBeUndefined();
+    expect(r.headers['cache-control']).toBe('no-store');
+  });
+
+  it('responde 503 si la base no contesta', async () => {
+    const s = (abierto = montar({ salud: () => ({ estado: 'error', version: '0.10.0', base: 'error' }) }));
+    const r = await s.app.inject({ method: 'GET', url: '/salud' });
+    expect(r.statusCode).toBe(503);
+    expect(r.json()).toEqual({ estado: 'error', version: '0.10.0', base: 'error' });
+  });
+});
+
+describe('POST /api/webhooks/github en el puerto principal', () => {
+  const SECRETO = 'secreto-del-webhook';
+  const cuerpo = JSON.stringify({
+    repository: { full_name: 'johan/prueba' },
+    pull_request: {
+      number: 7, title: 'Prueba', html_url: 'https://github.com/johan/prueba/pull/7', head: { ref: 'f', sha: 'a1' },
+      draft: false, state: 'open', merged: false, created_at: '2026-10-20T14:00:00Z', merged_at: null, closed_at: null,
+    },
+  });
+  const firma = (secreto: string) => 'sha256=' + createHmac('sha256', secreto).update(cuerpo).digest('hex');
+  const enviar = (s: ReturnType<typeof montar>, headers: Record<string, string> = {}) => s.app.inject({
+    method: 'POST', url: '/api/webhooks/github', payload: cuerpo,
+    headers: { 'content-type': 'application/json', 'x-github-event': 'pull_request', ...headers },
+  });
+
+  it('no pide sesión: con firma válida y sin cookie entrega el evento', async () => {
+    const s = (abierto = montar({ secretoWebhook: SECRETO }));
+    const r = await enviar(s, { 'x-hub-signature-256': firma(SECRETO) });
+    expect(r.statusCode).toBe(200);
+    expect(s.eventos).toHaveLength(1);
+  });
+
+  it('lo que lo protege es la firma: sin ella o con otra, 401 «Firma inválida» (no «Inicia sesión»)', async () => {
+    const s = (abierto = montar({ secretoWebhook: SECRETO }));
+    for (const headers of [{}, { 'x-hub-signature-256': firma('otro-secreto') }] as Record<string, string>[]) {
+      const r = await enviar(s, headers);
+      expect(r.statusCode).toBe(401);
+      expect(r.json()).toEqual({ error: 'Firma inválida.' });
+    }
+    expect(s.eventos).toEqual([]);
+  });
+
+  it('sin GITHUB_WEBHOOK_SECRET responde 503 (webhook desactivado), también sin sesión', async () => {
+    const s = (abierto = montar());
+    const r = await enviar(s, { 'x-hub-signature-256': firma('') });
+    expect(r.statusCode).toBe(503);
+    expect(r.json().error).toContain('El webhook está desactivado');
+  });
+
+  it('el resto de /api sí pide sesión, aunque traiga una firma válida', async () => {
+    const s = (abierto = montar({ secretoWebhook: SECRETO }));
+    const r = await s.app.inject({ method: 'GET', url: '/api/estado', headers: { 'x-hub-signature-256': firma(SECRETO) } });
+    expect(r.statusCode).toBe(401);
+    expect(r.json()).toEqual({ error: 'Inicia sesión.' });
   });
 });

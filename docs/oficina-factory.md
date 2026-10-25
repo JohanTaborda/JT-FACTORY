@@ -197,7 +197,7 @@ Todo el proyecto va en TypeScript, frontend y backend. Un solo lenguaje permite 
 | IA y agentes | Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) con el token de tu plan | Usa tu plan Max, sin API ni créditos; el mismo SDK sirve para conversar y para los agentes con herramientas |
 | Repositorios | GitHub (cuenta personal) con un token de acceso | Fuente de verdad del código; los agentes trabajan en ramas y entregan pull requests |
 | Monitoreo de errores | Sentry (plan gratuito) | Auditoría recibe los errores reales de tus aplicaciones |
-| Servidor | VPS Linux siempre encendido | La fábrica sigue trabajando con tu PC apagado |
+| Servidor | VPS Linux siempre encendido (Contabo), privado con Tailscale | La fábrica sigue trabajando con tu PC apagado |
 | Modelos 3D | Formato GLB; Furniture Kit de Kenney; figuras y letreros construidos en código | Estilo consistente sin modelar desde cero |
 | Optimización de assets | gltf-transform | Comprime modelos y texturas para que la escena cargue rápido |
 
@@ -991,14 +991,14 @@ oficina-factory/
 │           │   │   └── metrics.ts     # Contadores de la barra superior
 │           │   ├── decisions.ts       # Tipos de decisión, acciones y orden de Juan
 │           │   ├── lanes/             # Carriles, pasos, topes y cola (fase 11)
-│           │   └── audit/             # Umbral de Sentry y hallazgos (fase 12)
+│           │   └── audit/             # Umbral de Sentry y hallazgos (fase 13)
 │           ├── ports/                 # Interfaces que el dominio necesita
 │           │   ├── git.ts             # Leer PRs y CI; clonar, ramas y PR (fase 11)
 │           │   ├── almacen.ts         # Guardar y leer el estado
 │           │   ├── publicador.ts      # Enviar cambios al navegador
 │           │   ├── reloj.ts           # Hora actual (Bogotá), controlable en pruebas
 │           │   ├── modelo-ia.ts       # Llamar a Claude (fase 9)
-│           │   └── monitor-errores.ts # Issues de Sentry (fase 12)
+│           │   └── monitor-errores.ts # Issues de Sentry (fase 13)
 │           ├── application/           # Casos de uso: orquestan dominio y puertos
 │           │   ├── procesar-evento-pr.ts
 │           │   ├── resolver-decision.ts
@@ -1013,7 +1013,7 @@ oficina-factory/
 │           │       ├── github/        # Octokit: PRs y CI (luego ramas y PR)
 │           │       ├── sqlite/        # Drizzle: esquema, migraciones y datos iniciales
 │           │       ├── ws/            # WebSocket
-│           │       ├── sentry/        # API de Sentry (fase 12)
+│           │       ├── sentry/        # API de Sentry (fase 13)
 │           │       └── claude/        # Agent SDK: chat, prompts, memoria y agentes (fases 9 y 11)
 │           └── main.ts                # Composición: conecta los adaptadores con el dominio
 ├── packages/
@@ -1038,7 +1038,7 @@ oficina-factory/
 El servidor separa la lógica de la fábrica de todo lo externo (GitHub, Sentry, Claude, la base de datos y el navegador). Así la lógica se prueba sin red y cambiar de cuenta o de servicio es cambiar un adaptador o su token, nunca el dominio.
 
 - **Regla de dependencias:** `domain/` y `application/` nunca importan nada de `adapters/` ni librerías de red, base de datos o Fastify. Las dependencias siempre apuntan hacia adentro, y una regla de lint (o una prueba) lo verifica.
-- **Puertos solo donde hay algo externo:** Git, almacenamiento, tiempo real y reloj; después, IA (fase 9) y Sentry (fase 12). Sin repositorios genéricos por entidad ni capas de mapeo extra.
+- **Puertos solo donde hay algo externo:** Git, almacenamiento, tiempo real y reloj; después, IA (fase 9) y Sentry (fase 13). Sin repositorios genéricos por entidad ni capas de mapeo extra.
 - **Tipos:** el dominio usa los tipos de `packages/shared`.
 - **Una sola entrada por evento:** la consulta cada 5 minutos y el webhook de GitHub son dos adaptadores de entrada que entregan el mismo evento al mismo caso de uso.
 - **TDD:** el dominio y los casos de uso se prueban en memoria, con dobles de los puertos y un reloj fijo. Los adaptadores tienen sus propias pruebas, por ejemplo la verificación de la firma del webhook.
@@ -1061,7 +1061,7 @@ El repositorio de la fábrica (JT-FACTORY) usa Gitflow y Conventional Commits. L
 
 - Nombres en minúsculas, con guiones y sin tildes ni ñ: `feature/fase-7-motor-oficina`.
 - Una fase puede tener varias ramas `feature`. Cuando todas están en `develop` y la fase cumple su criterio de terminado, se abre su `release`.
-- Versiones con SemVer: la Etapa A queda como `v0.6.0`. Cada fase de la Etapa B publica una versión menor (`v0.7.0`, `v0.8.0`…) y `v1.0.0` llega al terminar la fase 12. Un hotfix sube el último número (`v0.7.1`). Cada release y cada hotfix se etiqueta en `main` con su versión.
+- Versiones con SemVer: la Etapa A queda como `v0.6.0`. Cada fase de la Etapa B publica una versión menor (`v0.7.0`, `v0.8.0`…) y `v1.0.0` llega al terminar la fase 13. Un hotfix sube el último número (`v0.7.1`). Cada release y cada hotfix se etiqueta en `main` con su versión.
 
 ### Pull requests
 
@@ -1532,18 +1532,71 @@ Auditoría busca problemas antes de que los vean tus usuarios y te avisa de los 
 
 ## Despliegue 24/7
 
-La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verdad del código, así que tu PC solo hace falta para la configuración inicial; después puede estar apagado.
+La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verdad del código, así que tu PC solo hace falta para la configuración inicial; después puede estar apagado. La oficina es privada: solo se abre desde tus dispositivos, a través de Tailscale, y desde internet solo se alcanzan los webhooks. No hace falta dominio propio.
 
-- **Servidor:** un VPS pequeño con Linux, Node.js LTS, pnpm y git. La fábrica se despliega desde la rama main de su propio repositorio de GitHub, es decir, desde la última versión publicada (ver Flujo de Git), y corre con un gestor de procesos (por ejemplo, pm2 o systemd) que la reinicia si falla.
-- **Acceso:** solo tú. La interfaz pide tu contraseña y va por HTTPS. El hash se genera con pnpm crear-hash dentro de apps/server. Los webhooks de GitHub y Sentry se validan con su firma.
-- **Secretos:** los tokens viven en `apps/server/.env` del servidor, con permisos solo para el usuario que corre la aplicación. Nunca en Git ni en el navegador.
-- **Repositorios:** cada corrida clona su repositorio en una carpeta temporal del servidor y la borra al terminar.
-- **Datos:** SQLite se respalda cada noche con una copia del archivo, y se guardan los últimos 7 respaldos.
-- **GitHub:** usa tu cuenta personal, no la de la empresa. El token da acceso solo a los repositorios que elijas.
+### Servidor
+
+| Elemento | Elección |
+| --- | --- |
+| Proveedor | Contabo, Cloud VPS 6, plan mensual |
+| Recursos | 6 vCPU, 12 GB de RAM, 100 GB NVMe y 2 snapshots |
+| Región | Unión Europea |
+| Sistema | Ubuntu 24.04 LTS (x86-64) |
+| Aplicación | Node.js 24 (el de `.nvmrc`), pnpm con corepack y git |
+| Proceso | Servicio de systemd `fabrica`, que arranca con el servidor y se reinicia si falla |
+
+- Fastify sirve también la web compilada (`apps/web/dist`), así la interfaz, la API y el WebSocket van por el mismo origen. Escucha solo en 127.0.0.1.
+- La base de datos empieza vacía: no se copia `data/fabrica.db` del PC, porque sus memorias y juntas eran de prueba. Las migraciones crean las tablas al arrancar, y la configuración (`data/*.json` y `data/prompts/`) llega con el repositorio.
+- Cada corrida de la fase 11 clona su repositorio en una carpeta temporal del servidor y la borra al terminar.
+
+### Acceso privado con Tailscale
+
+- Tailscale une tu PC, tu celular y el servidor en una red privada (tailnet). El servidor se llama `jt-factory` y la oficina se abre en `https://jt-factory.<tu-tailnet>.ts.net`, con un certificado HTTPS válido que da Tailscale.
+- `tailscale serve` publica la oficina en el puerto 443 solo dentro de la tailnet. Desde internet no responde.
+- `tailscale funnel` publica a internet únicamente la ruta `/webhooks/`, en el puerto 8443, para GitHub y, en la fase 13, Sentry. Funnel apunta a un segundo puerto local (127.0.0.1:3001) donde el servidor solo atiende `/webhooks/`: la oficina, el inicio de sesión y la API ni siquiera existen en ese puerto (cualquier otra ruta responde 404), y todo webhook se valida con su firma.
+- La interfaz sigue pidiendo tu contraseña: Tailscale decide qué dispositivos llegan y la contraseña, quién entra. El hash se genera con `pnpm crear-hash` dentro de `apps/server`.
+- La cookie de sesión lleva `Secure` en producción, además de httpOnly y sameSite strict.
+
+### Endurecimiento del servidor
+
+- Usuario `johan` para administrar, con sudo y tu llave SSH, y usuario `fabrica`, sin sudo ni contraseña, que corre la aplicación y es dueño de `/opt/fabrica`.
+- SSH solo con llave: sin contraseña y sin entrar como root. Cuando SSH funciona por Tailscale, el puerto 22 se cierra hacia internet.
+- Firewall ufw: todo lo entrante cerrado, salvo la interfaz de Tailscale. No se abren los puertos 80 ni 443, porque Serve y Funnel funcionan por la conexión de salida de Tailscale.
+- Actualizaciones de seguridad automáticas (unattended-upgrades), con reinicio de madrugada si hace falta.
+- Si quedas sin acceso, entras por la consola VNC del panel de Contabo.
+
+### Secretos
+
+- El servidor tiene tokens propios, distintos de los del PC. Si uno se filtra, se revoca sin tocar el otro entorno:
+  - `GITHUB_TOKEN` nuevo, de permisos finos y solo lectura, de tu cuenta personal y limitado a los repositorios que elijas.
+  - `CLAUDE_CODE_OAUTH_TOKEN` nuevo, generado con `claude setup-token`, con su `CLAUDE_TOKEN_FECHA`.
+  - `SESSION_SECRET` y `GITHUB_WEBHOOK_SECRET`, generados en el servidor con `openssl rand -hex 32`.
+  - `ADMIN_PASSWORD_HASH`, generado en el servidor con `pnpm crear-hash`.
+- Carpetas en el servidor: el código en `/opt/fabrica/app` (el clon), la base en `/opt/fabrica/datos/fabrica.db` y el `.env` en `/opt/fabrica/config/.env`. La base y el `.env` viven fuera del clon, así un despliegue nunca los toca; la aplicación carga el `.env` desde esa ruta. El `.env` pertenece a `fabrica`, con permisos 600. Lo escribes tú por SSH; nunca pasa por un chat, por Git ni por el navegador.
+- Para descargar el código, el servidor usa una llave de despliegue (deploy key) de solo lectura en el repositorio JT-FACTORY, no un token.
+- Cada instalación cuenta su propio consumo en "Uso del plan". Desde la fase 10, la fábrica real es la del servidor y la del PC queda para desarrollo.
+
+### Webhook de GitHub
+
+- En cada repositorio que sigue la fábrica: Settings → Webhooks, con la URL `https://jt-factory.<tu-tailnet>.ts.net:8443/webhooks/github`, tipo `application/json`, el secreto `GITHUB_WEBHOOK_SECRET` y los eventos de pull requests y de CI que implementó la fase 7.
+- Con el webhook, los cambios llegan en segundos. La consulta cada 5 minutos se mantiene como respaldo por si se pierde un aviso.
+
+### Despliegue de versiones
+
+- El servidor corre la última versión publicada en main, es decir, una etiqueta `vX.Y.Z` (ver Flujo de Git).
+- `scripts/servidor/preparar-servidor.sh` deja un Ubuntu 24.04 listo desde cero: usuarios, SSH, ufw, actualizaciones, Node, pnpm, Tailscale, el servicio y los respaldos. Se puede correr dos veces sin romper nada y sirve para rehacer el servidor en otro VPS.
+- `scripts/servidor/desplegar.sh` instala una versión: descarga la etiqueta indicada (o la última), ejecuta `pnpm install --frozen-lockfile`, compila la web, revisa los tipos del servidor (que corre con tsx), respalda la base antes de migrar, reinicia el servicio y comprueba `/salud`. Si la comprobación falla, vuelve a la versión anterior y restaura el respaldo tomado antes de migrar.
+
+### Respaldos y monitoreo
+
+- Cada noche, una copia consistente de SQLite (con la API de respaldo, no copiando el archivo en uso) en `/var/backups/fabrica/`, con los últimos 7.
+- Una vez por semana traes el último respaldo a tu PC por Tailscale con `scripts/servidor/traer-respaldo.ps1`, así hay una copia fuera de Contabo.
+- Antes de un despliegue grande, un snapshot desde el panel de Contabo.
+- Healthchecks.io (gratis): el servidor le avisa cada 5 minutos que está vivo y, si deja de hacerlo, te llega un correo. Funciona aunque la oficina sea privada, porque el aviso sale del servidor. Su URL va en `HEALTHCHECK_URL`, en el `.env`.
 
 ## Plan por fases
 
-El proyecto va en dos etapas. Primero se hace todo el diseño (escena, figuras, animaciones e interfaz) con datos de ejemplo que imitan datos reales, sin servidor. Después se construye el servicio (servidor, motor de la oficina, IA y agentes) y esos ejemplos se reemplazan por el trabajo real. Cada fase termina en algo que puedes abrir y usar, y no se pasa a la siguiente sin cumplir su criterio. El MVP queda completo al terminar la fase 9; las fases 10 a 12 ponen a los agentes a trabajar en tus repositorios.
+El proyecto va en dos etapas. Primero se hace todo el diseño (escena, figuras, animaciones e interfaz) con datos de ejemplo que imitan datos reales, sin servidor. Después se construye el servicio (servidor, motor de la oficina, IA y agentes) y esos ejemplos se reemplazan por el trabajo real. Cada fase termina en algo que puedes abrir y usar, y no se pasa a la siguiente sin cumplir su criterio. El MVP queda completo al terminar la fase 9; las fases 10 a 13 dejan la fábrica encendida 24/7, ponen a los agentes a trabajar en tus repositorios, adaptan la oficina al celular y conectan la Auditoría con Sentry.
 
 ### Etapa A: diseño
 
@@ -1572,7 +1625,7 @@ Solo frontend. La interfaz lee un estado alimentado por datos de ejemplo guardad
 Empieza cuando el diseño esté aprobado.
 
 - **Fase 7. Servidor y motor de la oficina (terminada)**
-  - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo de GitHub se reemplazan por datos reales. Los contadores cuya fuente se conecta en una fase posterior (En curso, Uso del plan, Errores en producción y Hallazgos abiertos) muestran "—" y, al pasar el mouse, la fase en que se conectan; nunca un valor inventado. La escena puede reproducir el guion de la Etapa A en un modo Demostración, apagado por defecto y marcado con una insignia en la barra superior. En el PC, GitHub se lee con la consulta cada 5 minutos; el webhook queda implementado y probado, y se activa en la fase 10, cuando el servidor tenga dirección pública. El token de GitHub de esta fase es de solo lectura y solo ve los repositorios que elijas.
+  - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo de GitHub se reemplazan por datos reales. Los contadores cuya fuente se conecta en una fase posterior (En curso, Uso del plan, Errores en producción y Hallazgos abiertos) muestran "—" y, al pasar el mouse, la fase en que se conectan; nunca un valor inventado. La escena puede reproducir el guion de la Etapa A en un modo Demostración, apagado por defecto y marcado con una insignia en la barra superior. En el PC, GitHub se lee con la consulta cada 5 minutos; el webhook queda implementado y probado, y se activa en la fase 10, cuando el servidor tenga su dirección pública de Tailscale Funnel. El token de GitHub de esta fase es de solo lectura y solo ve los repositorios que elijas.
   - Terminado cuando: abres un PR de prueba en uno de tus repositorios, "PRs por revisar" sube y llega la tarjeta a la bandeja; al fusionarlo, "Entregado (semana)" sube y la tarjeta se cierra sola.
 - **Fase 8. Bandeja de decisiones real**
   - Entregable: un despachador de acciones (cada acción de una tarjeta ejecuta su caso de uso; las que dependen de fases futuras quedan deshabilitadas con su fase), el orden de Juan por reglas (urgentes y críticas primero, luego por antigüedad), el historial global de decisiones (resueltas y archivadas, con la acción ejecutada y la fecha) y las alertas reales de esta fase: PRs estancados (una sola alerta que agrupa los PRs que pasan el umbral, no una por PR), CI en rojo en un PR (hito en Actividad), token de GitHub por vencer (la fecha sale de la respuesta de GitHub) y token de GitHub inválido o sin acceso. Una alerta archivada o atendida no vuelve a menos que su condición cambie (por ejemplo, un PR nuevo pasa el umbral). Si la condición de una alerta pendiente desaparece por un evento real (fusionas o cierras los PRs estancados, el token vuelve a funcionar), la tarjeta queda cerrada y el historial dice por qué. En las fases 7 a 10 no hay corridas, así que en modo real nadie teclea. Las reglas de uso del plan y del token de Claude se escriben y prueban con TDD aquí, pero reciben datos en la fase 9. También la quietud por defecto: fuera del modo Demostración nadie camina ni teclea sin un evento real; se quitan la vida en la oficina y los paseos de los figurantes.
@@ -1581,12 +1634,15 @@ Empieza cuando el diseño esté aprobado.
   - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; modelo y esfuerzo desde data/modelos.json; y el contador de uso del plan. El uso del plan es el consumo propio de la fábrica (los tokens que reporta cada llamada) frente a un tope semanal que defines en data/alertas.json: Claude no informa cuánto te queda del plan. Se conectan las reglas de la fase 8: aviso al 80 %, pausa de carriles al 100 % (el chat sigue) y token de Claude por vencer o inválido.
   - Terminado cuando: hablas con Mariana, cierras, vuelves al día siguiente y recuerda la conversación; y en una junta con tres coordinadores cada uno responde desde su área con datos reales.
 - **Fase 10. Despliegue 24/7**
-  - Entregable: la fábrica en un VPS con HTTPS, inicio de sesión solo para ti, tokens en el `.env` del servidor, reinicio automático y respaldo nocturno de SQLite.
-  - Terminado cuando: apagas tu PC, entras desde el celular y la oficina sigue mostrando el estado real.
+  - Entregable: la fábrica en el VPS de Contabo (Ubuntu 24.04), privada detrás de Tailscale con HTTPS y con Funnel solo para los webhooks; el webhook de GitHub activado; el servidor endurecido (usuario sin privilegios, SSH solo con llave, ufw y actualizaciones automáticas); tokens propios del servidor; servicio de systemd con reinicio automático; los scripts para preparar el servidor, desplegar una versión y traer respaldos; respaldo nocturno de SQLite con 7 copias y aviso de caída con Healthchecks.io. La base de datos empieza vacía.
+  - Terminado cuando: apagas tu PC, abres la oficina desde el celular con Tailscale, inicias sesión y muestra el estado real (el diseño para celular llega en la fase 12); abres un PR de prueba y la tarjeta llega en segundos por el webhook; desde un dispositivo sin Tailscale la oficina no responde y por Funnel solo responde `/webhooks/`; reinicias el servidor y la fábrica vuelve sola; y existe el respaldo de la noche.
 - **Fase 11. Carriles y agentes**
   - Entregable: el brief de Juan para cada petición, los pasos opcionales (se activan al final, cuando los carriles fijos ya funcionen), selector de repositorios e importación por ZIP, cola de corridas con topes, los 5 carriles con sus pasos y aprobaciones, y un PR al final de cada corrida.
   - Terminado cuando: pides un Ajuste sobre uno de tus repositorios, ves a Tiffanni, Asley, Camila o Johnatan y Brayan trabajar en su turno, y te llega una tarjeta con el enlace al PR; en su historial, la prueba aparece antes que el código.
-- **Fase 12. Auditoría y Sentry**
+- **Fase 12. Versión para celular**
+  - Entregable: una interfaz propia para el celular, no una versión encogida de la del computador, con su diseño definido junto con Johan antes de empezar. Debe permitir revisar la bandeja y resolver decisiones, conversar con los personajes, seguir la actividad y ver el estado de la oficina. La escena 3D, los datos y el servidor son los mismos; solo cambia la presentación.
+  - Terminado cuando: abres la oficina en el celular con Tailscale y puedes revisar y resolver una decisión, conversar con un personaje y seguir la actividad cómodamente, sin hacer zoom ni desplazarte de lado; y en el computador todo sigue igual.
+- **Fase 13. Auditoría y Sentry**
   - Entregable: revisión semanal de cambios por Martín, webhook de Sentry con umbral, el contador "Errores en producción" con datos reales, hallazgos en la bandeja y carril Corrección conectado.
   - Terminado cuando: un error de prueba en Sentry que supera el umbral aparece como hallazgo, lo apruebas y termina en un PR con la corrección.
 
@@ -1610,18 +1666,25 @@ Los riesgos principales son el consumo del plan, depender de la cuenta de la emp
 | La animación y el estado se desincronizan | El estado manda; al reconectar se recoloca a cada personaje |
 | Escena lenta | Instancing, modelos comprimidos, pocas etiquetas HTML visibles a la vez |
 | Assets que no combinan | Un solo estilo low-poly y la menor cantidad posible de packs |
+| La oficina queda expuesta en internet | Acceso solo por Tailscale; Funnel expone únicamente /webhooks/, con la firma verificada; SSH cerrado hacia internet |
+| El servidor se cae o se pierde | systemd reinicia la fábrica, Healthchecks.io avisa por correo, respaldo nocturno de 7 días, copia semanal en tu PC y un script para rehacer el servidor |
 
 ## Próximos pasos
 
 Las 8 áreas, los nombres y el plano ya están definidos. Cada paso pendiente tiene su detalle en las secciones siguientes.
 
-1. Exportar este documento a `docs/oficina-factory.md` y reemplazar el `CLAUDE.md` por la versión nueva.
-2. Terminar la fase 6 y pasar la barra superior y la bandeja a datos reales de ejemplo, con el prompt de la sección Implementación con Claude Code.
-3. Revisar y probar los prompts de los coordinadores y los especialistas.
-4. Crear (o usar) tu cuenta personal de GitHub y subir allí las aplicaciones que quieras ajustar.
-5. Crear una cuenta gratuita de Sentry y conectar una aplicación de prueba.
-6. Al empezar la fase 9, generar el token del plan con `claude setup-token`.
-7. Antes de la fase 10, elegir el VPS.
+1. Fase 10: desplegar la fábrica 24/7 en el VPS de Contabo (ya contratado), privada con Tailscale y con el webhook de GitHub activado.
+2. Fase 11: crear la cuenta de GitHub para los agentes, sus reglas en los repositorios de tus aplicaciones y los carriles.
+3. Fase 12: diseñar con Johan la versión para celular y construirla.
+4. Fase 13: crear la cuenta de Sentry, conectar una aplicación y la Auditoría.
+
+**Ideas para después** (fuera del alcance de las fases actuales, se retoman cuando toque):
+
+- **Voz de los personajes:** botón Escuchar en cada mensaje con la voz del navegador (Web Speech API), una voz por personaje y, opcionalmente, dictado. Se evaluó en la fase 9 y se dejó para una fase posterior.
+- **Habilidades para los agentes (fase 11):** Ponytail en los pasos de implementación, una habilidad de Addy Osmani por paso (no el paquete completo) y Graphify como experimento medido en la revisión semanal de Martín (fase 13). Copiadas en data/habilidades/ con versión fija y licencia, solo el texto de las reglas.
+- **Resumen de juntas largas:** si las juntas se alargan, un resumen corto con Haiku de lo anterior en lugar de recortar el historial.
+- **Dominio propio:** solo si quieres que otras personas vean la oficina sin instalar Tailscale. Se agregaría con Caddy y HTTPS de Let's Encrypt.
+- **Respaldo en la nube:** copia cifrada diaria en un almacenamiento externo (por ejemplo, Backblaze B2 o Cloudflare R2), si la copia semanal al PC se queda corta.
 
 ## Perfiles y prompts de los personajes
 
@@ -2443,6 +2506,7 @@ SENTRY_WEBHOOK_SECRET=...        # valida los avisos de Sentry
 GITHUB_WEBHOOK_SECRET=...        # valida los avisos de GitHub (PRs y CI)
 SESSION_SECRET=...               # firma la cookie de sesión
 ADMIN_PASSWORD_HASH=...          # hash de tu contraseña (nunca la contraseña en texto)
+HEALTHCHECK_URL=...              # aviso "estoy vivo" a Healthchecks.io (fase 10, solo en el servidor)
 
 # .gitignore (en la raíz del proyecto)
 .env
