@@ -178,6 +178,7 @@ Prepara los tokens:
 - **GitHub**: en *Settings → Developer settings → Fine-grained tokens*, crea un token nuevo llamado `jt-factory servidor`.
   - Solo lectura y solo para los repositorios que elijas.
   - Permisos: *Pull requests: Read* y *Actions: Read*.
+  - Vencimiento: el que prefieras. La fábrica lee la fecha que GitHub envía en cada respuesta y abre en la bandeja la alerta «El token de GitHub vence en N días» 30 días antes.
 - **Claude**: en tu **PC**, ejecuta `claude setup-token`. Anota la fecha de hoy (AAAA-MM-DD).
 - **Healthchecks.io** (opcional, recomendado):
   1. Crea una cuenta gratis y un chequeo `jt-factory`, con período de 5 minutos y gracia de 10.
