@@ -168,9 +168,7 @@ El servidor usa tokens propios, distintos de los del PC. Si uno se filtra, lo re
 **Servidor (johan)**. Este comando crea el `.env` con `SESSION_SECRET` y `GITHUB_WEBHOOK_SECRET` aleatorios, sin mostrarlos, y con las rutas del servidor:
 
 ```bash
-sudo -u fabrica bash -c 'umask 077; f=/opt/fabrica/config/.env; [ -e "$f" ] && { echo "Ya existe $f"; exit 1; }
-{ echo "SESSION_SECRET=$(openssl rand -hex 32)"; echo "GITHUB_WEBHOOK_SECRET=$(openssl rand -hex 32)"
-  echo "DATABASE_PATH=/opt/fabrica/datos/fabrica.db"; echo "DIR_RESPALDOS=/var/backups/fabrica"; } > "$f"; echo "Creado $f"'
+sudo -u fabrica bash -c 'umask 077; f=/opt/fabrica/config/.env; [ -e "$f" ] && { echo "Ya existe $f"; exit 1; }; { echo "SESSION_SECRET=$(openssl rand -hex 32)"; echo "GITHUB_WEBHOOK_SECRET=$(openssl rand -hex 32)"; echo "DATABASE_PATH=/opt/fabrica/datos/fabrica.db"; echo "DIR_RESPALDOS=/var/backups/fabrica"; } > "$f"; echo "Creado $f"'
 ```
 
 Prepara los tokens:
@@ -209,11 +207,11 @@ Guarda con Ctrl+O y Enter, y sal con Ctrl+X. `ADMIN_PASSWORD_HASH` se agrega en 
 1. **Servidor (johan)**. Descarga el código e instala las dependencias para generar el hash de tu contraseña:
 
    ```bash
-   sudo -u fabrica -i bash -c 'git clone git@github.com:JohanTaborda/JT-FACTORY.git /opt/fabrica/app \
-     && cd /opt/fabrica/app && git checkout --detach origin/feature/fase-10-despliegue \
-     && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 HUSKY=0 pnpm install --frozen-lockfile --prod=false'
+   sudo -u fabrica -i bash -c 'git clone git@github.com:JohanTaborda/JT-FACTORY.git /opt/fabrica/app && cd /opt/fabrica/app && git checkout --detach origin/feature/fase-10-despliegue && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 HUSKY=0 pnpm install --frozen-lockfile --prod=false'
    sudo -u fabrica -i bash -c 'cd /opt/fabrica/app/apps/server && pnpm crear-hash'
    ```
+
+   Cada comando va en una sola línea: con `sudo -u fabrica -i`, un salto de línea dentro de las comillas rompe el comando (`fatal: Too many arguments`).
 
    `crear-hash` pide la contraseña dos veces, sin mostrarla, e imprime solo el hash (`scrypt$…`). Agrégalo al `.env` como `ADMIN_PASSWORD_HASH=…` con `sudo -u fabrica nano /opt/fabrica/config/.env`.
 
