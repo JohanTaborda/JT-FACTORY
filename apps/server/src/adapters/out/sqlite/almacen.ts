@@ -1,5 +1,7 @@
 // Adaptador de salida: el almacén de la fábrica en SQLite con Drizzle. Al abrir aplica las
-// migraciones pendientes; cada `guardar` va en una sola transacción.
+// migraciones pendientes; cada `guardar` va en una sola transacción. También responde a /salud y
+// hace la copia nocturna con la API de respaldo de SQLite (consistente aunque la base esté en uso).
+import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
@@ -12,7 +14,14 @@ import * as t from './esquema';
 
 const MIGRACIONES = join(dirname(fileURLToPath(import.meta.url)), 'migraciones');
 
-export function crearAlmacenSqlite(ruta: string): Almacen & { cerrar(): void } {
+export interface AlmacenSqlite extends Almacen {
+  /** Copia consistente de la base en `destino`, sin detener el servidor. */
+  respaldar(destino: string): Promise<void>;
+  cerrar(): void;
+}
+
+export function crearAlmacenSqlite(ruta: string): AlmacenSqlite {
+  if (ruta !== ':memory:') mkdirSync(dirname(ruta), { recursive: true });
   const sqlite = new Database(ruta);
   sqlite.pragma('journal_mode = WAL');
   const db = drizzle(sqlite, { schema: t });
@@ -77,6 +86,8 @@ export function crearAlmacenSqlite(ruta: string): Almacen & { cerrar(): void } {
       });
     },
 
-    cerrar: () => sqlite.close(),
+    comprobar: () => { sqlite.prepare('SELECT 1').get(); },
+    respaldar: async (destino) => { await sqlite.backup(destino); },
+    cerrar: () => { sqlite.close(); },
   };
 }

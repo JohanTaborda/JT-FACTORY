@@ -10,7 +10,7 @@ import { armarSistema, estimarTokens, sistemaRevision } from './prompt';
 
 const PRESUPUESTO: PresupuestoTokens = { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 };
 const metricas = (cambios: Partial<Metricas> = {}): Metricas => ({ ...calcularMetricas({ prs: [], decisiones: [] }, AHORA), ...cambios });
-const PENDIENTES = { curso: 11, errores: 12, hallazgos: 12 };
+const PENDIENTES = { curso: 11, errores: 13, hallazgos: 13 };
 
 describe('prompt de sistema: prompt base de conversación + perfil', () => {
   it('reemplaza nombre y cargo y pega el perfil con sus dos bloques', () => {
@@ -82,8 +82,8 @@ describe('contexto de la fábrica (plantilla de contexto)', () => {
     expect(c).toContain('Entregado esta semana: 3.');
     expect(c).toContain('Uso del plan: 12 % del tope semanal de la fábrica.');
     expect(c).toContain('En curso: sin dato (los carriles llegan en la fase 11).');
-    expect(c).toContain('Errores en producción: sin dato (Sentry se conecta en la fase 12).');
-    expect(c).toContain('Hallazgos abiertos: sin dato (Auditoría se conecta en la fase 12).');
+    expect(c).toContain('Errores en producción: sin dato (Sentry se conecta en la fase 13).');
+    expect(c).toContain('Hallazgos abiertos: sin dato (Auditoría se conecta en la fase 13).');
     expect(c).not.toMatch(/Errores en producción: 0/);
   });
 

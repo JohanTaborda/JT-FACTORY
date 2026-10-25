@@ -1,5 +1,6 @@
-// Configuración del servidor: lee apps/server/.env (sin sobrescribir lo que ya esté en el entorno)
-// y valida cada variable con Zod. Los valores nunca se imprimen. También carga de data/ los
+// Configuración del servidor: lee el .env (el de FABRICA_ENV_FILE en el servidor, o apps/server/.env
+// en el PC), sin sobrescribir lo que ya esté en el entorno, y valida cada variable con Zod. Los
+// valores nunca se imprimen. También carga de data/ los
 // umbrales, los costos, los modelos por uso, los prompts y el elenco con IA.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -10,6 +11,9 @@ import type { PersonajeIA } from './application/ia/asistente';
 
 const RAIZ_SERVIDOR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = resolve(RAIZ_SERVIDOR, '../../data');
+
+/** Respaldos nocturnos por defecto: en el servidor, fuera del código; en el PC, dentro de data/ (ignorado por Git). */
+const RESPALDOS_PRODUCCION = '/var/backups/fabrica';
 
 const esquema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres (ver README).'),
@@ -22,9 +26,37 @@ const esquema = z.object({
   HOST: z.string().default('127.0.0.1'),
   DATABASE_PATH: z.string().default(resolve(DATA, 'fabrica.db')),
   NODE_ENV: z.string().default('development'),
-});
+  /** Segundo puerto local, solo con los webhooks: es el único al que llega Tailscale Funnel. */
+  PUERTO_WEBHOOKS: z.coerce.number({ error: 'PUERTO_WEBHOOKS debe ser un número de puerto.' }).int().positive().default(3001),
+  /** Aviso de vida a Healthchecks.io cada 5 minutos; sin la variable no se envía nada. */
+  HEALTHCHECK_URL: z.url({ protocol: /^https$/, error: 'HEALTHCHECK_URL debe ser la URL https que da Healthchecks.io.' }).optional(),
+  DIR_RESPALDOS: z.string().optional(),
+  /** Carpeta de Claude Code de la fábrica en el servidor (la define el servicio de systemd). */
+  CLAUDE_CONFIG_DIR: z.string().optional(),
+}).refine((c) => c.PUERTO_WEBHOOKS !== c.PORT, { path: ['PUERTO_WEBHOOKS'], message: 'PUERTO_WEBHOOKS debe ser distinto de PORT.' })
+  .transform((c) => ({ ...c, DIR_RESPALDOS: c.DIR_RESPALDOS ?? (c.NODE_ENV === 'production' ? RESPALDOS_PRODUCCION : resolve(DATA, 'respaldos')) }));
 
-export type Config = z.infer<typeof esquema> & {
+export type Entorno = z.infer<typeof esquema>;
+
+/** El .env que se carga: el de FABRICA_ENV_FILE (en el servidor, fuera del clon) o el de apps/server. */
+export const archivoEnv = (env: NodeJS.ProcessEnv) => env.FABRICA_ENV_FILE || resolve(RAIZ_SERVIDOR, '.env');
+
+/** Valida las variables (las vacías cuentan como no definidas). El error nombra cada variable, nunca su valor. */
+export function validarEntorno(valores: NodeJS.ProcessEnv, origen = 'el .env'): Entorno {
+  const r = esquema.safeParse(Object.fromEntries(Object.entries(valores).filter(([, v]) => v !== '')));
+  if (r.success) return r.data;
+  const faltan = r.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n');
+  throw new Error(`Configuración incompleta en ${origen}:\n${faltan}`);
+}
+
+/**
+ * Carpeta propia de Claude Code para la fábrica. En el servidor es CLAUDE_CONFIG_DIR, la única
+ * escribible para Claude con el servicio endurecido; en el PC siempre data/claude, para no usar la de Johan.
+ */
+export const carpetaClaudeDe = (e: Entorno) =>
+  (e.NODE_ENV === 'production' && e.CLAUDE_CONFIG_DIR) || resolve(DATA, 'claude');
+
+export type Config = Entorno & {
   alertas: Alertas;
   costos: Costos;
   modelos: ConfigModelos;
@@ -38,21 +70,20 @@ export type Config = z.infer<typeof esquema> & {
   apiKeyAnthropic: boolean;
   /** Carpeta propia de Claude Code para la fábrica (sesiones y configuración aisladas). */
   carpetaClaude: string;
+  /** Versión de la fábrica (package.json), para /salud. */
+  version: string;
+  /** La web compilada (apps/web/dist): en producción la sirve Fastify; en el PC, Vite. */
+  carpetaWeb?: string;
 };
 
 interface PersonajeJson { id: string; nombre: string; rol: string; areaId: AreaId; perfil?: string }
 interface AreaJson { id: AreaId; coordinadorId: string | null }
 
 export function cargarConfig(): Config {
-  const env = resolve(RAIZ_SERVIDOR, '.env');
+  const env = archivoEnv(process.env);
   if (existsSync(env)) process.loadEnvFile(env);
-  // Variables vacías en el .env cuentan como no definidas.
-  const valores = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ''));
-  const r = esquema.safeParse(valores);
-  if (!r.success) {
-    const faltan = r.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n');
-    throw new Error(`Configuración incompleta en apps/server/.env:\n${faltan}`);
-  }
+  else if (process.env.FABRICA_ENV_FILE) throw new Error(`No existe el .env de FABRICA_ENV_FILE (${env}).`);
+  const entorno = validarEntorno(process.env, process.env.FABRICA_ENV_FILE ? env : 'apps/server/.env');
   const texto = (archivo: string) => readFileSync(resolve(DATA, archivo), 'utf8');
   const json = <T>(archivo: string) => JSON.parse(texto(archivo)) as T;
 
@@ -66,7 +97,7 @@ export function cargarConfig(): Config {
   for (const a of json<AreaJson[]>('areas.json')) if (a.coordinadorId) coordinadores[a.id] = a.coordinadorId;
 
   return {
-    ...r.data,
+    ...entorno,
     alertas: json<Alertas>('alertas.json'),
     costos: json<Costos>('costos.json'),
     modelos: json<ConfigModelos>('modelos.json'),
@@ -74,6 +105,8 @@ export function cargarConfig(): Config {
     personajesIA,
     coordinadores,
     apiKeyAnthropic: !!process.env.ANTHROPIC_API_KEY,
-    carpetaClaude: resolve(DATA, 'claude'),
+    carpetaClaude: carpetaClaudeDe(entorno),
+    version: (JSON.parse(readFileSync(resolve(RAIZ_SERVIDOR, 'package.json'), 'utf8')) as { version: string }).version,
+    carpetaWeb: entorno.NODE_ENV === 'production' ? resolve(RAIZ_SERVIDOR, '../web/dist') : undefined,
   };
 }

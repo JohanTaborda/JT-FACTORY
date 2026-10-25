@@ -55,6 +55,8 @@ export interface Almacen {
   /** Las llamadas a Claude desde una fecha (Bogotá). */
   leerConsumo(desde: string): RegistroConsumo[];
   leerAjuste<T>(clave: string): T | null;
+  /** Hace una consulta mínima; lanza un error si la base no contesta (para /salud). */
+  comprobar(): void;
   /** Guarda todo en una sola transacción: o entra completo o no entra. */
   guardar(cambios: CambiosAlmacen): void;
 }
