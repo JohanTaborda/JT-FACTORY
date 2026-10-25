@@ -43,11 +43,13 @@ valor_env() {
 # pedir <método> <puerto> <ruta> <ip>: código HTTP (000 si no conecta); el cuerpo queda en $CUERPO.
 # Con la IP de Tailscale entra por la tailnet; con la IP pública de Funnel, como desde internet.
 pedir() {
-  local cuerpo=()
+  local cuerpo=() codigo
   [[ "$1" == POST ]] && cuerpo=(-H 'content-type: application/json' --data-binary '{}')
   : > "$CUERPO"
-  curl -sS -o "$CUERPO" -w '%{http_code}' --max-time 10 -X "$1" "${cuerpo[@]}" \
-    --resolve "$HOST:$2:$4" "https://$HOST:$2$3" 2>/dev/null || printf '000'
+  # Sin conexión, curl ya escribe 000 y termina con error: no se agrega otro.
+  codigo="$(curl -sS -o "$CUERPO" -w '%{http_code}' --max-time 10 -X "$1" "${cuerpo[@]}" \
+    --resolve "$HOST:$2:$4" "https://$HOST:$2$3" 2>/dev/null)" || true
+  printf '%s' "${codigo:-000}"
 }
 
 configurar() {
@@ -185,4 +187,7 @@ main() {
   tailscale funnel status | sed 's/^/    /'
 }
 
-main "$@"
+# Solo corre si se ejecuta; las pruebas lo cargan con source para usar sus funciones.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
