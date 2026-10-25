@@ -1,6 +1,93 @@
 # Changelog
 
-Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 12 cierra en `v1.0.0`.
+Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 13 cierra en `v1.0.0`.
+
+## [v0.10.0] · 2026-10-25 · Fase 10: despliegue 24/7
+
+### feat
+
+**Modo producción**
+- **server:** el `.env` se lee desde `FABRICA_ENV_FILE` (en el servidor, `/opt/fabrica/config/.env`, fuera del clon) o desde `apps/server/.env`. Zod valida las variables nuevas:
+  - `PUERTO_WEBHOOKS`, que debe ser distinto de `PORT`;
+  - `HEALTHCHECK_URL`, solo https;
+  - `DIR_RESPALDOS`;
+  - `CLAUDE_CONFIG_DIR`, que solo se usa en producción.
+- **server:** en producción, Fastify sirve `apps/web/dist` en el mismo origen que la API y el WebSocket.
+  - Las rutas de la interfaz reciben `index.html`.
+  - `assets/` se guarda en caché un año e `index.html` va con `no-cache`.
+  - Escucha solo en 127.0.0.1, con `trustProxy` solo para 127.0.0.1.
+  - La cookie de sesión lleva `Secure`.
+- **server:** la sesión se exige en todo `/api/*`, comprobando la ruta que encontró Fastify y no solo la URL. `/api/webhooks/github` no pide sesión: lo protege la firma.
+- **server:** segundo puerto local (`127.0.0.1:3001`) que solo atiende `POST /webhooks/github`.
+  - Tiene un límite de 5 MB, y el registro anota solo el método y la ruta.
+  - Todo lo demás responde 404. Es lo único que Tailscale Funnel publica a internet.
+  - Si el puerto está ocupado, en desarrollo avisa y sigue sin él; en producción se detiene con un mensaje claro.
+
+**Salud, respaldos y aviso de vida**
+- **server:** `GET /salud` responde `{estado, version, base}`: 200, o 503 si la base no contesta. No pide sesión.
+- **server:** respaldo nocturno de la base.
+  - Corre a las 3:00 de Bogotá, con la API de respaldo de SQLite, como `fabrica-AAAA-MM-DD.db`. Primero se escribe como `.parcial` y se guardan los últimos 7.
+  - Si falla, deja un hito en Actividad.
+  - Si falla 2 noches seguidas (`respaldoNochesFallidas`), llega una alerta a la bandeja que se cierra sola con el siguiente respaldo que funcione.
+- **server:** aviso de vida a Healthchecks.io al arrancar y cada 5 minutos. Si la base no contesta, llama a `/fail`. Sin `HEALTHCHECK_URL` no envía nada.
+
+**Scripts del servidor (`scripts/servidor/`)**
+- `preparar-servidor.sh` deja un Ubuntu 24.04 listo desde cero:
+  - zona horaria, swap y actualizaciones automáticas;
+  - el usuario `johan`, con sudo con contraseña;
+  - el usuario `fabrica`, cuyo sudo solo permite detener, arrancar y reiniciar su servicio, con la regla validada con visudo;
+  - ufw, Node 24 con su SHA-256, pnpm y Tailscale;
+  - la llave de despliegue, con la huella de GitHub verificada por HTTPS;
+  - el servicio y `fabrica-desplegar`.
+  - Tiene trap ERR, y termina en «Listo: servidor preparado» o avisa «INCOMPLETO».
+- `cerrar-ssh-publico.sh`:
+  - antes de cambiar nada revisa Tailscale, la llave y el sudo con contraseña de johan, y que la sesión llegue por Tailscale;
+  - deja SSH sin root ni contraseña, validado con `sshd -t` y comprobado con `sshd -T`;
+  - cierra el 22 en ufw.
+- `fabrica.service`:
+  - `ProtectSystem=strict`, con escritura solo en `datos/`, `.claude/` y `/var/backups/fabrica`;
+  - `NoNewPrivileges` y `Restart=always`.
+- `desplegar.sh` (`fabrica-desplegar`):
+  - instala una etiqueta, la última publicada o una rama de prueba;
+  - respalda la base con el servicio detenido y comprueba `/salud`;
+  - si falla, vuelve a la versión anterior y restaura la base.
+- `serve-funnel.sh`:
+  - publica la oficina solo en la tailnet y, en Funnel, solo `:8443/webhooks`;
+  - comprueba siempre, dentro y fuera de la tailnet, que la oficina no quedó pública; si lo quedara, apaga Funnel;
+  - comprueba que el webhook llega como `/webhooks/github`.
+- `traer-respaldo.ps1` trae el último respaldo al PC por Tailscale y comprueba su SHA-256.
+
+### fix
+- **server:** las referencias a Sentry (Errores en producción, Hallazgos abiertos y sus acciones) dicen fase 13.
+- **server:** el sudo de `johan` pide contraseña; ya no hay regla `NOPASSWD`.
+- **server:** la comprobación de que la oficina no quedó pública corre siempre, sea cual sea la forma del prefijo de Funnel que funcione.
+- **server:** `preparar-servidor.sh` ya no se corta en silencio si no puede leer la llave de GitHub. Ahora la lee por HTTPS y, si el 22 no sale, usa `ssh.github.com:443`.
+- **server:** la descripción del usuario `johan` está en ASCII.
+- **server:** `serve-funnel.sh` ya no duplica el código `000` cuando `curl` no conecta. Antes daba una falsa alarma de oficina pública.
+
+### test
+- Vitest: 351 pruebas (304 en la v0.9.0).
+  - `/salud` y la web en producción;
+  - la cookie con y sin `Secure`;
+  - el webhook en los dos puertos, con y sin sesión, firma o secreto;
+  - el puerto ocupado;
+  - el respaldo y su alerta;
+  - el horario de las 3:00 y el aviso de vida;
+  - el entorno.
+- 11 pruebas en bash de los scripts del servidor (`scripts/servidor/pruebas/`).
+
+### ci
+- shellcheck sobre los scripts del servidor y sus pruebas en bash.
+
+### docs
+- `scripts/servidor/LEEME.md`: la guía paso a paso del servidor, con quién ejecuta cada comando y qué se debe ver. Despliega la versión publicada.
+- El README describe la fase 10 y cómo probar el modo producción en el PC.
+- `.env.example` suma las variables del servidor.
+
+### chore
+- `.gitignore` ignora cualquier base SQLite (`*.db`, `*.db-*`, `*.sqlite`) y `data/respaldos/`.
+- Los scripts del servidor son ejecutables.
+- Versión 0.10.0 en los `package.json` del monorepo.
 
 ## [v0.9.0] · 2026-10-23 · Fase 9: coordinadores con IA
 
