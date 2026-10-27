@@ -78,9 +78,11 @@ export function crearSincronizarGithub({ git, almacen, reloj, procesar, monitor,
     }
 
     // El seguimiento solo cambia con una lista completa y un token que funciona.
+    // Cada cambio es un solo evento por consulta (una línea en Actividad con la lista).
     if (listaValida && !invalido) {
-      for (const repo of salen) seguimiento.retirar(repo);
-      for (const repo of nuevos) seguimiento.entrar(repo);
+      seguimiento.retirar(salen);
+      seguimiento.entrar([...nuevos]);
+      seguimiento.noVistos(noVistos);
       seguimiento.guardar(seguidos);
     }
 

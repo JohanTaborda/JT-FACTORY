@@ -138,7 +138,7 @@ describe('caso de uso: un repositorio sale del seguimiento', () => {
     expect(textos(m.almacen)).toContain('Repositorio johan/prueba fuera de seguimiento');
     expect(m.publicador.ultimo('prs.retirados')).toEqual({ tipo: 'prs.retirados', urls: [urlPr('johan/prueba', 7)] });
     expect(m.almacen.ajustes[AJUSTE_SEGUIDOS]).toEqual(['johan/queda']);
-    expect(m.almacen.eventos.map((e) => e.tipo)).toContain('github.repositorio_fuera');
+    expect(m.almacen.eventos.find((e) => e.tipo === 'github.repositorios_fuera')?.payload).toMatchObject({ repos: ['johan/prueba'] });
   });
 
   it('la alerta de PRs estancados se recalcula y, si ya no queda ninguno, se cierra con su motivo', async () => {
@@ -233,6 +233,97 @@ describe('caso de uso: los errores de GitHub nunca sacan repositorios', () => {
     expect(r.avisos).toEqual(['GitHub devolvió 0 repositorios: no se saca ninguno del seguimiento.']);
     expect(tarjetaDe(m.almacen, urlPr('johan/prueba', 7)).estado).toBe('pendiente');
     expect(m.almacen.ajustes[AJUSTE_SEGUIDOS]).toEqual(['johan/prueba', 'johan/queda']);
+  });
+});
+
+describe('caso de uso: cambiar el seguimiento es un solo evento por consulta', () => {
+  it('varios salen: una sola línea con la lista; las tarjetas se cierran una por una con su motivo', async () => {
+    const m = await conDosRepos();
+    m.git.repos = ['johan/otra'];
+    await m.sincronizar();
+    const lineas = m.almacen.actividad.filter((a) => a.texto.includes('fuera de seguimiento'));
+    expect(lineas).toEqual([expect.objectContaining({ texto: '2 repositorios fuera de seguimiento', repositorios: ['johan/prueba', 'johan/queda'] })]);
+    expect(tarjetaDe(m.almacen, urlPr('johan/prueba', 7)).resultado).toBe('El repositorio johan/prueba ya no está en el seguimiento de la fábrica.');
+    expect(tarjetaDe(m.almacen, urlPr('johan/queda', 1)).resultado).toBe('El repositorio johan/queda ya no está en el seguimiento de la fábrica.');
+    expect(m.almacen.eventos.filter((e) => e.tipo === 'github.repositorios_fuera')).toHaveLength(1);
+  });
+
+  it('varios entran: una sola línea con la lista y su propio evento', async () => {
+    const m = await conDosRepos();
+    m.git.repos = ['johan/prueba', 'johan/queda', 'johan/a', 'johan/b'];
+    await m.sincronizar();
+    expect(m.almacen.actividad).toEqual([expect.objectContaining({ texto: '2 repositorios en seguimiento', repositorios: ['johan/a', 'johan/b'] })]);
+    expect(m.almacen.eventos.find((e) => e.tipo === 'github.repositorios_en_seguimiento')?.payload).toEqual({ repos: ['johan/a', 'johan/b'] });
+  });
+
+  it('en la misma consulta unos salen y otros entran: una línea para cada caso', async () => {
+    const m = await conDosRepos();
+    m.git.repos = ['johan/queda', 'johan/a'];
+    await m.sincronizar();
+    expect(textos(m.almacen).sort()).toEqual(['Repositorio johan/a en seguimiento', 'Repositorio johan/prueba fuera de seguimiento']);
+  });
+});
+
+describe('caso de uso: repositorios de GITHUB_REPOS que el token no ve (una vez por situación)', () => {
+  /** Otra instancia sobre la misma base, como después de reiniciar el servidor. */
+  const reiniciar = (m: ReturnType<typeof montar>, lista: string[]) => crearSincronizarGithub({
+    git: m.git, almacen: m.almacen, reloj: m.deps.reloj, procesar: crearProcesarEventoPr(m.deps), monitor: m.monitor,
+    seguimiento: crearSeguimientoRepos(m.deps), lista,
+  });
+  const avisos = (m: ReturnType<typeof montar>) => m.almacen.actividad.filter((a) => a.texto.startsWith('GITHUB_REPOS'));
+
+  it('la primera vez deja un hito discreto con la lista; la consola avisa en cada consulta', async () => {
+    const m = montar(['johan/queda', 'johan/x', 'johan/y']);
+    m.git.repos = ['johan/queda'];
+    const r = await m.sincronizar();
+    expect(r.avisos).toEqual(['GITHUB_REPOS: el token no ve johan/x; no se sigue.', 'GITHUB_REPOS: el token no ve johan/y; no se sigue.']);
+    expect(avisos(m)).toEqual([expect.objectContaining({
+      areaId: 'devsecops', texto: 'GITHUB_REPOS: el token no ve 2 repositorios; no se siguen', repositorios: ['johan/x', 'johan/y'],
+    })]);
+    expect(avisos(m)[0].etiqueta).toBeUndefined();
+    expect((await m.sincronizar()).avisos).toHaveLength(2);
+  });
+
+  it('la misma situación no se repite: ni en la consulta siguiente ni después de reiniciar', async () => {
+    const m = montar(['johan/queda', 'johan/x']);
+    m.git.repos = ['johan/queda'];
+    await m.sincronizar();
+    await m.sincronizar();
+    await reiniciar(m, ['johan/x', 'Johan/Queda'])();
+    expect(avisos(m)).toHaveLength(1);
+    expect(avisos(m)[0].texto).toBe('GITHUB_REPOS: el token no ve johan/x; no se sigue');
+  });
+
+  it('avisa otra vez si cambia: aparece otro (con la lista completa), o uno se arregla y vuelve a fallar', async () => {
+    const m = montar(['johan/queda', 'johan/x']);
+    m.git.repos = ['johan/queda'];
+    await m.sincronizar();
+    await reiniciar(m, ['johan/queda', 'johan/x', 'johan/y'])();
+    expect(avisos(m)[0]).toMatchObject({ texto: 'GITHUB_REPOS: el token no ve 2 repositorios; no se siguen', repositorios: ['johan/x', 'johan/y'] });
+
+    m.git.repos = ['johan/queda', 'johan/x', 'johan/y'];
+    await reiniciar(m, ['johan/queda', 'johan/x', 'johan/y'])();       // se arreglan: sin hito propio, basta "en seguimiento"
+    expect(avisos(m)).toHaveLength(2);
+    expect(textos(m.almacen)[0]).toBe('2 repositorios en seguimiento');
+
+    m.git.repos = ['johan/queda', 'johan/y'];
+    await reiniciar(m, ['johan/queda', 'johan/x', 'johan/y'])();       // johan/x vuelve a fallar
+    expect(avisos(m)).toHaveLength(3);
+    expect(avisos(m)[0]).toMatchObject({ texto: 'GITHUB_REPOS: el token no ve johan/x; no se sigue', repositorios: ['johan/x'] });
+  });
+
+  it('con una lista vacía de GitHub o el token rechazado no se avisa ni se olvida lo avisado', async () => {
+    const m = montar(['johan/queda', 'johan/x']);
+    m.git.repos = ['johan/queda'];
+    await m.sincronizar();
+    m.git.repos = [];
+    await m.sincronizar();
+    m.git.repos = ['johan/queda'];
+    m.git.falloRepos = new ErrorAccesoGit('invalido', 401, 'GitHub rechaza el token (401).');
+    await m.sincronizar();
+    m.git.falloRepos = null;
+    await m.sincronizar();
+    expect(avisos(m)).toHaveLength(1);
   });
 });
 

@@ -14,6 +14,8 @@ export interface LineaActividad {
   areaId: AreaId;
   texto: string;
   etiqueta?: EtiquetaActividad;
+  /** Hito del seguimiento de repositorios: los nombres (dueño/nombre), que se despliegan con un clic. */
+  repositorios?: string[];
 }
 
 /** Pull request de GitHub, tal como lo muestran los contadores y la tarjeta "Revisar PR". */
@@ -108,7 +110,7 @@ export type MensajeMundo =
   | { tipo: 'servidor.estado'; servidor: EstadoServidor }
   /** Cambió el consumo del plan (después de cada llamada a Claude). */
   | { tipo: 'consumo.actualizado'; consumo: ConsumoPlan }
-  | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad }
+  | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad; repositorios?: string[] }
   | { tipo: 'junta.actualizada'; junta: Junta }
   | { tipo: 'junta.eliminada'; id: string }
   | { tipo: 'peticion.actualizada'; peticion: Peticion };

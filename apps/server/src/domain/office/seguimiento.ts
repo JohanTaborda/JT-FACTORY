@@ -32,40 +32,58 @@ export function repositoriosQueCambian(antes: string[], ahora: string[]): { sale
   return { salen: antes.filter((r) => !b.has(clave(r))), entran: ahora.filter((r) => !a.has(clave(r))) };
 }
 
-const hito = (c: Cambios, ctx: Contexto, texto: string) => {
-  c.actividad.push({ fecha: ctx.ahora, areaId: 'devsecops', texto });
-  c.mensajes.push({ tipo: 'notificacion', areaId: 'devsecops', texto });
+/** ¿Las dos listas tienen los mismos repositorios (sin importar orden ni mayúsculas)? */
+export function mismosRepositorios(a: string[], b: string[]): boolean {
+  const x = conjunto(a);
+  const y = conjunto(b);
+  return x.size === y.size && [...x].every((r) => y.has(r));
+}
+
+const vacios = (): Cambios => ({ prs: [], decisiones: [], mensajes: [], actividad: [] });
+
+/** Un solo hito discreto por cambio de seguimiento, con la lista de repositorios en sus datos. */
+const hito = (c: Cambios, ctx: Contexto, texto: string, repositorios: string[]) => {
+  c.actividad.push({ fecha: ctx.ahora, areaId: 'devsecops', texto, repositorios });
+  c.mensajes.push({ tipo: 'notificacion', areaId: 'devsecops', texto, repositorios });
 };
 
 /**
- * Un repositorio salió del seguimiento: sus tarjetas pendientes se cierran con el motivo, sus PRs
- * abiertos (también los borradores) se retiran y queda un hito discreto. Los fusionados y los
- * cerrados se quedan como historia ("Entregado (semana)" no cambia).
+ * Repositorios que salieron del seguimiento en una consulta: sus tarjetas pendientes se cierran una
+ * por una con el motivo, sus PRs abiertos (también los borradores) se retiran y queda un solo hito.
+ * Los fusionados y los cerrados se quedan como historia ("Entregado (semana)" no cambia).
  */
-export function retirarRepositorio(estado: EstadoOficina, repo: string, ctx: Contexto): Cambios {
-  const c: Cambios = { prs: [], decisiones: [], mensajes: [], actividad: [], retirados: [] };
-  const deEseRepo = (url?: string) => !!url && url.toLowerCase().startsWith(`https://github.com/${clave(repo)}/`);
-  const urlsDelRepo = new Set(estado.prs.filter((p) => clave(p.repo) === clave(repo)).map((p) => p.url));
-
-  const resultado = motivoFueraDeSeguimiento(repo);
-  for (const d of estado.decisiones) {
-    if (d.estado !== 'pendiente' || !d.prUrl || !(urlsDelRepo.has(d.prUrl) || deEseRepo(d.prUrl))) continue;
-    c.decisiones.push({ ...d, estado: 'cerrada', eleccion: ELECCION_FUERA_DE_SEGUIMIENTO, resueltaEn: ctx.ahora, resultado });
-    c.mensajes.push({ tipo: 'decision.resuelta', id: d.id, estado: 'cerrada', eleccion: ELECCION_FUERA_DE_SEGUIMIENTO, resultado, resueltaEn: ctx.ahora });
+export function retirarRepositorios(estado: EstadoOficina, repos: string[], ctx: Contexto): Cambios {
+  const c: Cambios = { ...vacios(), retirados: [] };
+  for (const repo of repos) {
+    const deEseRepo = (url: string) => url.toLowerCase().startsWith(`https://github.com/${clave(repo)}/`);
+    const urlsDelRepo = new Set(estado.prs.filter((p) => clave(p.repo) === clave(repo)).map((p) => p.url));
+    const resultado = motivoFueraDeSeguimiento(repo);
+    for (const d of estado.decisiones) {
+      if (d.estado !== 'pendiente' || !d.prUrl || !(urlsDelRepo.has(d.prUrl) || deEseRepo(d.prUrl))) continue;
+      c.decisiones.push({ ...d, estado: 'cerrada', eleccion: ELECCION_FUERA_DE_SEGUIMIENTO, resueltaEn: ctx.ahora, resultado });
+      c.mensajes.push({ tipo: 'decision.resuelta', id: d.id, estado: 'cerrada', eleccion: ELECCION_FUERA_DE_SEGUIMIENTO, resultado, resueltaEn: ctx.ahora });
+    }
+    c.retirados!.push(...estado.prs
+      .filter((p) => clave(p.repo) === clave(repo) && (p.estado === 'abierto' || p.estado === 'cambios'))
+      .map(({ repo: r, numero, url }) => ({ repo: r, numero, url })));
   }
-
-  c.retirados = estado.prs
-    .filter((p) => clave(p.repo) === clave(repo) && (p.estado === 'abierto' || p.estado === 'cambios'))
-    .map(({ repo: r, numero, url }) => ({ repo: r, numero, url }));
-  if (c.retirados.length) c.mensajes.push({ tipo: 'prs.retirados', urls: c.retirados.map((p) => p.url) });
-
-  hito(c, ctx, `Repositorio ${repo} fuera de seguimiento`);
+  if (c.retirados!.length) c.mensajes.push({ tipo: 'prs.retirados', urls: c.retirados!.map((p) => p.url) });
+  hito(c, ctx, repos.length === 1 ? `Repositorio ${repos[0]} fuera de seguimiento` : `${repos.length} repositorios fuera de seguimiento`, repos);
   return c;
 }
 
-/** Un repositorio entra (o vuelve) al seguimiento: un solo hito discreto; sus PRs se cargan aparte. */
-export function entrarRepositorio(repo: string, ctx: Contexto): Cambios {
-  const c: Cambios = { prs: [], decisiones: [], mensajes: [], actividad: [] };
-  hito(c, ctx, `Repositorio ${repo} en seguimiento`);
+/** Repositorios que entraron (o volvieron) en una consulta: un solo hito; sus PRs se cargan aparte. */
+export function entrarRepositorios(repos: string[], ctx: Contexto): Cambios {
+  const c = vacios();
+  hito(c, ctx, repos.length === 1 ? `Repositorio ${repos[0]} en seguimiento` : `${repos.length} repositorios en seguimiento`, repos);
+  return c;
+}
+
+/** Repositorios de GITHUB_REPOS que el token no ve: un solo hito con la lista. */
+export function avisarNoVistos(repos: string[], ctx: Contexto): Cambios {
+  const c = vacios();
+  hito(c, ctx, repos.length === 1
+    ? `GITHUB_REPOS: el token no ve ${repos[0]}; no se sigue`
+    : `GITHUB_REPOS: el token no ve ${repos.length} repositorios; no se siguen`, repos);
   return c;
 }

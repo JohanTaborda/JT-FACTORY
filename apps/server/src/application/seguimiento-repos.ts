@@ -2,11 +2,13 @@
 // aplica los eventos "repositorio fuera de seguimiento" y "en seguimiento", y dice si un aviso del
 // webhook se procesa. La consulta a GitHub es la única que cambia la lista.
 import type { EventoGithub } from '../domain/office/engine';
-import { entrarRepositorio, retirarRepositorio } from '../domain/office/seguimiento';
+import { avisarNoVistos, entrarRepositorios, mismosRepositorios, retirarRepositorios } from '../domain/office/seguimiento';
 import type { DepsOficina } from './dependencias';
 import { aplicarCambios, type ProcesarEventoPr } from './procesar-evento-pr';
 
 export const AJUSTE_SEGUIDOS = 'github.seguidos';
+/** Los repositorios de GITHUB_REPOS que el token no ve y ya se avisaron en Actividad. */
+export const AJUSTE_NO_VISTOS = 'github.no_vistos';
 
 export function crearSeguimientoRepos(deps: DepsOficina) {
   const { almacen, reloj, alertas, nuevoId } = deps;
@@ -23,17 +25,31 @@ export function crearSeguimientoRepos(deps: DepsOficina) {
       return !seguidos || seguidos.some((r) => r.toLowerCase() === repo.toLowerCase());
     },
 
-    /** El repositorio salió del seguimiento: tarjetas cerradas con el motivo, PRs abiertos retirados y el hito. */
-    retirar: (repo: string) => {
-      const cambios = retirarRepositorio({ prs: almacen.leerPrs(), decisiones: almacen.leerDecisiones() }, repo, ctx());
+    /** Los que salieron en una consulta: tarjetas cerradas una por una con el motivo, PRs abiertos retirados y un solo hito. */
+    retirar: (repos: string[]) => {
+      if (!repos.length) return;
+      const cambios = retirarRepositorios({ prs: almacen.leerPrs(), decisiones: almacen.leerDecisiones() }, repos, ctx());
       aplicarCambios(deps, cambios, {
-        tipo: 'github.repositorio_fuera',
-        payload: { repo, prsRetirados: (cambios.retirados ?? []).map((p) => p.url), tarjetasCerradas: cambios.decisiones.map((d) => d.id) },
+        tipo: 'github.repositorios_fuera',
+        payload: { repos, prsRetirados: (cambios.retirados ?? []).map((p) => p.url), tarjetasCerradas: cambios.decisiones.map((d) => d.id) },
       });
     },
 
-    /** El repositorio entró (o volvió) al seguimiento: un solo hito; sus PRs llegan con la consulta. */
-    entrar: (repo: string) => aplicarCambios(deps, entrarRepositorio(repo, ctx()), { tipo: 'github.repositorio_dentro', payload: { repo } }),
+    /** Los que entraron (o volvieron) en una consulta: un solo hito; sus PRs llegan con la consulta. */
+    entrar: (repos: string[]) => {
+      if (repos.length) aplicarCambios(deps, entrarRepositorios(repos, ctx()), { tipo: 'github.repositorios_en_seguimiento', payload: { repos } });
+    },
+
+    /**
+     * Los de GITHUB_REPOS que el token no ve: un hito solo si la situación cambió respecto a lo ya
+     * avisado (se guarda en la base, así reiniciar no lo repite). Si se arreglan, no hay hito propio.
+     */
+    noVistos: (repos: string[]) => {
+      const avisados = almacen.leerAjuste<string[]>(AJUSTE_NO_VISTOS) ?? [];
+      if (mismosRepositorios(avisados, repos)) return;
+      almacen.guardar({ ajustes: { [AJUSTE_NO_VISTOS]: repos } });
+      if (repos.length) aplicarCambios(deps, avisarNoVistos(repos, ctx()), { tipo: 'github.repositorios_no_vistos', payload: { repos } });
+    },
 
     guardar: (seguidos: string[]) => almacen.guardar({ ajustes: { [AJUSTE_SEGUIDOS]: seguidos } }),
   };

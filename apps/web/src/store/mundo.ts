@@ -353,7 +353,7 @@ export const useMundo = create<MundoState>()((set, get) => {
           set({ peticiones: upsert(s.peticiones, m.peticion, (x) => x.id === m.peticion.id) });
           break;
         case 'notificacion':
-          s.agregarActividad({ areaId: m.areaId, texto: m.texto, etiqueta: m.etiqueta });
+          s.agregarActividad({ areaId: m.areaId, texto: m.texto, etiqueta: m.etiqueta, ...(m.repositorios ? { repositorios: m.repositorios } : {}) });
           break;
       }
     },

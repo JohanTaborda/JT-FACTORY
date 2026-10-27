@@ -29,7 +29,7 @@ pnpm install
 
 1. Copia `apps/server/.env.example` como `apps/server/.env`. Si ya tienes el `.env`, solo agrega las variables que falten.
 2. `GITHUB_TOKEN` es un token de permisos finos de tu cuenta personal. Debe ser de solo lectura y estar limitado a los repositorios que elijas, con los permisos *Pull requests: Read* y *Actions: Read*.
-   - El token también ve tus repositorios públicos. Si quieres limitar los que sigue la fábrica, usa `GITHUB_REPOS` (opcional), con los repositorios `dueño/nombre` separados por coma.
+   - Define también `GITHUB_REPOS`, con los repositorios `dueño/nombre` separados por coma. Un token de permisos finos también lee los repositorios públicos, aunque no los elijas: los tuyos y aquellos donde colaboras. El token da el permiso y `GITHUB_REPOS` elige qué se sigue. Si la dejas vacía, se sigue todo lo que ve el token.
    - Un repositorio que sale de la lista o del token queda fuera de seguimiento: sus tarjetas pendientes se cierran con el motivo en el historial y sus PRs abiertos dejan de contar.
 3. `SESSION_SECRET` necesita al menos 32 caracteres aleatorios. Puedes generarlo con:
 
