@@ -23,6 +23,7 @@ import { TarjetaOpinion } from './Chat';
 import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { Icono } from './Icono';
 import { ICONO_AREA } from './iconos';
+import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { agruparPorDia, CI, ESTADO_DECISION, TIPO_DECISION } from './formato';
 import { SeparadorDia } from './SeparadorDia';
 
@@ -143,6 +144,7 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
   const colorDe = (id: string) => areas.find((a) => a.id === personajes[id]?.areaId)?.color ?? '#999';
   const nombre = (id: string) => personajes[id]?.nombre ?? id;
   const fase = DEMOSTRACION ? null : accionPendiente('propuesta', 'crear_peticion');
+  const sinServidor = useSinServidor();
   // "Ver" desde el resultado de "Pedir que revise": la tarjeta va hasta la propuesta y la resalta un momento.
   const [resaltada, setResaltada] = useState<string | null>(null);
   const verPropuesta = (id: string) => {
@@ -178,12 +180,13 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
             ))}
             {archivada ? <p className="mt-1 text-[10px] font-semibold text-neutral-400">Archivada</p> : (
               <div className="mt-1.5 flex gap-1.5">
-                <Button size="sm" disabled={!!fase} title={fase ? `Llega en la fase ${fase.fase}. ${fase.motivo}` : undefined}
+                <Button size="sm" disabled={!!fase || sinServidor} title={fase ? `Llega en la fase ${fase.fase}. ${fase.motivo}` : sinServidor ? SIN_SERVIDOR : undefined}
                   className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold whitespace-nowrap', SECUNDARIO)}
                   onClick={() => resolver(`item:${i.id}:peticion`)}>
                   A petición{fase && <span className="text-[9.5px] font-normal opacity-80"> · fase {fase.fase}</span>}
                 </Button>
-                <Button size="sm" className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold', SECUNDARIO)} onClick={() => resolver(`item:${i.id}:archivar`)}>
+                <Button size="sm" className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold', SECUNDARIO)} onClick={() => resolver(`item:${i.id}:archivar`)}
+                  disabled={sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}>
                   Archivar
                 </Button>
               </div>
@@ -222,6 +225,7 @@ function SupuestosUsados({ d, colorDe, nombre, verPropuesta }: {
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fallo, setFallo] = useState<number | null>(null);
+  const sinServidor = useSinServidor();
   const n = d.supuestos!.length;
   const guardar = async (k: number) => {
     if (!valor.trim()) return;
@@ -271,7 +275,7 @@ function SupuestosUsados({ d, colorDe, nombre, verPropuesta }: {
             <form className="mt-1 flex gap-1" onSubmit={(e) => { e.preventDefault(); void guardar(k); }}>
               <Input autoFocus value={valor} onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setEditando(null); }}
                 placeholder="Tu valor, por ejemplo: piloto con 5 clientes" className="h-6 border-white/10 bg-white/5 text-[11px] text-neutral-100 placeholder:text-neutral-500" />
-              <Button type="submit" size="sm" disabled={!valor.trim() || ocupado === k} className="h-6 shrink-0 bg-white px-2 text-[10.5px] font-semibold text-neutral-900 hover:bg-white/90">Guardar</Button>
+              <Button type="submit" size="sm" disabled={!valor.trim() || ocupado === k || sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined} className="h-6 shrink-0 bg-white px-2 text-[10.5px] font-semibold text-neutral-900 hover:bg-white/90">Guardar</Button>
             </form>
           )}
           {/* El resultado de "Pedir que revise" va aquí mismo; el botón no vuelve hasta que corrijas otra vez. */}
@@ -286,8 +290,8 @@ function SupuestosUsados({ d, colorDe, nombre, verPropuesta }: {
               ))}
             </div>
           ) : s.correccion && tienePropuestas(s.autorId) && editando !== k && (
-            <button type="button" disabled={ocupado === k} onClick={() => void revisar(k)}
-              title={`${nombre(s.autorId)} revisa sus propuestas de esta tarjeta con tu dato (usa la IA)`}
+            <button type="button" disabled={ocupado === k || sinServidor} onClick={() => void revisar(k)}
+              title={sinServidor ? SIN_SERVIDOR : `${nombre(s.autorId)} revisa sus propuestas de esta tarjeta con tu dato (usa la IA)`}
               className="mt-1 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold text-emerald-200 ring-1 ring-emerald-300/40 hover:bg-emerald-300/15 disabled:opacity-60">
               {ocupado === k ? 'Revisando…' : 'Pedir que revise'}
             </button>
@@ -298,7 +302,7 @@ function SupuestosUsados({ d, colorDe, nombre, verPropuesta }: {
         <p className="mt-1 text-[10.5px] leading-snug text-amber-300">
           {error}
           {fallo !== null && (
-            <button type="button" disabled={ocupado !== null} onClick={() => void revisar(fallo)}
+            <button type="button" disabled={ocupado !== null || sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined} onClick={() => void revisar(fallo)}
               className="ml-1.5 rounded px-1.5 py-px font-semibold text-amber-100 ring-1 ring-amber-300/50 hover:bg-amber-300/15 disabled:opacity-60">
               Reintentar
             </button>
@@ -316,6 +320,7 @@ function OpinionDeTarjeta({ d, coordinadorId, nombre }: { d: Decision; coordinad
   const [matiz, setMatiz] = useState('');
   const [error, setError] = useState<string | null>(null);
   const fase = faseDe('opinion');
+  const sinServidor = useSinServidor();
   const pedir = async () => {
     setError(null);
     setError(await pedirOpinionTarjeta(coordinadorId, d.id, matiz));
@@ -339,10 +344,12 @@ function OpinionDeTarjeta({ d, coordinadorId, nombre }: { d: Decision; coordinad
         <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void pedir(); }}>
           <Input autoFocus value={matiz} onChange={(e) => setMatiz(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
             placeholder="Matiz opcional: ¿cuál harías primero?" className="h-7 border-white/10 bg-white/5 text-[11.5px] text-neutral-100 placeholder:text-neutral-500" />
-          <Button type="submit" size="sm" className="h-7 shrink-0 bg-white px-2 text-[11px] font-semibold text-neutral-900 hover:bg-white/90">Pedir</Button>
+          <Button type="submit" size="sm" disabled={sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
+            className="h-7 shrink-0 bg-white px-2 text-[11px] font-semibold text-neutral-900 hover:bg-white/90">Pedir</Button>
         </form>
       ) : (
-        <button type="button" disabled={!!fase} title={fase ? `Se conecta en la fase ${fase}` : 'Evalúa esta tarjeta con su contexto; no hace falta escribir la idea'}
+        <button type="button" disabled={!!fase || sinServidor}
+          title={fase ? `Se conecta en la fase ${fase}` : sinServidor ? SIN_SERVIDOR : 'Evalúa esta tarjeta con su contexto; no hace falta escribir la idea'}
           onClick={() => setAbierto(true)}
           className="inline-flex items-center gap-1 text-[10.5px] text-neutral-400 hover:text-white disabled:opacity-60">
           <MessageCircleQuestion className="size-3.5" /> {d.opinion ? `Pedir otra opinión a ${nombre}` : `Pedir opinión a ${nombre}`}
@@ -384,6 +391,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   const ciRojo = pr?.estado === 'abierto' && pr.ci === 'rojo';
   const [instruccion, setInstruccion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sinServidor = useSinServidor();
   const resolver = (opcionId: string, texto?: string) => {
     setError(null);
     void resolverDecision(d.id, opcionId, texto).then(setError);
@@ -401,8 +409,8 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   const opcion = (o: Decision['opciones'][number], clase: string, deshabilitada = false, titulo?: string) => {
     const pendiente = pendienteDe(o);
     return (
-      <Button key={o.id} size="sm" disabled={deshabilitada || !!pendiente}
-        title={pendiente ? `Llega en la fase ${pendiente.fase}. ${pendiente.motivo}` : titulo}
+      <Button key={o.id} size="sm" disabled={deshabilitada || !!pendiente || sinServidor}
+        title={pendiente ? `Llega en la fase ${pendiente.fase}. ${pendiente.motivo}` : sinServidor ? SIN_SERVIDOR : titulo}
         onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolver(o.id))}
         className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
         <span className="truncate">{o.texto}</span>
@@ -499,7 +507,8 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
             placeholder="Ej.: guarda el historial en una tabla aparte y no toques la existente."
             className="min-h-0 resize-none border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
           <div className="flex gap-1.5">
-            <Button size="sm" disabled={!instruccion.trim()} onClick={() => resolver('instruccion', instruccion.trim())}
+            <Button size="sm" disabled={!instruccion.trim() || sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
+              onClick={() => resolver('instruccion', instruccion.trim())}
               className={cn('h-8 flex-1 text-[11.5px] font-semibold', PRINCIPAL)}><Send /> Enviar instrucción</Button>
             <Button size="sm" onClick={() => setInstruccion(null)} className={cn('h-8 text-[11.5px]', SECUNDARIO)}>Volver</Button>
           </div>

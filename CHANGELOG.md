@@ -2,6 +2,55 @@
 
 Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 13 cierra en `v1.0.0`.
 
+## [v0.10.1] · 2026-10-27 · Repositorios en seguimiento y oficina sin conexión
+
+### fix
+
+**Repositorios fuera de seguimiento**
+- **server:** un repositorio que sale de la lista del token, o de `GITHUB_REPOS`, queda fuera de seguimiento. Es un evento real.
+  - Sus tarjetas pendientes se cierran una por una con el motivo «El repositorio X ya no está en el seguimiento de la fábrica.».
+  - Sus PRs abiertos dejan de contar en «PRs por revisar» y en la alerta de PRs estancados.
+  - Los fusionados y cerrados quedan como historia; «Entregado (semana)» no cambia.
+- **server:** un repositorio que entra o vuelve se carga como la primera sincronización: sus PRs abiertos con tarjeta nueva y sin hitos viejos.
+- **server:** los errores de GitHub nunca sacan repositorios.
+  - Solo cuenta una lista completa con un token que funciona. No cuentan los fallos de red, una página que falla, el 401, el 403 ni el token rechazado al leer los PRs.
+  - Con 0 repositorios no se saca ninguno.
+- **server:** un webhook de un repositorio que no se sigue responde 202 sin cambiar nada. El registro anota solo el nombre del repositorio.
+- **server:** hitos agrupados en Actividad: una línea por consulta para los que salen y otra para los que entran, por ejemplo «N repositorios fuera de seguimiento».
+  - Con uno solo, la línea lleva su nombre.
+  - Los eventos son `github.repositorios_fuera`, `github.repositorios_en_seguimiento` y `github.repositorios_no_vistos`.
+- **server:** si `GITHUB_REPOS` nombra repositorios que el token no ve, deja un hito agrupado. Sale una vez por situación (ajuste `github.no_vistos`): reiniciar no lo repite. La consola avisa en cada consulta.
+- **server:** variable opcional `GITHUB_REPOS`, con repositorios `dueño/nombre` separados por coma.
+  - Zod la valida, y el error no muestra el valor.
+  - Vacía, se sigue todo lo que ve el token.
+  - Al arrancar, el registro dice qué repositorios sigue la fábrica.
+- **web:** en Actividad, un clic, o Enter o Espacio, despliega la lista de repositorios de esos hitos sin mover la cámara. Lleva `aria-expanded`.
+- **shared:** `LineaActividad` y `notificacion` llevan `repositorios`; mensaje nuevo `prs.retirados`.
+
+**Oficina sin conexión**
+- **web:** si se cae la conexión con el servidor, la insignia cambia de inmediato y los datos se mantienen 10 s (`MARGEN_SIN_CONEXION_MS`). Pasado el margen sin reconectar:
+  - el navegador borra de la memoria todo lo que vino del servidor;
+  - la oficina queda sin personajes y con los paneles vacíos;
+  - aparece el aviso «No hay conexión con el servidor».
+- **web:** al reconectar, la oficina vuelve sola con el estado completo. Un 401 o cerrar sesión borran los datos de inmediato.
+- **web:** sin datos, los contadores muestran «—», nunca 0. El reloj sigue, porque es la hora del navegador.
+- **web:** sin conexión se deshabilitan los botones que llaman al servidor: chat, bandeja, junta y «Pedirle algo».
+- **web:** en producción el aviso es neutro; la pista para arrancar el servidor solo aparece en desarrollo.
+
+### test
+- Vitest:
+  - 402 pruebas en el servidor (351 en la v0.10.0): seguimiento de repositorios, errores de GitHub, `GITHUB_REPOS`, hitos agrupados y el borrado de PRs sin tocar el historial de tarjetas.
+  - 15 en la web, que estrena Vitest: el margen sin conexión, el borrado, la reconexión, el 401 y los contadores en «—».
+
+### docs
+- README, LEEME y `.env.example`: `GITHUB_REPOS`, y que un token de permisos finos también lee los repositorios públicos. El LEEME explica cómo agregarla en el servidor.
+- `CLAUDE.md` describe la carpeta local `documentacion/`.
+
+### chore
+- `.gitignore` ignora `/documentacion/`, la documentación local de Johan.
+- Vitest como dependencia de desarrollo de `apps/web`.
+- Versión 0.10.1 en los `package.json` del monorepo.
+
 ## [v0.10.0] · 2026-10-25 · Fase 10: despliegue 24/7
 
 ### feat

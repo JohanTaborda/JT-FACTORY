@@ -59,6 +59,7 @@ export class AlmacenMemoria implements Almacen {
     Object.assign(this.ajustes, structuredClone(c.ajustes ?? {}));
     this.juntas = this.juntas.filter((j) => !c.borrar?.juntas?.includes(j.id));
     this.memorias = this.memorias.filter((m) => !c.borrar?.memorias?.includes(m.id));
+    this.prs = this.prs.filter((p) => !c.borrar?.prs?.some((b) => b.repo === p.repo && b.numero === p.numero));
   }
 }
 
@@ -109,6 +110,8 @@ export class GitFalso implements PuertoGit {
   falla = new Set<string>();
   /** Repositorios que responden 403 al token. */
   sinAcceso = new Set<string>();
+  /** Repositorios en los que GitHub rechaza el token (401) al leer sus PRs. */
+  invalido = new Set<string>();
   /** Error de la lista de repositorios (por ejemplo, 401 con un token inválido). */
   falloRepos: Error | null = null;
   huella = 'h1';
@@ -122,6 +125,7 @@ export class GitFalso implements PuertoGit {
     this.pedidos.push({ repo, desde });
     if (this.falla.has(repo)) throw new Error(`sin acceso a ${repo}`);
     if (this.sinAcceso.has(repo)) throw new ErrorAccesoGit('sin_acceso', 403, `GitHub no deja leer ${repo} (403).`);
+    if (this.invalido.has(repo)) throw new ErrorAccesoGit('invalido', 401, 'GitHub rechaza el token (401).');
     return structuredClone(this.prs[repo] ?? []);
   }
   token() {

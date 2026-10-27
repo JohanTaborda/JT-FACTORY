@@ -38,6 +38,17 @@ describe('consulta periódica', () => {
     expect(sincronizar).toHaveBeenCalledTimes(3);
     detener();
   });
+
+  it('los avisos de la consulta (GITHUB_REPOS, una lista vacía) quedan en el registro', async () => {
+    const avisos = ['GITHUB_REPOS: el token no ve johan/privado; no se sigue.'];
+    const registro: string[] = [];
+    const detener = iniciarScheduler({
+      sincronizar: async () => ({ repos: 1, prs: 0, errores: [], avisos }), revisarAlertas: () => {}, avisar: (m) => registro.push(m),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(registro).toEqual(['GitHub: GITHUB_REPOS: el token no ve johan/privado; no se sigue.']);
+    detener();
+  });
 });
 
 describe('tareas del servidor: respaldo nocturno y aviso de vida', () => {

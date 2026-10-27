@@ -4,6 +4,7 @@
 import type { Alertas, Decision, EstadoCi, LineaActividad, MensajeMundo, PullRequest } from '@jt/shared';
 import { decisionAlerta, decisionDelPr, decisionRevisarPr, masUrgente, ultimaAlerta } from '../decisions';
 import { alertaRespaldo, type EstadoRespaldo } from '../respaldos';
+import { ELECCION_FUERA_DE_SEGUIMIENTO } from './seguimiento';
 import {
   alertaAccesoClaude, alertaAccesoGithub, alertaPrsEstancados, alertaTokenPorVencer, alertaUsoPlan, CLAVES_ALERTA, prioridadRevisarPr,
   vuelveAlerta, type AccesoClaude, type AccesoGithub, type AlertaCalculada,
@@ -50,6 +51,8 @@ export interface Cambios {
   decisiones: Decision[];
   mensajes: MensajeMundo[];
   actividad: Omit<LineaActividad, 'id'>[];
+  /** PRs que se quitan de la base (los abiertos de un repositorio que salió del seguimiento). */
+  retirados?: Pick<PullRequest, 'repo' | 'numero' | 'url'>[];
 }
 
 const sinCambios = (): Cambios => ({ prs: [], decisiones: [], mensajes: [], actividad: [] });
@@ -79,7 +82,9 @@ function procesarPr(estado: EstadoOficina, remoto: PrRemoto, ctx: Contexto): Cam
   if (pr.estado === 'abierto') {
     // La tarjeta llega si no hay una pendiente y el PR es nuevo para la bandeja: no tenía tarjeta,
     // o la archivada recibió commits nuevos, se reabrió o dejó de ser borrador.
+    // También vuelve si su tarjeta se cerró porque el repositorio salió del seguimiento y volvió.
     const vuelve = !decision
+      || (decision.estado !== 'pendiente' && decision.eleccion === ELECCION_FUERA_DE_SEGUIMIENTO)
       || (decision.estado !== 'pendiente' && !!previo && (previo.sha !== pr.sha || previo.estado !== 'abierto' || !!previo.borrador));
     if (!pr.borrador && vuelve) {
       const nueva = decisionRevisarPr(pr, ctx.nuevoId(), ctx.ahora, prioridadRevisarPr(pr, ctx.ahora, ctx.alertas));
@@ -158,7 +163,7 @@ export interface OtrasFuentes {
 export function revisarAlertas(estado: EstadoOficina, ctx: Contexto, github?: AccesoGithub | null, otras: OtrasFuentes = {}): Cambios {
   const c = sinCambios();
   conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.prsEstancados, alertaPrsEstancados(estado.prs, ctx.ahora, ctx.alertas), ctx,
-    'Ya no hay PRs estancados: se fusionaron, se cerraron o pasaron a borrador en GitHub.');
+    'Ya no hay PRs estancados: se fusionaron, se cerraron, pasaron a borrador o su repositorio salió del seguimiento.');
   if (github) {
     conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.accesoGithub, alertaAccesoGithub(github), ctx, 'El token de GitHub volvió a funcionar.');
     conciliarAlerta(c, estado.decisiones, CLAVES_ALERTA.venceGithub, alertaTokenPorVencer('github', github, ctx.ahora, ctx.alertas), ctx,

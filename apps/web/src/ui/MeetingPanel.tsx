@@ -16,6 +16,7 @@ import { useVisual } from '@/store/visual';
 import { enviarMensajeJunta, terminarJunta } from '@/net/api';
 import { faseDe } from '@/net/modo';
 import { Avatar } from './Avatar';
+import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { Panel } from './Panel';
 import { textoCorregir } from './formato';
 import { BotonExpandir, Burbuja, ChatExpandible, Escribiendo, teclasDelCampo, useScrollPegado } from './chatComun';
@@ -47,6 +48,7 @@ export function MeetingPanel() {
   const areas = useMundo((s) => s.areas);
   const enSala = useVisual((s) => s.enSala);
   const respondiendo = useUi((s) => !!s.escribiendo.junta);
+  const sinServidor = useSinServidor();
   const aviso = useUi((s) => s.avisoChat.junta);
   const escribiendo = useUi((s) => s.escribiendo);
   const expandido = useUi((s) => s.chatExpandido);
@@ -86,7 +88,7 @@ export function MeetingPanel() {
   };
   const responder = (indice: number, autorId: string) => llenar(`@${nombre(autorId)} `, indice);
   const enviar = () => {
-    if (!texto.trim()) return;
+    if (!texto.trim() || sinServidor) return;
     void enviarMensajeJunta(texto, respondeA ?? undefined);
     setTexto('');
     setRespondeA(null);
@@ -212,15 +214,17 @@ export function MeetingPanel() {
               if (sugerencias.length && (e.key === 'Tab' || e.key === 'Enter')) { e.preventDefault(); e.stopPropagation(); elegir(sugerencias[0]); return; }
               teclasDelCampo(e);
             }}
-            disabled={!!faseDe('juntaChat')} placeholder={faseDe('juntaChat') ? `El chat de la junta se conecta en la fase ${faseDe('juntaChat')}` : 'Mensaje para la junta… (@ para mencionar)'}
+            disabled={sinServidor || !!faseDe('juntaChat')}
+            placeholder={faseDe('juntaChat') ? `El chat de la junta se conecta en la fase ${faseDe('juntaChat')}` : sinServidor ? SIN_SERVIDOR : 'Mensaje para la junta… (@ para mencionar)'}
             className={cn('border-white/10 bg-white/5 text-neutral-100 placeholder:text-neutral-500', expandido ? 'h-10 text-[14px]' : 'h-8 text-[12.5px]')} />
-          <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || respondiendo} aria-label="Enviar">
+          <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || respondiendo || sinServidor} aria-label="Enviar">
             <Send />
           </Button>
         </form>
       </ChatExpandible>
       <div className="px-2 pb-2">
-        <Button size="sm" className="h-8 w-full bg-red-500/85 text-[12px] font-semibold text-white hover:bg-red-500" onClick={terminarJunta}>
+        <Button size="sm" className="h-8 w-full bg-red-500/85 text-[12px] font-semibold text-white hover:bg-red-500" onClick={terminarJunta}
+          disabled={sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}>
           <DoorOpen /> Terminar junta
         </Button>
       </div>

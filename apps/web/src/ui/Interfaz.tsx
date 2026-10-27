@@ -3,7 +3,7 @@
 // paneles. Esc reduce el chat expandido, cierra el chat o la selección y vuelve a la vista general.
 import { useEffect } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { ordenarDecisiones, useMundo } from '@/store/mundo';
+import { avisoSinConexion, ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { Hud } from './Hud';
 import { DecisionCards } from './DecisionCards';
@@ -64,14 +64,20 @@ function PanelCentral() {
   return hayJunta && !personajeId ? <MeetingPanel /> : <SelectedPanel />;
 }
 
-/** Sin servidor todavía (y sin foto): un aviso en lugar de una oficina vacía sin explicación. */
+/**
+ * Sin servidor (al abrir la página o cuando sus datos se borraron por falta de conexión): un aviso
+ * en lugar de una oficina vacía sin explicación. La pista para arrancarlo es solo de desarrollo.
+ */
 function SinServidor() {
-  const visible = useMundo((s) => !DEMOSTRACION && !s.cargado && s.sesion === 'revisando' && s.conexion === 'sin_conexion');
+  const visible = useMundo((s) => !DEMOSTRACION && avisoSinConexion(s));
   if (!visible) return null;
   return (
     <div className="pointer-events-auto absolute top-1/2 left-1/2 z-40 w-[340px] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-neutral-900/90 p-4 text-center text-[12.5px] text-neutral-300 ring-1 ring-white/10 backdrop-blur-md">
       <p className="font-semibold text-neutral-100">No hay conexión con el servidor</p>
-      <p className="mt-1">Reintentando cada pocos segundos. Arráncalo con <code className="rounded bg-white/10 px-1">pnpm --filter server dev</code>.</p>
+      <p className="mt-1">
+        Reintentando cada pocos segundos.
+        {import.meta.env.DEV && <> Arráncalo con <code className="rounded bg-white/10 px-1">pnpm --filter server dev</code>.</>}
+      </p>
     </div>
   );
 }

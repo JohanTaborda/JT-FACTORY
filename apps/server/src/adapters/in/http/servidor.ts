@@ -13,7 +13,7 @@ import type { ResultadoSesion } from '../../../application/iniciar-sesion';
 import type { ResultadoDecision } from '../../../application/despachar-decision';
 import type { Salud } from '../../../application/salud';
 import type { TiempoRealWs } from '../../out/ws/tiempo-real';
-import { registrarWebhookGithub } from '../webhooks/github';
+import { registrarWebhookGithub, type ResultadoAviso } from '../webhooks/github';
 import { registrarRutasIA, type RutasIA } from './ia';
 
 export const COOKIE = 'jt_sesion';
@@ -26,7 +26,7 @@ export interface DepsServidor {
   consultas: { foto: () => FotoServidor; metricas: () => unknown; historial: () => { decisiones: Decision[] } };
   despacharDecision: (id: string, opcionId: string) => ResultadoDecision;
   iniciarSesion: (contrasena: string) => ResultadoSesion;
-  procesarEventoGithub: (evento: EventoGithub) => void;
+  procesarEventoGithub: (evento: EventoGithub) => ResultadoAviso;
   secretoSesion: string;
   secretoWebhook: string;
   /** En producción la cookie solo viaja por HTTPS. */
