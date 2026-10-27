@@ -97,8 +97,18 @@ interface MundoState {
 
   cargarFoto: (foto: FotoMundo) => void;
   aplicar: (m: MensajeMundo) => void;
+  /** Cambia la insignia. "en_linea" cancela el borrado pendiente; en Demostración solo sigue al navegador. */
   setConexion: (c: MundoState['conexion']) => void;
+  /** "requerida" (401 o cerrar sesión) borra de inmediato los datos del servidor. */
   setSesion: (s: MundoState['sesion']) => void;
+  /**
+   * El WebSocket con el servidor se cayó: la insignia cambia de inmediato y, si no reconecta antes de
+   * MARGEN_SIN_CONEXION_MS, se borran los datos del servidor para no mostrarlos congelados como si
+   * estuvieran vivos. Un microcorte no vacía la oficina.
+   */
+  perderConexion: () => void;
+  /** Borra de la memoria todo lo que vino del servidor: la oficina queda como al abrir la página sin él. */
+  olvidarServidor: () => void;
   /**
    * La escena avisa que un personaje en tránsito llegó a su destino: si llevaba trabajo a otra
    * área, ya lo dejó en la bandeja; si volvía, se sienta y sigue con lo que tenga pendiente.
@@ -124,6 +134,48 @@ const ALERTAS_VACIAS: Alertas = {
   colaMaxHoras: 24, prMaxDias: 2, decisionMaxHoras: 24, usoPlanAviso: 80, usoPlanPausa: 100, usoPlanTopeSemanal: 2_000_000, reintentosMax: 3, sentryUmbralUsuarios: 10, tokenAvisoDias: 30, respaldoNochesFallidas: 2,
 };
 
+/** Tiempo sin conexión con el servidor que se tolera antes de borrar sus datos de la memoria. */
+export const MARGEN_SIN_CONEXION_MS = 10_000;
+
+/** Todo lo que viene del servidor, vacío: así arranca la página y así queda al borrarlo. */
+const datosVacios = () => ({
+  cargado: false,
+  servidor: { github: 'ok' } as EstadoServidor,
+  consumo: null,
+  metricas: METRICAS_VACIAS,
+  niveles: null,
+  pendientes: {},
+  alertas: ALERTAS_VACIAS,
+  costos: { moneda: 'USD', costos: [] } as Costos,
+  ritmo: [],
+  prs: [],
+  issues: [],
+  areas: [],
+  personajes: {},
+  ahora: {},
+  decisiones: [],
+  actividad: [],
+  conversaciones: {},
+  junta: null,
+  juntasTerminadas: [],
+  peticiones: [],
+  hallazgos: [],
+  corridas: [],
+  repos: [],
+  puestoBase: {},
+  diferido: {},
+  previoJunta: {},
+  registro: {},
+  opiniones: {},
+}) satisfies Partial<MundoState>;
+
+/**
+ * El aviso «No hay conexión con el servidor»: sin datos y sin conexión, salvo que haga falta iniciar
+ * sesión (entonces se muestra el inicio de sesión). Fuera de la Demostración.
+ */
+export const avisoSinConexion = (s: Pick<MundoState, 'cargado' | 'sesion' | 'conexion'>) =>
+  !s.cargado && s.sesion !== 'requerida' && s.conexion === 'sin_conexion';
+
 let contador = 0;
 let secuencia = 0;
 const nuevoId = (p: string) => `${p}-${Date.now().toString(36)}-${(contador++).toString(36)}`;
@@ -141,6 +193,13 @@ export const useMundo = create<MundoState>()((set, get) => {
   });
   const nombreArea = (id: string) => get().areas.find((a) => a.id === id)?.nombre ?? id;
   const deLaCorrida = (corridaId?: string) => (corridaId ? ` ${numeroCorrida(corridaId)}` : '');
+
+  /** Borrado programado tras perder la conexión; se cancela al reconectar. */
+  let borrado: ReturnType<typeof setTimeout> | null = null;
+  const cancelarBorrado = () => {
+    if (borrado) clearTimeout(borrado);
+    borrado = null;
+  };
 
   /** Aplica un cambio de estado de una persona (ya sin diferir). Solo el estado: lo que hace va en "ahora". */
   const aplicarEstado = (m: EstadoMensaje) => {
@@ -182,68 +241,62 @@ export const useMundo = create<MundoState>()((set, get) => {
   };
 
   return {
-    cargado: false,
+    ...datosVacios(),
     conexion: 'sin_conexion',
-    servidor: { github: 'ok' },
-    consumo: null,
     sesion: 'revisando',
-    metricas: METRICAS_VACIAS,
-    niveles: null,
-    pendientes: {},
-    alertas: ALERTAS_VACIAS,
-    costos: { moneda: 'USD', costos: [] },
-    ritmo: [],
-    prs: [],
-    issues: [],
-    areas: [],
-    personajes: {},
-    ahora: {},
-    decisiones: [],
-    actividad: [],
-    conversaciones: {},
-    junta: null,
-    juntasTerminadas: [],
-    peticiones: [],
-    hallazgos: [],
-    corridas: [],
-    repos: [],
-    puestoBase: {},
-    diferido: {},
-    previoJunta: {},
-    registro: {},
-    opiniones: {},
 
-    cargarFoto: (foto) => set({
-      cargado: true,
-      conexion: 'en_linea',
-      servidor: foto.servidor ?? { github: 'ok' },
-      consumo: foto.consumo ?? null,
-      sesion: 'activa',
-      metricas: foto.metricas,
-      niveles: foto.niveles ?? null,
-      pendientes: foto.pendientes ?? {},
-      alertas: foto.alertas,
-      costos: foto.costos,
-      ritmo: foto.ritmo,
-      prs: foto.prs,
-      issues: foto.issues,
-      areas: foto.areas,
-      personajes: Object.fromEntries(foto.personajes.map((p) => [p.id, p])),
-      ahora: { ...foto.ahora },
-      decisiones: foto.decisiones,
-      actividad: [...foto.actividad].sort((a, b) => b.fecha.localeCompare(a.fecha)),
-      conversaciones: Object.fromEntries(foto.conversaciones.map((c) => [c.coordinadorId, c])),
-      junta: foto.junta ?? null,
-      peticiones: foto.peticiones,
-      hallazgos: foto.hallazgos,
-      corridas: foto.corridas,
-      repos: foto.repos,
-      puestoBase: Object.fromEntries(foto.personajes.filter((p) => p.puestoId).map((p) => [p.id, p.puestoId!])),
-      registro: Object.fromEntries(Object.entries(foto.ahora).map(([id, texto]) => [id, [{ fecha: ahora(), texto, orden: ++secuencia }]])),
-    }),
+    cargarFoto: (foto) => {
+      cancelarBorrado();
+      set({
+        cargado: true,
+        conexion: 'en_linea',
+        servidor: foto.servidor ?? { github: 'ok' },
+        consumo: foto.consumo ?? null,
+        sesion: 'activa',
+        metricas: foto.metricas,
+        niveles: foto.niveles ?? null,
+        pendientes: foto.pendientes ?? {},
+        alertas: foto.alertas,
+        costos: foto.costos,
+        ritmo: foto.ritmo,
+        prs: foto.prs,
+        issues: foto.issues,
+        areas: foto.areas,
+        personajes: Object.fromEntries(foto.personajes.map((p) => [p.id, p])),
+        ahora: { ...foto.ahora },
+        decisiones: foto.decisiones,
+        actividad: [...foto.actividad].sort((a, b) => b.fecha.localeCompare(a.fecha)),
+        conversaciones: Object.fromEntries(foto.conversaciones.map((c) => [c.coordinadorId, c])),
+        junta: foto.junta ?? null,
+        peticiones: foto.peticiones,
+        hallazgos: foto.hallazgos,
+        corridas: foto.corridas,
+        repos: foto.repos,
+        puestoBase: Object.fromEntries(foto.personajes.filter((p) => p.puestoId).map((p) => [p.id, p.puestoId!])),
+        registro: Object.fromEntries(Object.entries(foto.ahora).map(([id, texto]) => [id, [{ fecha: ahora(), texto, orden: ++secuencia }]])),
+      });
+    },
 
-    setConexion: (conexion) => set({ conexion }),
-    setSesion: (sesion) => set({ sesion }),
+    setConexion: (conexion) => {
+      if (conexion === 'en_linea') cancelarBorrado();
+      set({ conexion });
+    },
+    setSesion: (sesion) => {
+      if (sesion === 'requerida') get().olvidarServidor();
+      set({ sesion });
+    },
+
+    perderConexion: () => {
+      set({ conexion: 'sin_conexion' });
+      // Los reintentos y los cortes seguidos no alargan el margen: cuenta desde el primer corte.
+      if (borrado || !get().cargado) return;
+      borrado = setTimeout(() => { borrado = null; get().olvidarServidor(); }, MARGEN_SIN_CONEXION_MS);
+    },
+
+    olvidarServidor: () => {
+      cancelarBorrado();
+      set(datosVacios());
+    },
 
     aplicar: (m) => {
       const s = get();

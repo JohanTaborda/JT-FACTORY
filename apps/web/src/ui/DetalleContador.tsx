@@ -333,11 +333,22 @@ function SinFuente({ fase }: { fase: number }) {
   );
 }
 
+/** Sin conexión con el servidor: sus datos se borraron o todavía no llegan. */
+function SinDatos() {
+  return (
+    <p className="rounded-lg bg-white/5 px-3 py-3 text-[12.5px] text-neutral-300 ring-1 ring-white/8">
+      Sin conexión con el servidor: no hay datos. El contador muestra «—» hasta que vuelva la conexión.
+    </p>
+  );
+}
+
 export function DetalleContador() {
   const detalle = useUi((s) => s.detalle);
   const niveles = useNiveles();
   const pendientes = useMundo((s) => s.pendientes);
   const fase = detalle ? pendientes[detalle] : undefined;
+  // Sin datos del servidor no hay detalle que mostrar (el reloj es la hora del navegador).
+  const sinDatos = useMundo((s) => !s.cargado) && detalle !== 'fecha';
   return (
     <Dialog open={!!detalle} onOpenChange={(v) => !v && useUi.getState().abrirDetalle(null)}>
       <DialogContent
@@ -356,7 +367,9 @@ export function DetalleContador() {
               </DialogTitle>
               <DialogDescription className="text-neutral-400">{TITULO[detalle].descripcion}</DialogDescription>
             </DialogHeader>
-            <div className="max-h-[60vh] overflow-y-auto pr-1">{fase ? <SinFuente fase={fase} /> : CONTENIDO[detalle]()}</div>
+            <div className="max-h-[60vh] overflow-y-auto pr-1">
+              {sinDatos ? <SinDatos /> : fase ? <SinFuente fase={fase} /> : CONTENIDO[detalle]()}
+            </div>
           </>
         )}
       </DialogContent>

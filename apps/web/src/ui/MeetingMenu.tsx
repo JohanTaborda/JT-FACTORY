@@ -12,12 +12,14 @@ import { useUi } from '@/store/ui';
 import { convocarJunta, MAX_PARTICIPANTES } from '@/net/api';
 import { Avatar } from './Avatar';
 import { EtiquetaArea } from './DecisionCards';
+import { SIN_SERVIDOR, useSinServidor } from './conexion';
 
 export function MeetingMenu() {
   const abierto = useUi((s) => s.menuJunta);
   const areas = useMundo((s) => s.areas);
   const personajes = useMundo((s) => s.personajes);
   const activa = useMundo((s) => !!s.junta && s.junta.estado !== 'terminada');
+  const sinServidor = useSinServidor();
   const [elegidos, setElegidos] = useState<string[]>([]);
   const [tema, setTema] = useState('');
 
@@ -87,7 +89,8 @@ export function MeetingMenu() {
           <div className="flex gap-2">
             <Button variant="ghost" className="text-neutral-300 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cancelar</Button>
             {!activa && (
-              <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={!elegidos.length} onClick={convocar}>
+              <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={!elegidos.length || sinServidor}
+                title={sinServidor ? SIN_SERVIDOR : undefined} onClick={convocar}>
                 Convocar
               </Button>
             )}

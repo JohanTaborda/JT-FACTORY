@@ -1,10 +1,12 @@
 // Fuente de datos del mundo. En modo real pide la foto a GET /api/estado y después recibe los
 // cambios por WebSocket; si la conexión se cae, vuelve a pedir la foto y coloca a cada personaje
-// donde dice el estado. En modo Demostración carga la foto de ejemplo de la Etapa A, recalcula
+// donde dice el estado. Si no reconecta dentro del margen (MARGEN_SIN_CONEXION_MS), los datos del
+// servidor se borran de la memoria para no mostrarlos congelados. En modo Demostración carga la foto de ejemplo de la Etapa A, recalcula
 // las métricas en el navegador y reproduce el guion. El store y los componentes no cambian.
 
 import type { FotoServidor, MensajeMundo } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
+import { useUi } from '@/store/ui';
 import { numeroCorrida, pasoDe } from '@/carriles';
 import { areasOficina, personajesOficina } from '@/oficina';
 import { fotoMock } from '@/mock';
@@ -29,7 +31,17 @@ export function iniciarFuente() {
   if (iniciado) return;
   iniciado = true;
   if (DEMOSTRACION) iniciarDemostracion();
-  else void conectar();
+  else {
+    // Al borrar los datos del servidor (sin conexión pasado el margen, 401 o cerrar sesión), la
+    // interfaz cierra lo que los mostraba y la junta en vivo se descarta.
+    useMundo.subscribe((s, previo) => {
+      if (!previo.cargado || s.cargado) return;
+      useUi.getState().olvidarServidor();
+      juntaEnVivo.id = null;
+      juntaEnVivo.ultima = null;
+    });
+    void conectar();
+  }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -90,7 +102,8 @@ function abrirSocket() {
   ws.onclose = () => {
     if (socket !== ws) return;
     socket = null;
-    useMundo.getState().setConexion('sin_conexion');
+    // La insignia cambia ya; los datos se borran si no reconecta dentro del margen.
+    useMundo.getState().perderConexion();
     reintentar();
   };
 }

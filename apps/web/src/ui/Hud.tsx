@@ -13,6 +13,7 @@ import { cerrarSesion, verificarClaude } from '@/net/api';
 import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useUi, type Contador as IdContador } from '@/store/ui';
 import { Panel } from './Panel';
+import { textoContadores } from './contadores';
 import { fechaConAnio, fechaCorta } from './formato';
 import { useNiveles, useReloj, type Nivel } from './reglas';
 
@@ -22,23 +23,26 @@ const COLOR: Record<'rojo' | 'ambar', [string, string, string]> = {
   ambar: ['bg-amber-500/15 hover:bg-amber-500/22', 'text-amber-300', 'text-amber-200/90'],
 };
 
-/** Un contador lee su nivel con su propio id, así una regla no puede quedar en otro contador. */
+/**
+ * Un contador lee su nivel con su propio id, así una regla no puede quedar en otro contador. Su valor
+ * viene de textoContadores: «—» si su fuente se conecta en otra fase o si no hay datos del servidor.
+ */
 function Contador({ id, niveles, valor, extra, etiqueta, titulo, className }: {
   id: IdContador; niveles: Record<IdContador, Nivel>; valor: ReactNode; extra?: string; etiqueta: string; titulo?: string; className?: string;
 }) {
   const fase = useMundo((s) => s.pendientes[id]);
-  if (fase) {
-    valor = '—';
-    extra = undefined;
-    titulo = `${titulo ?? etiqueta}. Se conecta en la fase ${fase}.`;
-  }
-  const nivel = niveles[id];
+  // El reloj es la hora del navegador: sigue aunque no haya servidor.
+  const sinDatos = useMundo((s) => !s.cargado) && id !== 'fecha';
+  if (sinDatos) titulo = `${titulo ?? etiqueta}. Sin conexión con el servidor: no hay datos.`;
+  else if (fase) titulo = `${titulo ?? etiqueta}. Se conecta en la fase ${fase}.`;
+  const gris = sinDatos || !!fase;
+  const nivel = gris ? null : niveles[id];
   const [fondo, texto, chico] = nivel ? COLOR[nivel] : ['', 'text-white', 'text-neutral-400'];
   return (
     <button title={titulo} data-contador={id} data-nivel={nivel ?? ''} onClick={() => useUi.getState().abrirDetalle(id)}
       className={cn('pointer-events-auto flex min-w-[64px] flex-auto flex-col justify-center border-r border-white/8 px-2 py-1.5 text-left transition-colors last:border-r-0 hover:bg-white/8 2xl:min-w-[78px] 2xl:px-3',
         fondo, className)}>
-      <span className={cn('flex items-baseline gap-1 text-[14px] leading-tight font-bold whitespace-nowrap tabular-nums 2xl:text-[17px]', fase ? 'text-neutral-500' : texto)}>
+      <span className={cn('flex items-baseline gap-1 text-[14px] leading-tight font-bold whitespace-nowrap tabular-nums 2xl:text-[17px]', gris ? 'text-neutral-500' : texto)}>
         {valor}
         {extra && <span className={cn('truncate text-[10px] font-semibold 2xl:text-[11px]', chico)}>{extra}</span>}
       </span>
@@ -156,7 +160,10 @@ function EstadoServidorInsignia() {
 }
 
 export function Hud() {
-  const m = useMundo((s) => s.metricas);
+  const cargado = useMundo((s) => s.cargado);
+  const metricas = useMundo((s) => s.metricas);
+  const pendientes = useMundo((s) => s.pendientes);
+  const t = textoContadores({ cargado, metricas, pendientes });
   const niveles = useNiveles();
   const fecha = useReloj();
   const contemplar = useUi((s) => s.contemplar);
@@ -188,17 +195,17 @@ export function Hud() {
 
       <Panel className="min-w-0 flex-1 flex-row items-stretch overflow-hidden">
         <Contador id="fecha" niveles={niveles} valor={hora(fecha)} etiqueta={fechaCorta(fecha)} titulo="Hora real del servidor (Bogotá)" />
-        <Contador id="curso" niveles={niveles} valor={m.corridasEnCurso} extra={`· ${m.corridasEnCola} en cola`} etiqueta="En curso"
+        <Contador id="curso" niveles={niveles} {...t.curso} etiqueta="En curso"
           titulo="Corridas trabajando ahora y cuántas esperan en cola" />
-        <Contador id="prs" niveles={niveles} valor={m.prsPorRevisar} extra={m.prsPorRevisar ? `· ${m.prMasAntiguoDias} d` : undefined} etiqueta="PRs por revisar"
+        <Contador id="prs" niveles={niveles} {...t.prs} etiqueta="PRs por revisar"
           titulo="Pull requests listos que esperan que los fusiones (días del más antiguo)" />
-        <Contador id="entregado" niveles={niveles} valor={m.entregadoSemana} etiqueta="Entregado (semana)" titulo="PRs fusionados desde el lunes" />
-        <Contador id="errores" niveles={niveles} valor={m.erroresProduccion} extra={`· ${m.usuariosAfectados24h} usuarios`} etiqueta="Errores en producción"
+        <Contador id="entregado" niveles={niveles} {...t.entregado} etiqueta="Entregado (semana)" titulo="PRs fusionados desde el lunes" />
+        <Contador id="errores" niveles={niveles} {...t.errores} etiqueta="Errores en producción"
           titulo="Issues de Sentry abiertos sobre el umbral y usuarios afectados en 24 horas" />
-        <Contador id="hallazgos" niveles={niveles} valor={m.hallazgosAbiertos} extra={m.hallazgosCriticos ? `· ${m.hallazgosCriticos} crít.` : undefined} etiqueta="Hallazgos abiertos"
+        <Contador id="hallazgos" niveles={niveles} {...t.hallazgos} etiqueta="Hallazgos abiertos"
           titulo="Hallazgos de Auditoría sin resolver (críticos destacados)" />
-        <Contador id="uso" niveles={niveles} valor={`${m.usoPlanSemana}%`} etiqueta="Uso del plan" titulo="Consumo propio de la fábrica en la semana frente a su tope (no lo que queda del plan)" />
-        <Contador id="esperan" niveles={niveles} valor={m.esperanAJohan} etiqueta="Esperan a Johan" className="min-w-[84px] 2xl:min-w-[96px]"
+        <Contador id="uso" niveles={niveles} {...t.uso} etiqueta="Uso del plan" titulo="Consumo propio de la fábrica en la semana frente a su tope (no lo que queda del plan)" />
+        <Contador id="esperan" niveles={niveles} {...t.esperan} etiqueta="Esperan a Johan" className="min-w-[84px] 2xl:min-w-[96px]"
           titulo="Decisiones pendientes: ámbar si hay alguna; rojo si alguna es urgente o lleva más de 24 h" />
       </Panel>
 
