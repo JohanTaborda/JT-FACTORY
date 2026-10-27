@@ -15,11 +15,18 @@ const DATA = resolve(RAIZ_SERVIDOR, '../../data');
 /** Respaldos nocturnos por defecto: en el servidor, fuera del código; en el PC, dentro de data/ (ignorado por Git). */
 const RESPALDOS_PRODUCCION = '/var/backups/fabrica';
 
+/** Un repositorio de GitHub como dueño/nombre. */
+const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+
 const esquema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET debe tener al menos 32 caracteres (ver README).'),
   ADMIN_PASSWORD_HASH: z.string().startsWith('scrypt$', 'ADMIN_PASSWORD_HASH debe ser el hash de `pnpm crear-hash` (ejecútalo desde apps/server).'),
   GITHUB_TOKEN: z.string().default(''),
   GITHUB_WEBHOOK_SECRET: z.string().default(''),
+  /** Repositorios que se siguen (dueño/nombre, separados por coma). Sin valor, todos los que ve el token. */
+  GITHUB_REPOS: z.string().default('')
+    .transform((s) => s.split(',').map((r) => r.trim()).filter(Boolean))
+    .pipe(z.array(z.string().regex(REPO, 'GITHUB_REPOS debe tener repositorios dueño/nombre separados por coma (por ejemplo, JohanTaborda/factory-pruebas).'))),
   CLAUDE_CODE_OAUTH_TOKEN: z.string().default(''),
   CLAUDE_TOKEN_FECHA: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'CLAUDE_TOKEN_FECHA debe tener el formato AAAA-MM-DD (la fecha en que generaste el token).').optional(),
   PORT: z.coerce.number().int().positive().default(8787),

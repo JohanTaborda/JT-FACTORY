@@ -30,8 +30,12 @@ export interface CambiosAlmacen {
   consumo?: RegistroConsumo[];
   /** Ajustes del servidor por clave (por ejemplo, la última verificación de Claude). */
   ajustes?: Record<string, unknown>;
-  /** Lo que se borra, por id (por ejemplo, una junta eliminada y las memorias que dejó). */
-  borrar?: { juntas?: string[]; memorias?: string[] };
+  /**
+   * Lo que se borra: juntas y memorias por id (una junta eliminada y las memorias que dejó) y PRs
+   * por repositorio y número (los abiertos de un repositorio que salió del seguimiento). Las
+   * decisiones que citan un PR borrado no cambian: guardan su título y su enlace.
+   */
+  borrar?: { juntas?: string[]; memorias?: string[]; prs?: { repo: string; numero: number }[] };
 }
 
 export interface Almacen {

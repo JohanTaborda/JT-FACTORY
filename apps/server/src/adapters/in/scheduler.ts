@@ -24,7 +24,7 @@ export function iniciarScheduler({ sincronizar, revisarAlertas, avisar = () => {
     corriendo = true;
     try {
       const r = await sincronizar();
-      for (const e of r.errores) avisar(`GitHub: ${e}`);
+      for (const e of [...r.errores, ...(r.avisos ?? [])]) avisar(`GitHub: ${e}`);
     } catch (e) {
       avisar(`GitHub: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

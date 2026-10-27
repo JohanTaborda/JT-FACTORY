@@ -4,14 +4,14 @@
 // El webhook de Sentry (/webhooks/sentry) se conecta en la fase 13.
 import Fastify, { type FastifyRequest } from 'fastify';
 import type { EventoGithub } from '../../../domain/office/engine';
-import { registrarWebhookGithub } from './github';
+import { registrarWebhookGithub, type ResultadoAviso } from './github';
 
 /** GitHub manda avisos grandes (un PR con descripción larga); el puerto principal admite 1 MB. */
 const LIMITE_CUERPO = 5 * 1024 * 1024;
 
 export function crearServidorWebhooks({ secretoGithub, procesarEventoGithub, log = false }: {
   secretoGithub: string;
-  procesarEventoGithub: (evento: EventoGithub) => void;
+  procesarEventoGithub: (evento: EventoGithub) => ResultadoAviso;
   /** true: registro en la salida estándar; un destino propio en las pruebas. */
   log?: boolean | { write: (linea: string) => void };
 }) {

@@ -289,6 +289,12 @@ export const useMundo = create<MundoState>()((set, get) => {
         case 'pr.actualizado':
           set({ prs: upsert(s.prs, m.pr, (x) => x.repo === m.pr.repo && x.numero === m.pr.numero) });
           break;
+        case 'prs.retirados': {
+          // Su repositorio salió del seguimiento: dejan de contar (las métricas llegan aparte).
+          const urls = new Set(m.urls);
+          set({ prs: s.prs.filter((p) => !urls.has(p.url)) });
+          break;
+        }
         case 'issue.actualizado':
           set({ issues: upsert(s.issues, m.issue, (x) => x.id === m.issue.id) });
           break;

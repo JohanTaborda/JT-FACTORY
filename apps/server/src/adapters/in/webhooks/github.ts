@@ -59,10 +59,13 @@ export function eventoDesdeWebhook(nombre: string, payload: unknown): EventoGith
   return null;
 }
 
+/** Lo que contesta el caso de uso: `ignorado` con el repositorio si la fábrica no lo sigue. */
+export type ResultadoAviso = { ignorado?: string } | void;
+
 export function registrarWebhookGithub(app: FastifyInstance, { ruta = '/api/webhooks/github', secreto, procesar }: {
   ruta?: string;
   secreto: string;
-  procesar: (evento: EventoGithub) => void;
+  procesar: (evento: EventoGithub) => ResultadoAviso;
 }) {
   // Plugin encapsulado: solo esta ruta recibe el cuerpo crudo, que es lo que firma GitHub.
   app.register(async (sub) => {
@@ -79,7 +82,12 @@ export function registrarWebhookGithub(app: FastifyInstance, { ruta = '/api/webh
       try { payload = JSON.parse(cuerpo.toString('utf8')); } catch { return reply.code(400).send({ error: 'JSON inválido.' }); }
       const evento = eventoDesdeWebhook(nombre, payload);
       if (!evento) return reply.code(202).send({ ok: true, ignorado: nombre });
-      procesar(evento);
+      const resultado = procesar(evento);
+      if (resultado?.ignorado) {
+        // Solo el nombre del repositorio: nunca el contenido del aviso.
+        req.log.info(`Webhook de GitHub ignorado: ${resultado.ignorado} no está en seguimiento.`);
+        return reply.code(202).send({ ok: true, ignorado: 'repositorio' });
+      }
       return { ok: true };
     });
   });

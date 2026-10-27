@@ -7,12 +7,14 @@ import type { DepsOficina } from './dependencias';
 /** Guarda los cambios del motor y los publica, con las métricas recalculadas. */
 export function aplicarCambios(deps: DepsOficina, cambios: Cambios, evento?: { tipo: string; payload: unknown }) {
   const { almacen, publicador, reloj, alertas, nuevoId } = deps;
-  if (!cambios.prs.length && !cambios.decisiones.length && !cambios.mensajes.length) return;
+  const retirados = cambios.retirados ?? [];
+  if (!cambios.prs.length && !cambios.decisiones.length && !cambios.mensajes.length && !retirados.length) return;
   almacen.guardar({
     prs: cambios.prs,
     decisiones: cambios.decisiones,
     actividad: cambios.actividad.map((a) => ({ ...a, id: `a-${nuevoId()}` })),
     eventos: evento ? [{ ...evento, fecha: reloj.ahora() }] : [],
+    ...(retirados.length ? { borrar: { prs: retirados.map(({ repo, numero }) => ({ repo, numero })) } } : {}),
   });
   for (const m of cambios.mensajes) publicador.publicar(m);
   publicador.publicar({ tipo: 'metricas.actualizadas', ...contadores(almacen, reloj.ahora(), alertas) });

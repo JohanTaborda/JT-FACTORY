@@ -91,6 +91,8 @@ export type MensajeMundo =
   | { tipo: 'personaje.ahora'; id: string; ahora: string | null; corridaId?: string | null }
   | { tipo: 'corrida.actualizada'; corrida: Corrida }
   | { tipo: 'pr.actualizado'; pr: PullRequest }
+  /** PRs abiertos de un repositorio que salió del seguimiento: dejan de contar (los fusionados se quedan). */
+  | { tipo: 'prs.retirados'; urls: string[] }
   | { tipo: 'issue.actualizado'; issue: IssueSentry }
   | { tipo: 'decision.nueva'; decision: Decision }
   /** Cambió una decisión pendiente, por ejemplo Juan la subió de prioridad. */
