@@ -80,6 +80,7 @@ export function crearAlmacenSqlite(ruta: string): AlmacenSqlite {
         for (const r of c.consumo ?? []) tx.insert(t.consumo).values({ ...r, personajeId: r.personajeId ?? null }).run();
         if (c.borrar?.juntas?.length) tx.delete(t.juntas).where(inArray(t.juntas.id, c.borrar.juntas)).run();
         if (c.borrar?.memorias?.length) tx.delete(t.memorias).where(inArray(t.memorias.id, c.borrar.memorias)).run();
+        for (const p of c.borrar?.prs ?? []) tx.delete(t.prs).where(and(eq(t.prs.repo, p.repo), eq(t.prs.numero, p.numero))).run();
         for (const [clave, valor] of Object.entries(c.ajustes ?? {})) {
           tx.insert(t.ajustes).values({ clave, valor }).onConflictDoUpdate({ target: t.ajustes.clave, set: { valor } }).run();
         }

@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { enviarMensaje, pedirOpinion } from '@/net/api';
+import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { faseDe } from '@/net/modo';
 import { BotonExpandir, Burbuja, ChatExpandible, Escribiendo, teclasDelCampo, useScrollPegado } from './chatComun';
 
@@ -54,6 +55,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
   const opinando = useUi((s) => !!s.opinando[coordinadorId]);
   const aviso = useUi((s) => s.avisoChat[coordinadorId]);
   const expandido = useUi((s) => s.chatExpandido);
+  const sinServidor = useSinServidor();
   const [texto, setTexto] = useState('');
 
   const scroll = useScrollPegado();
@@ -71,7 +73,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
   const esperando = escribiendo && (opinando || !enCurso || !enCurso.m.texto);
 
   const enviar = () => {
-    if (!texto.trim()) return;
+    if (!texto.trim() || sinServidor) return;
     void enviarMensaje(coordinadorId, texto);
     setTexto('');
     scroll.pegar();
@@ -86,7 +88,7 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
           </Button>
           <span className={cn('font-semibold text-neutral-200', expandido ? 'text-[13.5px]' : 'text-[11.5px]')}>Chat con {c?.nombre}</span>
           <Button size="xs" variant="ghost" className="ml-auto text-[10.5px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white"
-            disabled={escribiendo || !!faseDe('opinion')} title="Evalúa lo que escribiste en el campo o, si está vacío, tu último mensaje"
+            disabled={escribiendo || sinServidor || !!faseDe('opinion')} title={sinServidor ? SIN_SERVIDOR : 'Evalúa lo que escribiste en el campo o, si está vacío, tu último mensaje'}
             onClick={() => { void pedirOpinion(coordinadorId, texto); setTexto(''); scroll.pegar(); }}>
             <Sparkles /> Opinión formal
           </Button>
@@ -108,9 +110,10 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
         </div>
         <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
           <Input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclasDelCampo}
-            disabled={!!faseDe('chat')} placeholder={faseDe('chat') ? `El chat se conecta en la fase ${faseDe('chat')}` : `Mensaje para ${c?.nombre}…`}
+            disabled={sinServidor || !!faseDe('chat')}
+            placeholder={faseDe('chat') ? `El chat se conecta en la fase ${faseDe('chat')}` : sinServidor ? SIN_SERVIDOR : `Mensaje para ${c?.nombre}…`}
             className={cn('border-white/10 bg-white/5 text-neutral-100 placeholder:text-neutral-500', expandido ? 'h-10 text-[14px]' : 'h-8 text-[12.5px]')} />
-          <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || escribiendo} aria-label="Enviar">
+          <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || escribiendo || sinServidor} aria-label="Enviar">
             <Send />
           </Button>
         </form>

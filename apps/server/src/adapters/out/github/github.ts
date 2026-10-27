@@ -84,8 +84,9 @@ export function aPrRemoto(repo: string, pr: PrApi, ci?: EstadoCi): PrRemoto {
 }
 
 /** `secreto` firma la huella del token (SESSION_SECRET): así la huella no sirve fuera del servidor. */
-export function crearGitGithub(token: string, secreto: string): PuertoGit {
-  const octokit = new Octokit({ auth: token, userAgent: 'jt-factory' });
+export function crearGitGithub(token: string, secreto: string, { fetch }: { fetch?: typeof globalThis.fetch } = {}): PuertoGit {
+  // `fetch` solo lo cambian las pruebas, para simular GitHub sin red.
+  const octokit = new Octokit({ auth: token, userAgent: 'jt-factory', ...(fetch ? { request: { fetch } } : {}) });
   const huella = huellaToken(token, secreto);
   let vence: string | undefined;
   // Cada respuesta (también las de error) trae el vencimiento del token si lo tiene.

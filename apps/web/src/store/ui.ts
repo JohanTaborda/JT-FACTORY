@@ -70,6 +70,8 @@ interface UiState {
 
   setAclaracionesJunta: (v: boolean) => void;
   setRevisandoJunta: (v: boolean) => void;
+  /** Se borraron los datos del servidor: cierra la selección, el chat y los diálogos que los mostraban. */
+  olvidarServidor: () => void;
 }
 
 export const useUi = create<UiState>()((set) => ({
@@ -127,4 +129,10 @@ export const useUi = create<UiState>()((set) => ({
 
   setAclaracionesJunta: (aclaracionesJunta) => set({ aclaracionesJunta }),
   setRevisandoJunta: (revisandoJunta) => set({ revisandoJunta }),
+  olvidarServidor: () => set((s) => ({
+    personajeId: null, areaId: null, chatAbierto: false, chatExpandido: false, tablero: null, hoverId: null,
+    menuJunta: false, briefAbierto: null, detalle: null, juntaAbierta: null, conversacionAbierta: null,
+    escribiendo: {}, opinando: {}, avisoChat: {}, revisandoJunta: false,
+    foco: { tipo: 'general' }, focoVersion: s.focoVersion + 1,
+  })),
 }));

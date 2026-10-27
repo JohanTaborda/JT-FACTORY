@@ -44,6 +44,24 @@ describe('configuración del entorno', () => {
     }
   });
 
+  it('GITHUB_REPOS: sin valor, lista vacía (se siguen todos); con valores, dueño/nombre separados por coma', () => {
+    expect(validarEntorno(MINIMO).GITHUB_REPOS).toEqual([]);
+    expect(validarEntorno({ ...MINIMO, GITHUB_REPOS: ' JohanTaborda/factory-pruebas , JohanTaborda/Iush-Mentor,, ' }).GITHUB_REPOS)
+      .toEqual(['JohanTaborda/factory-pruebas', 'JohanTaborda/Iush-Mentor']);
+    expect(validarEntorno({ ...MINIMO, GITHUB_REPOS: 'johan/registro_vehiculos.v2' }).GITHUB_REPOS).toEqual(['johan/registro_vehiculos.v2']);
+  });
+
+  it('GITHUB_REPOS con un nombre que no es dueño/nombre no se acepta (el error no muestra el valor)', () => {
+    for (const malo of ['factory-pruebas', 'johan/a/b', 'https://github.com/johan/a', 'johan/con espacio']) {
+      expect(() => validarEntorno({ ...MINIMO, GITHUB_REPOS: malo })).toThrow(/GITHUB_REPOS/);
+    }
+    try {
+      validarEntorno({ ...MINIMO, GITHUB_REPOS: 'nombre-raro-xyz' });
+    } catch (e) {
+      expect(String(e)).not.toContain('nombre-raro-xyz');
+    }
+  });
+
   it('un puerto de webhooks inválido o igual al de la oficina no se acepta', () => {
     expect(() => validarEntorno({ ...MINIMO, PUERTO_WEBHOOKS: 'abc' })).toThrow(/PUERTO_WEBHOOKS/);
     expect(() => validarEntorno({ ...MINIMO, PORT: '3001', PUERTO_WEBHOOKS: '3001' })).toThrow(/PUERTO_WEBHOOKS/);

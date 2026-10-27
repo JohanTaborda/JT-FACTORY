@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ALERTAS, AHORA, decision, ids, prGuardado, prRemoto } from '../../../test/datos';
 import type { Decision } from '@jt/shared';
 import { procesarEventoGithub, revisarAlertas, type EstadoOficina } from './engine';
+import { ELECCION_FUERA_DE_SEGUIMIENTO, motivoFueraDeSeguimiento } from './seguimiento';
 
 const vacio = (): EstadoOficina => ({ prs: [], decisiones: [] });
 const ctx = (inicial = false) => ({ ahora: AHORA, alertas: ALERTAS, nuevoId: ids(), inicial });
@@ -98,6 +99,26 @@ describe('motor: tarjeta archivada', () => {
     expect(c.decisiones).toHaveLength(1);
     expect(c.decisiones[0]).toMatchObject({ id: 'd-1', estado: 'pendiente', creada: AHORA });
     expect(c.mensajes.map((m) => m.tipo)).toContain('decision.nueva');
+  });
+});
+
+describe('motor: repositorio que vuelve al seguimiento', () => {
+  // La tarjeta se cerró cuando el repositorio salió y su PR abierto se retiró de la base.
+  const cerrada = () => ({
+    prs: [],
+    decisiones: [decision({ id: 'd-vieja', estado: 'cerrada', eleccion: ELECCION_FUERA_DE_SEGUIMIENTO, resueltaEn: AHORA, resultado: motivoFueraDeSeguimiento('johan/prueba') })],
+  });
+
+  it('su PR abierto vuelve a tener tarjeta, como uno nuevo, aunque no haya cambiado de commit', () => {
+    const c = procesarEventoGithub(cerrada(), { tipo: 'pr', pr: prRemoto() }, ctx(true));
+    expect(c.prs).toHaveLength(1);
+    expect(c.decisiones).toHaveLength(1);
+    expect(c.decisiones[0]).toMatchObject({ estado: 'pendiente', prUrl: 'https://github.com/johan/prueba/pull/7' });
+    expect(c.decisiones[0].id).not.toBe('d-vieja');
+  });
+
+  it('cargado como la primera sincronización: sin hitos viejos en Actividad', () => {
+    expect(procesarEventoGithub(cerrada(), { tipo: 'pr', pr: prRemoto() }, ctx(true)).actividad).toEqual([]);
   });
 });
 
@@ -210,9 +231,15 @@ describe('motor: alerta de PRs estancados', () => {
   it('si los PRs se fusionan o cierran en GitHub, la alerta pendiente queda cerrada con su motivo', () => {
     const d = alertas(revisarAlertas({ prs: [viejo(1)], decisiones: [] }, ctx()).decisiones)[0];
     const c = revisarAlertas({ prs: [{ ...viejo(1), estado: 'fusionado', fusionado: AHORA }], decisiones: [d] }, ctx());
-    const motivo = 'Ya no hay PRs estancados: se fusionaron, se cerraron o pasaron a borrador en GitHub.';
+    const motivo = 'Ya no hay PRs estancados: se fusionaron, se cerraron, pasaron a borrador o su repositorio salió del seguimiento.';
     expect(c.decisiones).toEqual([{ ...d, estado: 'cerrada', resueltaEn: AHORA, resultado: motivo }]);
     expect(c.mensajes).toEqual([{ tipo: 'decision.resuelta', id: d.id, estado: 'cerrada', resultado: motivo, resueltaEn: AHORA }]);
+  });
+
+  it('si el repositorio de los PRs estancados sale del seguimiento (ya no están), la alerta se cierra con el mismo motivo', () => {
+    const d = alertas(revisarAlertas({ prs: [viejo(1)], decisiones: [] }, ctx()).decisiones)[0];
+    const c = revisarAlertas({ prs: [], decisiones: [d] }, ctx());
+    expect(c.decisiones[0]).toMatchObject({ id: d.id, estado: 'cerrada', resultado: expect.stringContaining('su repositorio salió del seguimiento') });
   });
 
   it('después de cerrada, si otro PR pasa el umbral llega una alerta nueva', () => {

@@ -201,6 +201,7 @@ Guarda con Ctrl+O y Enter, y sal con Ctrl+X. `ADMIN_PASSWORD_HASH` se agrega en 
 
 - Nunca agregues `ANTHROPIC_API_KEY`.
 - `FABRICA_ENV_FILE`, `NODE_ENV` y `CLAUDE_CONFIG_DIR` no van aquí: los pone el servicio.
+- `GITHUB_REPOS` elige qué repositorios sigue la fábrica. Agrégala después del primer despliegue, como explica "Mantenimiento".
 
 ## 7. Primer despliegue
 
@@ -360,3 +361,14 @@ sudo ACTUALIZAR_NODE=1 bash /opt/fabrica/app/scripts/servidor/preparar-servidor.
 sudo -u fabrica nano /opt/fabrica/config/.env
 sudo systemctl restart fabrica
 ```
+
+**Elegir qué repositorios sigue la fábrica (`GITHUB_REPOS`).** Un token de permisos finos también lee los repositorios públicos ("Also includes public repositories (read-only)"): los tuyos y aquellos donde colaboras, aunque no los elijas. El token da el permiso; `GITHUB_REPOS` elige qué se sigue. Sin ella, se sigue todo lo que ve el token.
+
+- Agrega en el `.env` una línea con los repositorios `dueño/nombre` separados por coma, por ejemplo `GITHUB_REPOS=JohanTaborda/factory-pruebas,JohanTaborda/Iush-Mentor`. Luego reinicia con los mismos dos comandos de arriba (`nano` y `sudo systemctl restart fabrica`).
+- Al arrancar, el registro dice `GITHUB_REPOS: la fábrica solo sigue …`.
+- Si pusiste uno que el token no ve, ese repositorio no se sigue. El registro lo avisa en cada consulta, y Actividad lo avisa una sola vez mientras la situación no cambie.
+- Un repositorio que sale (de la lista o del token) queda **fuera de seguimiento**: sus tarjetas pendientes se cierran con el motivo en el historial y sus PRs abiertos dejan de contar en "PRs por revisar". Los fusionados siguen contando en "Entregado (semana)".
+- En Actividad queda una sola línea por cambio, por ejemplo «3 repositorios fuera de seguimiento». Con un clic se despliegan los nombres.
+- Si lo vuelves a agregar, vuelve con sus PRs abiertos y sus tarjetas.
+- Los webhooks de un repositorio que no se sigue se responden con 202 sin cambiar nada.
+- Para seguir todos otra vez, borra la línea (o déjala vacía) y reinicia.

@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { createServer, type Server } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EventoGithub } from '../../../domain/office/engine';
+import type { ResultadoAviso } from './github';
 import { crearServidorWebhooks, escucharWebhooks } from './servidor';
 
 const SECRETO = 'secreto-de-prueba';
@@ -20,12 +21,13 @@ interface Montado { app: ReturnType<typeof crearServidorWebhooks>; recibidos: Ev
 let abierto: Montado | null = null;
 afterEach(async () => { await abierto?.app.close(); abierto = null; });
 
-function montar(): Montado {
+/** `responder`: lo que contesta el caso de uso (por defecto, que lo procesó). */
+function montar(responder: (e: EventoGithub) => ResultadoAviso = () => ({})): Montado {
   const recibidos: EventoGithub[] = [];
   const registro: string[] = [];
   const app = crearServidorWebhooks({
     secretoGithub: SECRETO,
-    procesarEventoGithub: (e) => { recibidos.push(e); },
+    procesarEventoGithub: (e) => { recibidos.push(e); return responder(e); },
     log: { write: (linea: string) => { registro.push(linea); } },
   });
   return (abierto = { app, recibidos, registro });
@@ -86,6 +88,17 @@ describe('puerto de webhooks (lo único que publica Tailscale Funnel)', () => {
     expect(registro).not.toContain(firma.slice(7));
     expect(registro).not.toContain(firmar('otro').slice(7));
     expect(registro.toLowerCase()).not.toContain('x-hub-signature');
+  });
+
+  it('un aviso de un repositorio que la fábrica no sigue: 202 sin cambiar nada, y una línea con su nombre (sin el contenido)', async () => {
+    const s = montar((e) => ({ ignorado: e.tipo === 'pr' ? e.pr.repo : e.repo }));
+    const cuerpo = pr('TITULO-PRIVADO');
+    const r = await enviar(s, '/webhooks/github', cuerpo, firmar(cuerpo));
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual({ ok: true, ignorado: 'repositorio' });
+    const registro = s.registro.join('\n');
+    expect(registro).toContain('Webhook de GitHub ignorado: johan/prueba no está en seguimiento.');
+    expect(registro).not.toContain('TITULO-PRIVADO');
   });
 });
 

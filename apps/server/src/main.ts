@@ -13,6 +13,7 @@ import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRespaldarBase } from './application/respaldar-base';
 import { crearRevisarAlertas } from './application/revisar-alertas';
 import { crearSalud } from './application/salud';
+import { crearRecibirAvisoGithub, crearSeguimientoRepos } from './application/seguimiento-repos';
 import { crearSincronizarGithub } from './application/sincronizar-github';
 import { verificarHash } from './adapters/in/http/contrasena';
 import { crearServidor } from './adapters/in/http/servidor';
@@ -47,6 +48,9 @@ const deps = {
   coordinadorDe: (areaId: keyof typeof coordinadores) => coordinadores[areaId] ?? null,
 };
 const procesar = crearProcesarEventoPr(deps);
+// Los repositorios que se siguen (GITHUB_REPOS limita los que ve el token); los webhooks de los demás se ignoran.
+const seguimiento = crearSeguimientoRepos(deps);
+const recibirAviso = crearRecibirAvisoGithub({ procesar, seguimiento });
 const monitor = crearMonitorGithub({ publicador: tiempoReal, tieneToken: !!config.GITHUB_TOKEN });
 
 // Claude con el token del plan. Sin token, o con una ANTHROPIC_API_KEY en el entorno, no hay IA.
@@ -71,7 +75,7 @@ const { app } = crearServidor({
   consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos, servidor: monitor.servidor }),
   despacharDecision: crearDespacharDecision(deps),
   iniciarSesion: crearIniciarSesion({ reloj: relojReal, verificar: (c) => verificarHash(c, adminHash) }),
-  procesarEventoGithub: (e) => { procesar(e); },
+  procesarEventoGithub: recibirAviso,
   secretoSesion: config.SESSION_SECRET,
   secretoWebhook: config.GITHUB_WEBHOOK_SECRET,
   produccion: config.NODE_ENV === 'production',
@@ -92,6 +96,7 @@ const detener = config.GITHUB_TOKEN
   ? iniciarScheduler({
     sincronizar: crearSincronizarGithub({
       git: crearGitGithub(config.GITHUB_TOKEN, config.SESSION_SECRET), almacen, reloj: relojReal, procesar, monitor,
+      seguimiento, lista: config.GITHUB_REPOS,
     }),
     revisarAlertas,
     avisar: (m) => app.log.warn(m),
@@ -100,11 +105,12 @@ const detener = config.GITHUB_TOKEN
     sincronizar: async () => ({ repos: 0, prs: 0, errores: [] }), revisarAlertas,
   }));
 
+if (config.GITHUB_REPOS.length) app.log.info(`GITHUB_REPOS: la fábrica solo sigue ${config.GITHUB_REPOS.join(', ')}.`);
 if (!config.GITHUB_WEBHOOK_SECRET) app.log.warn('Webhook de GitHub desactivado: falta GITHUB_WEBHOOK_SECRET.');
 if (config.carpetaWeb && !carpetaWeb) app.log.error(`No está la web compilada en ${config.carpetaWeb}: ejecuta pnpm build.`);
 
 // Puerto aparte, solo con los webhooks: es el único al que llega Tailscale Funnel desde internet.
-const webhooks = crearServidorWebhooks({ secretoGithub: config.GITHUB_WEBHOOK_SECRET, procesarEventoGithub: (e) => { procesar(e); }, log: true });
+const webhooks = crearServidorWebhooks({ secretoGithub: config.GITHUB_WEBHOOK_SECRET, procesarEventoGithub: recibirAviso, log: true });
 
 // Respaldo nocturno de la base (3:00 de Bogotá) y aviso de vida a Healthchecks.io cada 5 minutos.
 const respaldar = crearRespaldarBase(

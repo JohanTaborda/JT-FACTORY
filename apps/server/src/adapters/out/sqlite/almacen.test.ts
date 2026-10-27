@@ -38,6 +38,27 @@ describe('almacén SQLite', () => {
     expect(a.leerDecisiones()).toEqual([decision({ estado: 'archivada' })]);
   });
 
+  it('borra PRs por repo y número sin tocar las decisiones que los citan (sin cascada: el historial queda completo)', () => {
+    const a = abrir();
+    const otro = 'https://github.com/johan/queda/pull/1';
+    a.guardar({
+      prs: [prGuardado(), prGuardado({ numero: 8, estado: 'fusionado', fusionado: AHORA }), prGuardado({ repo: 'johan/queda', numero: 1, url: otro })],
+      decisiones: [decision()],
+    });
+    const cerrada = decision({
+      estado: 'cerrada', eleccion: 'fuera_de_seguimiento', resueltaEn: AHORA,
+      resultado: 'El repositorio johan/prueba ya no está en el seguimiento de la fábrica.',
+    });
+    a.guardar({ decisiones: [cerrada], borrar: { prs: [{ repo: 'johan/prueba', numero: 7 }] } });
+    expect(a.leerPrs().map((p) => `${p.repo}#${p.numero}`)).toEqual(['johan/prueba#8', 'johan/queda#1']);
+    // La tarjeta cerrada sigue con su título, su motivo y el enlace al PR.
+    expect(a.leerHistorial(10)).toEqual([cerrada]);
+    expect(a.leerHistorial(10)[0]).toMatchObject({
+      titulo: 'PR #7: Agregar botón de exportar', prUrl: 'https://github.com/johan/prueba/pull/7',
+      resultado: 'El repositorio johan/prueba ya no está en el seguimiento de la fábrica.',
+    });
+  });
+
   it('Actividad sale de la más reciente a la más vieja, con límite', () => {
     const a = abrir();
     const linea = (n: number) => ({ id: `a-${n}`, fecha: AHORA, areaId: 'devsecops' as const, texto: `línea ${n}` });

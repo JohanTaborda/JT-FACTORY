@@ -18,6 +18,7 @@ import { cargarHistorialJuntas, cargarJunta, eliminarJunta, generarResumenJunta 
 import { DEMOSTRACION } from '@/net/modo';
 import { Avatar } from './Avatar';
 import { EtiquetaArea } from './DecisionCards';
+import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { fechaCorta } from './formato';
 import { TextoConPropuestas } from './chatComun';
 
@@ -68,6 +69,7 @@ function MenuJunta({ x, y, cerrar, alEliminar }: { x: number; y: number; cerrar:
 /** Confirmación: tema, fecha y qué se borra. */
 function ConfirmarEliminar({ j, cerrar }: { j: JuntaEnHistorial | null; cerrar: () => void }) {
   const [borrando, setBorrando] = useState(false);
+  const sinServidor = useSinServidor();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setError(null); }, [j]);
   const eliminar = async () => {
@@ -95,7 +97,8 @@ function ConfirmarEliminar({ j, cerrar }: { j: JuntaEnHistorial | null; cerrar: 
             {error && <p className="text-[12px] text-amber-300">{error}</p>}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" className="text-neutral-200 ring-1 ring-white/15 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cancelar</Button>
-              <Button size="sm" className="bg-red-500/90 font-semibold text-white hover:bg-red-500" disabled={borrando} onClick={() => void eliminar()}>
+              <Button size="sm" className="bg-red-500/90 font-semibold text-white hover:bg-red-500" disabled={borrando || sinServidor}
+                title={sinServidor ? SIN_SERVIDOR : undefined} onClick={() => void eliminar()}>
                 <Trash2 /> {borrando ? 'Eliminando…' : 'Eliminar'}
               </Button>
             </div>
@@ -182,6 +185,7 @@ export function JuntaDialog() {
   const [junta, setJunta] = useState<Junta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pidiendo, setPidiendo] = useState(false);
+  const sinServidor = useSinServidor();
   useEffect(() => {
     if (!id) { setJunta(null); setError(null); return; }
     let vigente = true;
@@ -269,8 +273,8 @@ export function JuntaDialog() {
                   : <span className="flex min-w-0 flex-1 items-center gap-1.5"><CircleDashed className="size-3.5 shrink-0" /> {junta.resumenMotivo ?? 'Esta junta no tiene resumen.'}</span>}
                 {junta.resumenEstado !== 'generando' && hablaron && (
                   <Button size="sm" className="ml-auto h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90"
-                    disabled={pidiendo || DEMOSTRACION} onClick={() => void generar()}
-                    title={DEMOSTRACION ? 'En la Demostración no se generan resúmenes' : 'Una llamada con Haiku 5.5 (esfuerzo bajo); cuenta en el uso del plan'}>
+                    disabled={pidiendo || DEMOSTRACION || sinServidor} onClick={() => void generar()}
+                    title={DEMOSTRACION ? 'En la Demostración no se generan resúmenes' : sinServidor ? SIN_SERVIDOR : 'Una llamada con Haiku 5.5 (esfuerzo bajo); cuenta en el uso del plan'}>
                     <Sparkles /> {pidiendo ? 'Pidiendo…' : 'Generar resumen'}
                   </Button>
                 )}

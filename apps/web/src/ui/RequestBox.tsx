@@ -16,6 +16,7 @@ import { useUi } from '@/store/ui';
 import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId } from '@/carriles';
 import { carrilParaTexto, enviarPedido } from '@/net/api';
 import { faseDe } from '@/net/modo';
+import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { Panel } from './Panel';
 
 const EJEMPLO: Record<CarrilId, string> = {
@@ -61,6 +62,7 @@ function FichaAdjunto({ ficha, icono, onQuitar }: { ficha: Ficha; icono: 'zip' |
 
 export function RequestBox() {
   const repos = useMundo((s) => s.repos);
+  const sinServidor = useSinServidor();
   const [texto, setTexto] = useState('');
   const [modo, setModo] = useState<Peticion['modo']>('nuevo');
   const [carril, setCarril] = useState<CarrilId | null>(null);
@@ -206,8 +208,8 @@ export function RequestBox() {
             <Checkbox checked={revisar} onCheckedChange={(v) => setRevisar(v === true)} />
             Revisar brief antes de enviar
           </label>
-          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || !!faseDe('peticiones')}
-            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : undefined} onClick={enviar}>
+          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || !!faseDe('peticiones') || sinServidor}
+            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : undefined} onClick={enviar}>
             <Send /> Enviar a la oficina
           </Button>
         </div>

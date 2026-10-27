@@ -1,8 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { ErrorAccesoGit } from '../../../ports/git';
-import { aPrRemoto, ciDeEjecuciones, errorDeAcceso, huellaToken, venceDeEncabezado } from './github';
+import { aPrRemoto, ciDeEjecuciones, crearGitGithub, errorDeAcceso, huellaToken, venceDeEncabezado } from './github';
 
 const run = (workflow_id: number, run_number: number, status: string, conclusion: string | null) => ({ workflow_id, run_number, status, conclusion });
+
+describe('la lista de repositorios que ve el token', () => {
+  /** GitHub falso: la lista en dos páginas; `fallaPagina2` responde 502 en la segunda. */
+  const githubFalso = (fallaPagina2: boolean) => async (url: string | URL | Request) => {
+    const pagina = new URL(String(url)).searchParams.get('page') ?? '1';
+    if (pagina === '2' && fallaPagina2) return new Response('{"message":"Bad Gateway"}', { status: 502, headers: { 'content-type': 'application/json' } });
+    const repos = pagina === '1' ? [{ full_name: 'johan/a' }] : [{ full_name: 'johan/b' }];
+    const siguiente = pagina === '1' ? { link: '<https://api.github.com/user/repos?per_page=100&page=2>; rel="next"' } : {};
+    return new Response(JSON.stringify(repos), { status: 200, headers: { 'content-type': 'application/json', ...siguiente } });
+  };
+
+  it('junta todas las páginas', async () => {
+    const git = crearGitGithub('token-de-prueba', 'secreto', { fetch: githubFalso(false) });
+    expect(await git.listarRepos()).toEqual(['johan/a', 'johan/b']);
+  });
+
+  it('si una página falla, la lista entera falla (nunca se entrega una lista parcial)', async () => {
+    const git = crearGitGithub('token-de-prueba', 'secreto', { fetch: githubFalso(true) });
+    await expect(git.listarRepos()).rejects.toMatchObject({ status: 502 });
+  });
+});
 
 describe('CI desde las ejecuciones de GitHub Actions del commit', () => {
   it('sin ejecuciones: el repositorio no tiene Actions para este PR → "sin CI"', () => {

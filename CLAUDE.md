@@ -15,14 +15,19 @@ La especificación completa está en `docs/oficina-factory.md`. Léela antes de 
 
 Estas carpetas ya existen en la raíz y no forman parte del código:
 
-- `docs/`: el documento de implementación (`docs/oficina-factory.md`). Es la fuente de verdad del proyecto.
+- `docs/`: el documento de implementación (`docs/oficina-factory.md`). Es la fuente de verdad del proyecto; si otro documento lo contradice, manda este.
+- `documentacion/`: documentación de apoyo, solo local en el PC de Johan. Está en `.gitignore`: léela, pero nunca la agregues a un commit ni la fuerces con `git add -f`. En el servidor y en las corridas de agentes no existe.
+  - `glosario-dominio.md`: el lenguaje ubicuo de la fábrica (petición, brief, carril, corrida, decisión, hito…). Usa esos nombres en el código, la interfaz y los mensajes.
+  - `glosario-tecnico.md`: conceptos generales de software, de consulta.
+  - `manual-usuario.md`: cómo se usa la oficina. Si cambias algo que el usuario ve, avísale a Johan que el manual debe actualizarse.
+  - `guia-servidor-contabo.md`: los pasos y comandos del servidor (SSH, Tailscale, despliegue, uso diario). No contiene valores de contraseñas ni tokens, y nunca debe contenerlos.
 - `imagen/`: imágenes de referencia del estilo visual (escena isométrica, figuras de bloques, paneles). Revísalas antes de cualquier trabajo de diseño y úsalas como guía de look and feel, sin copiar logos ni marcas que aparezcan en ellas.
 - `packs/`: packs de Kenney descargados.
   - Furniture Kit: es el que se usa para los muebles. Copia a `apps/web/public/models/` solo los GLB que necesites, comprimidos con gltf-transform.
   - Mini Characters: está guardado solo como respaldo. Los personajes del proyecto son figuras de bloques hechas en código; no uses este pack salvo que yo lo pida.
   - Si un pack está en `.zip`, descomprímelo dentro de `packs/` antes de usarlo.
 
-No modifiques ni borres el contenido de `docs/`, `imagen/` ni `packs/`.
+No modifiques ni borres el contenido de `docs/`, `documentacion/`, `imagen/` ni `packs/`.
 
 ## Entorno
 
@@ -39,6 +44,8 @@ No modifiques ni borres el contenido de `docs/`, `imagen/` ni `packs/`.
 - En la Etapa B, el código vive en GitHub (cuenta personal de Johan) y la fábrica corre en un servidor siempre encendido: un VPS de Contabo con Ubuntu 24.04 (sección "Despliegue 24/7"). El PC de Johan solo hace falta para la configuración inicial.
 - El servidor es privado: la oficina solo se abre por Tailscale (`tailscale serve`, HTTPS con certificado `.ts.net`, sin dominio propio) y Funnel expone a internet únicamente `/webhooks/`. Fastify escucha solo en 127.0.0.1; Funnel apunta a un segundo puerto local (127.0.0.1:3001) que solo atiende `/webhooks/` (lo demás responde 404) y la cookie de sesión lleva `Secure` en producción. SSH solo con llave, sin root y cerrado hacia internet; la app corre con el usuario `fabrica`, sin sudo.
 - El servidor tiene tokens propios, distintos de los del PC, y su base de datos empieza vacía: no se copia `data/fabrica.db` del PC.
+- El servidor corre siempre una etiqueta publicada de `main` (hoy `v0.10.0`). Después de cada release, Johan la instala con `sudo -u fabrica -i fabrica-desplegar`; `--ref <rama>` solo se usa para probar una rama antes de la release. `johan` usa sudo con contraseña; los scripts nuevos se copian como `johan` (root ya no entra por SSH).
+- Los scripts de `scripts/servidor/` usan `set -euo pipefail`, un trap ERR y terminan siempre en `==> Listo`, `ERROR:` o `INCOMPLETO`; nunca se cortan en silencio. Los comandos `sudo -u fabrica -i bash -c '...'` del LEEME van en una sola línea.
 
 ## Reglas de trabajo
 
@@ -47,7 +54,7 @@ No modifiques ni borres el contenido de `docs/`, `imagen/` ni `packs/`.
   - **Etapa A, diseño (fases 1 a 6):** escena, figuras, animaciones e interfaz. Terminada y aprobada. Solo frontend, con datos de ejemplo en `apps/web/src/mock/` y los tipos de `packages/shared`. No hay servidor.
   - **Etapa B, servicio (fases 7 a 13):** servidor y motor de la oficina, bandeja de decisiones real, coordinadores con IA, despliegue 24/7, carriles con agentes, versión para celular (fase 12) y Auditoría con Sentry (fase 13).
   - Hasta la fase 11, la interfaz se diseña y se revisa para computador. La versión para celular es una interfaz propia (no la del computador encogida), con los mismos datos y el mismo servidor; no se adelanta trabajo de celular en fases anteriores.
-  - La Etapa B empieza en la fase 7. Trabaja solo en la fase que yo te pida y no adelantes trabajo de las siguientes.
+  - La Etapa B empieza en la fase 7. Las fases 7 a 10 están terminadas (`v0.7.0` a `v0.10.0`). Trabaja solo en la fase que yo te pida y no adelantes trabajo de las siguientes.
   - Mientras una fuente real no esté conectada, su contador muestra "—" con la fase en que se conecta; nunca un valor inventado. El guion de la Etapa A solo se reproduce en el modo Demostración, apagado por defecto y marcado en la barra superior.
 - Trabaja fase por fase y en orden. Antes de pasar a la siguiente, verifica tú mismo que la actual cumple su criterio de terminado. En la Etapa B, al terminar una fase, abre su pull request hacia `develop` y espera mi aprobación antes de seguir con la siguiente.
 - TDD en la Etapa B: la lógica del servidor (motor de la oficina, reglas de alerta, métricas, cola de carriles y umbral de Sentry) se escribe con la prueba primero, usando Vitest: prueba que falla, código mínimo para que pase y luego limpieza. La escena 3D y la interfaz se revisan visualmente.
