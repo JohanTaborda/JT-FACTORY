@@ -33,3 +33,6 @@ packs/
 *.log
 Thumbs.db
 .DS_Store
+
+# Documentación local de Johan (solo en su PC; nunca va a Git)
+/documentacion/
