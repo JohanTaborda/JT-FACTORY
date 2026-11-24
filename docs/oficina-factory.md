@@ -454,7 +454,7 @@ El motor corre en el servidor y es la única fuente de verdad. No inventa trabaj
 | Fuente | Qué llega | Cómo |
 | --- | --- | --- |
 | Carriles | Una corrida empieza, avanza de paso, se detiene a esperar tu aprobación o termina | Eventos internos de la cola |
-| GitHub | PR abierto, fusionado o cerrado, y el resultado del CI (leído de las ejecuciones de GitHub Actions del PR; si el repositorio no tiene Actions, se muestra "sin CI"). Los PR en borrador no cuentan como por revisar | Webhook `POST /api/webhooks/github` con firma verificada; como respaldo, una consulta cada 5 minutos |
+| GitHub | De los repositorios en seguimiento (los que ve el token, filtrados por GITHUB\_REPOS si existe): PR abierto, fusionado o cerrado, y el resultado del CI (leído de las ejecuciones de GitHub Actions del PR; si el repositorio no tiene Actions, se muestra "sin CI"). Los PR en borrador no cuentan como por revisar | Webhook `POST /api/webhooks/github` con firma verificada; como respaldo, una consulta cada 5 minutos |
 | Sentry | Un issue nuevo o que reaparece sobre el umbral | Webhook `POST /api/webhooks/sentry` |
 | Agent SDK | Los tokens que usa cada paso | El campo `usage` del resultado |
 | Tú | Aprobaciones, decisiones, peticiones y juntas | La API HTTP |
@@ -865,7 +865,9 @@ Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (c
 
 **Paneles de cada área:** cada área tiene pizarras y pantallas donde se registra su trabajo. Primero se hace clic en el área; después, un clic en uno de sus paneles muestra la información que contiene. Así los nombres y los detalles solo aparecen cuando los buscas, y la vista general se mantiene limpia.
 
-La tecla Esc cierra el chat o la selección y devuelve la cámara a la vista general. La versión para pantallas pequeñas no es prioridad en el MVP.
+La tecla Esc cierra el chat o la selección y devuelve la cámara a la vista general. La versión para celular llega en la fase 12.
+
+**Sin conexión con el servidor:** si el WebSocket se cae, la insignia pasa a "Sin conexión" de inmediato y se deshabilitan los botones que llaman al servidor. Si no reconecta en unos 10 segundos (`MARGEN_SIN_CONEXION_MS`), el navegador borra de su memoria todos los datos del servidor (personajes, bandeja, historial, actividad, PRs, chats, juntas y métricas) y muestra la misma pantalla que al abrir sin servidor: oficina sin personajes, contadores en "—" y el aviso "No hay conexión con el servidor" (la pista de `pnpm` solo en desarrollo). Al reconectar se pide el estado completo. Un 401 o cerrar sesión borran de inmediato. Ningún dato del servidor se guarda en el almacenamiento del navegador; solo la preferencia del modo Demostración.
 
 ## Sala de juntas
 
@@ -1559,7 +1561,7 @@ La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verda
 
 ### Endurecimiento del servidor
 
-- Usuario `johan` para administrar, con sudo y tu llave SSH, y usuario `fabrica`, sin sudo ni contraseña, que corre la aplicación y es dueño de `/opt/fabrica`.
+- Usuario `johan` para administrar, con tu llave SSH y sudo que pide su contraseña, y usuario `fabrica`, sin sudo ni contraseña, que corre la aplicación y es dueño de `/opt/fabrica`.
 - SSH solo con llave: sin contraseña y sin entrar como root. Cuando SSH funciona por Tailscale, el puerto 22 se cierra hacia internet.
 - Firewall ufw: todo lo entrante cerrado, salvo la interfaz de Tailscale. No se abren los puertos 80 ni 443, porque Serve y Funnel funcionan por la conexión de salida de Tailscale.
 - Actualizaciones de seguridad automáticas (unattended-upgrades), con reinicio de madrugada si hace falta.
@@ -1593,6 +1595,28 @@ La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verda
 - Una vez por semana traes el último respaldo a tu PC por Tailscale con `scripts/servidor/traer-respaldo.ps1`, así hay una copia fuera de Contabo.
 - Antes de un despliegue grande, un snapshot desde el panel de Contabo.
 - Healthchecks.io (gratis): el servidor le avisa cada 5 minutos que está vivo y, si deja de hacerlo, te llega un correo. Funciona aunque la oficina sea privada, porque el aviso sale del servidor. Su URL va en `HEALTHCHECK_URL`, en el `.env`.
+
+### Operación diaria
+
+Estado actual: el servidor corre la etiqueta `v0.10.1` (desplegada el 27 de octubre de 2026). Los repositorios en seguimiento, con webhook y en `GITHUB_REPOS`, son `factory-pruebas`, `Registro_vehiculos` e `Iush-Mentor`. Los comandos completos, con su explicación, están en la guía "Llave SSH y servidor en Contabo".
+
+| Tarea | Cómo |
+| --- | --- |
+| Entrar al servidor | `ssh -i "$env:USERPROFILE\.ssh\jt_factory_oracle" johan@jt-factory`, con Tailscale encendido en el PC |
+| Instalar la última versión publicada | `sudo -u fabrica -i fabrica-desplegar`; con `--ref <rama>` se prueba una rama antes de la release |
+| Ver qué versión corre | `cat /opt/fabrica/desplegada` y `/salud` |
+| Historial de despliegues | `/opt/fabrica/despliegues.log`; antes de cada despliegue queda un respaldo en `/var/backups/fabrica/despliegues/` |
+| Registro de la fábrica | `sudo journalctl -u fabrica -n 100 --no-pager`; nunca muestra valores del `.env` |
+| Copiar scripts nuevos al servidor | Como root ya no entra, se copian como `johan` (`scp ... johan@jt-factory:~/`) y luego `sudo cp -r ~/servidor /root/` |
+| Cambiar los repositorios que se siguen | Editar GITHUB\_REPOS (dueño/nombre separados por coma) con sudo -u fabrica nano /opt/fabrica/config/.env y reiniciar con sudo systemctl restart fabrica. Vacía o ausente: se siguen todos los que ve el token, incluidos los públicos |
+
+Lo que se aprendió en la puesta en marcha:
+
+- Desde el VPS no sale el puerto 22 hacia GitHub. La llave de despliegue usa `ssh.github.com` por el puerto 443, y la huella de GitHub se verifica por HTTPS contra la publicada.
+- Los comandos con `sudo -u fabrica -i bash -c '...'` van en una sola línea: un salto de línea dentro de las comillas los rompe.
+- Los scripts del servidor terminan siempre con `==> Listo`, `ERROR:` o `INCOMPLETO`, para que nunca se corten en silencio.
+- SSH corta la conexión si el inicio de sesión tarda más de 2 minutos (por ejemplo, mientras se compara la huella); basta con volver a entrar.
+- En el PC, si otro programa usa el puerto 3001, la fábrica sigue sin el puerto de webhooks; en el servidor se detiene, para que systemd y el aviso de caída lo noten.
 
 ## Plan por fases
 
@@ -1633,12 +1657,13 @@ Empieza cuando el diseño esté aprobado.
 - **Fase 9. Coordinadores con IA (tu plan) (terminada)**
   - Entregable: token del plan en el `.env`, chat con streaming usando el Agent SDK, prompts, opinión formal y memoria para Juan, los 7 coordinadores y los especialistas, con el estado real de la fábrica como contexto; junta con IA; modelo y esfuerzo desde data/modelos.json; y el contador de uso del plan. El uso del plan es el consumo propio de la fábrica (los tokens que reporta cada llamada) frente a un tope semanal que defines en data/alertas.json: Claude no informa cuánto te queda del plan. Se conectan las reglas de la fase 8: aviso al 80 %, pausa de carriles al 100 % (el chat sigue) y token de Claude por vencer o inválido.
   - Terminado cuando: hablas con Mariana, cierras, vuelves al día siguiente y recuerda la conversación; y en una junta con tres coordinadores cada uno responde desde su área con datos reales.
-- **Fase 10. Despliegue 24/7**
+- **Fase 10. Despliegue 24/7 (terminada; v0.10.0 desplegada el 25 de octubre de 2026 y el parche v0.10.1 el 27)**
   - Entregable: la fábrica en el VPS de Contabo (Ubuntu 24.04), privada detrás de Tailscale con HTTPS y con Funnel solo para los webhooks; el webhook de GitHub activado; el servidor endurecido (usuario sin privilegios, SSH solo con llave, ufw y actualizaciones automáticas); tokens propios del servidor; servicio de systemd con reinicio automático; los scripts para preparar el servidor, desplegar una versión y traer respaldos; respaldo nocturno de SQLite con 7 copias y aviso de caída con Healthchecks.io. La base de datos empieza vacía.
   - Terminado cuando: apagas tu PC, abres la oficina desde el celular con Tailscale, inicias sesión y muestra el estado real (el diseño para celular llega en la fase 12); abres un PR de prueba y la tarjeta llega en segundos por el webhook; desde un dispositivo sin Tailscale la oficina no responde y por Funnel solo responde `/webhooks/`; reinicias el servidor y la fábrica vuelve sola; y existe el respaldo de la noche.
 - **Fase 11. Carriles y agentes**
   - Entregable: el brief de Juan para cada petición, los pasos opcionales (se activan al final, cuando los carriles fijos ya funcionen), selector de repositorios e importación por ZIP, cola de corridas con topes, los 5 carriles con sus pasos y aprobaciones, y un PR al final de cada corrida.
   - Terminado cuando: pides un Ajuste sobre uno de tus repositorios, ves a Tiffanni, Asley, Camila o Johnatan y Brayan trabajar en su turno, y te llega una tarjeta con el enlace al PR; en su historial, la prueba aparece antes que el código.
+  - Revisar con Johan al empezar la fase (proyectos desde cero): la fábrica no crea repositorios ni cambia su configuración, porque eso exigiría permisos de administración sobre la cuenta. Johan crea el repositorio vacío (con README, para que exista `main`) y lo agrega al token; un script `preparar-repo`, que Johan corre desde su PC con su propia sesión de `gh`, invita a la cuenta de los agentes, pone las reglas de la rama principal y agrega el webhook. Falta decidir si los repositorios nuevos siguen Gitflow o solo `main` con PRs, y si empiezan vacíos o con una plantilla base (que la fábrica también puede construir en su primera corrida).
 - **Fase 12. Versión para celular**
   - Entregable: una interfaz propia para el celular, no una versión encogida de la del computador, con su diseño definido junto con Johan antes de empezar. Debe permitir revisar la bandeja y resolver decisiones, conversar con los personajes, seguir la actividad y ver el estado de la oficina. La escena 3D, los datos y el servidor son los mismos; solo cambia la presentación.
   - Terminado cuando: abres la oficina en el celular con Tailscale y puedes revisar y resolver una decisión, conversar con un personaje y seguir la actividad cómodamente, sin hacer zoom ni desplazarte de lado; y en el computador todo sigue igual.
@@ -1673,10 +1698,9 @@ Los riesgos principales son el consumo del plan, depender de la cuenta de la emp
 
 Las 8 áreas, los nombres y el plano ya están definidos. Cada paso pendiente tiene su detalle en las secciones siguientes.
 
-1. Fase 10: desplegar la fábrica 24/7 en el VPS de Contabo (ya contratado), privada con Tailscale y con el webhook de GitHub activado.
-2. Fase 11: crear la cuenta de GitHub para los agentes, sus reglas en los repositorios de tus aplicaciones y los carriles.
-3. Fase 12: diseñar con Johan la versión para celular y construirla.
-4. Fase 13: crear la cuenta de Sentry, conectar una aplicación y la Auditoría.
+1. Fase 11: crear la cuenta de GitHub para los agentes, sus reglas en los repositorios de tus aplicaciones y los carriles.
+2. Fase 12: diseñar con Johan la versión para celular y construirla.
+3. Fase 13: crear la cuenta de Sentry, conectar una aplicación y la Auditoría.
 
 **Ideas para después** (fuera del alcance de las fases actuales, se retoman cuando toque):
 
@@ -2507,6 +2531,7 @@ GITHUB_WEBHOOK_SECRET=...        # valida los avisos de GitHub (PRs y CI)
 SESSION_SECRET=...               # firma la cookie de sesión
 ADMIN_PASSWORD_HASH=...          # hash de tu contraseña (nunca la contraseña en texto)
 HEALTHCHECK_URL=...              # aviso "estoy vivo" a Healthchecks.io (fase 10, solo en el servidor)
+GITHUB_REPOS=...                 # opcional: dueño/nombre separados por coma; qué repositorios sigue la fábrica (el token también ve los públicos)
 
 # .gitignore (en la raíz del proyecto)
 .env
