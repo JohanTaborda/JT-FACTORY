@@ -15,6 +15,7 @@ import { ICONO_BLOQUEO, ICONO_ESPERA } from '@/ui/iconos';
 import { Icono } from '@/ui/Icono';
 import { ChipModelo } from '@/ui/ChipModelo';
 import { esClic } from './Area';
+import { ponerseAlDia } from './alDia';
 import { puntoAdentro, ruta, zonaDe } from './pathfinding';
 import { ToyFigure, type ControlPose, type Gesto } from './ToyFigure';
 import { zoomInfo } from './CameraRig';
@@ -153,6 +154,13 @@ export function Character({ id }: { id: string }) {
       }
     }
     let yawObjetivo = m.yaw;
+    // Volvió a la pestaña tras un rato: la caminata pendiente termina ya, sin recorrer la ruta.
+    const alDia = ponerseAlDia();
+    if (!m.llego && alDia && m.i < m.ruta.length) {
+      const [fx, fz] = m.ruta[m.ruta.length - 1];
+      m.pos.set(fx, 0, fz);
+      m.i = m.ruta.length;
+    }
     if (!m.llego) {
       let paso = (o.rapido ? VELOCIDAD_JUNTA : VELOCIDAD) * Math.min(dt, 0.1);
       while (paso > 0 && m.i < m.ruta.length) {
@@ -171,7 +179,7 @@ export function Character({ id }: { id: string }) {
       }
     }
     // Terminó la entrega: vuelve a su puesto.
-    if (m.llego && m.pausaHasta && clock.elapsedTime >= m.pausaHasta) {
+    if (m.llego && m.pausaHasta && (alDia || clock.elapsedTime >= m.pausaHasta)) {
       m.pausaHasta = 0;
       o.alLlegar?.();
     }
@@ -182,7 +190,8 @@ export function Character({ id }: { id: string }) {
       c.ritmo = 1;
       if (o.rotY !== null) yawObjetivo = o.rotY;
     }
-    m.yaw += anguloCorto(m.yaw, yawObjetivo) * (1 - Math.exp(-dt * 10));
+    if (alDia && m.llego) m.yaw = yawObjetivo;
+    else m.yaw += anguloCorto(m.yaw, yawObjetivo) * (1 - Math.exp(-dt * 10));
     const g = grupo.current!;
     g.position.copy(m.pos);
     g.rotation.y = m.yaw;
