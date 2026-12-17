@@ -1,3 +1,4 @@
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { consumoDe, entornoAislado, fragmentoDe, huellaTokenClaude, opcionesDe, rutaDeHerramienta } from './claude';
@@ -57,15 +58,16 @@ describe('Claude con el Agent SDK: un chat aislado', () => {
   });
 
   it('el paso no puede leer fuera de su carpeta', () => {
-    const c = 'C:/corridas/tienda/corrida-3';
-    expect(rutaDeHerramienta('Read', { file_path: 'C:/corridas/tienda/corrida-3/src/app.ts' }, c)).toBeNull();
+    // Rutas absolutas del sistema donde corren las pruebas (C:\… en Windows, /… en Linux).
+    const c = resolve('/corridas/tienda/corrida-3');
+    expect(rutaDeHerramienta('Read', { file_path: join(c, 'src', 'app.ts') }, c)).toBeNull();
     expect(rutaDeHerramienta('Read', { file_path: 'src/app.ts' }, c)).toBeNull();
     expect(rutaDeHerramienta('Grep', { pattern: 'pagar' }, c)).toBeNull();
-    expect(rutaDeHerramienta('Glob', { pattern: '**/*.ts', path: 'C:/corridas/tienda/corrida-3/src' }, c)).toBeNull();
-    expect(rutaDeHerramienta('Read', { file_path: 'C:/Users/Johan/proyecto/apps/server/.env' }, c)).toMatch(/fuera de la carpeta/);
-    expect(rutaDeHerramienta('Read', { file_path: 'C:/corridas/tienda/corrida-3/../../otra/.env' }, c)).toMatch(/fuera de la carpeta/);
-    expect(rutaDeHerramienta('Grep', { pattern: 'x', path: 'C:/corridas/tienda/corrida-30' }, c)).toMatch(/fuera de la carpeta/);
-    expect(rutaDeHerramienta('Glob', { pattern: 'C:/Users/**/*.env' }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Glob', { pattern: '**/*.ts', path: join(c, 'src') }, c)).toBeNull();
+    expect(rutaDeHerramienta('Read', { file_path: resolve('/Users/Johan/proyecto/apps/server/.env') }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Read', { file_path: '../../otra/.env' }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Grep', { pattern: 'x', path: resolve('/corridas/tienda/corrida-30') }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Glob', { pattern: `${resolve('/Users')}/**/*.env` }, c)).toMatch(/fuera de la carpeta/);
     expect(rutaDeHerramienta('Bash', { command: 'ls' }, c)).toMatch(/no está permitida/);
   });
 
