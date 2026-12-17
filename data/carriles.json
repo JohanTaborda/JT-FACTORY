@@ -31,7 +31,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Se quita solo si es un pedido de un cliente y el contexto ya está claro",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-spec",
@@ -57,7 +58,7 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": true,
-        "maxTurnos": 30
+        "maxTurnos": 40
       },
       {
         "id": "nf-voz",
@@ -70,7 +71,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-metrica",
@@ -84,7 +86,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando hay que medir si el resultado resolvió el problema (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-legal",
@@ -97,7 +100,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-aprob-spec",
@@ -124,7 +128,7 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": true,
-        "maxTurnos": 30
+        "maxTurnos": 60
       },
       {
         "id": "nf-plan",
@@ -156,7 +160,7 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando el cambio crea o modifica tablas, colecciones, índices o reglas de Firebase (técnico)",
+        "cuando": "Se quita si el plan de Asley no toca la base de datos ni las reglas de Firebase (técnico)",
         "maxTurnos": 80
       },
       {
@@ -234,7 +238,7 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": true,
-        "maxTurnos": 30
+        "maxTurnos": 40
       },
       {
         "id": "nf-pr",
@@ -260,7 +264,7 @@
         "maxTurnos": 30
       }
     ],
-    "maxTokensCorrida": 6000000
+    "maxTokensCorrida": 1200000
   },
   {
     "id": "ajuste",
@@ -293,7 +297,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "aj-spec",
@@ -333,7 +338,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "aj-datos",
@@ -438,7 +444,7 @@
         "maxTurnos": 30
       }
     ],
-    "maxTokensCorrida": 3000000
+    "maxTokensCorrida": 600000
   },
   {
     "id": "correccion",
@@ -481,7 +487,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando hay quejas o tickets de clientes sobre el error (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "co-prueba",
@@ -588,7 +595,7 @@
         "maxTurnos": 30
       }
     ],
-    "maxTokensCorrida": 3000000
+    "maxTokensCorrida": 600000
   },
   {
     "id": "investigar",
@@ -621,10 +628,12 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": true,
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       }
     ],
-    "maxTokensCorrida": 1500000
+    "maxTokensCorrida": 1500000,
+    "activo": false
   },
   {
     "id": "campana",
@@ -657,7 +666,8 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": true,
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-metrica",
@@ -670,7 +680,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando hay que medir el resultado de la campaña (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-legal",
@@ -683,7 +694,8 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando la campaña usa datos personales o promete condiciones (consultivo)",
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-costo",
@@ -695,7 +707,8 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": true,
-        "maxTurnos": 30
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-aprob",
@@ -708,6 +721,7 @@
         "maxTurnos": 30
       }
     ],
-    "maxTokensCorrida": 1000000
+    "maxTokensCorrida": 1000000,
+    "activo": false
   }
 ]

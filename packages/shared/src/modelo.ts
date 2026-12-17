@@ -261,6 +261,8 @@ export interface PasoCarril {
   obligatorio: boolean;           // false = paso opcional que Juan puede sumar o quitar
   cuando?: string;                // regla para sumarlo, si es opcional
   maxTurnos?: number;             // turnos del agente en este paso (maxTurns)
+  /** false = en pausa: no entra en ninguna ruta (sus áreas no participan en las corridas por ahora). */
+  activo?: boolean;
 }
 
 export interface Carril {
@@ -270,6 +272,17 @@ export interface Carril {
   topeSemanal: number;            // máximo de corridas por semana
   maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
   maxTokensCorrida?: number;      // tope de tokens de una corrida: al pasarlo, se detiene y avisa
+  /** false = en pausa: no se puede pedir ni Juan lo elige. */
+  activo?: boolean;
+}
+
+/** Una pantalla del diseño de Carolina generada en Stitch (la imagen se guarda en la fábrica). */
+export interface PantallaDiseno {
+  titulo: string;
+  /** Nombre del archivo de la imagen (data/corridas/<corrida>/diseno/<archivo>). */
+  archivo: string;
+  /** La pantalla en Stitch (projects/<p>/screens/<s>). */
+  pantalla: string;
 }
 
 export interface Corrida {
@@ -314,6 +327,16 @@ export interface Corrida {
   registro?: RegistroPaso[];
   /** La copia y el volumen de Docker ya se borraron (si falló, se reintenta al arrancar). */
   limpia?: boolean;
+  /** El diseño de Carolina (Markdown) y sus pantallas de Stitch. */
+  diseno?: string;
+  pantallas?: PantallaDiseno[];
+  /** El proyecto de Stitch de la corrida (projects/<id>). */
+  stitchProyecto?: string;
+  /** El plan técnico de Asley (Markdown) y los especialistas que eligió, en orden. */
+  plan?: string;
+  especialistas?: string[];
+  /** Lo que pidió Johan con "Pedir cambios" en su aprobación; lo leen los pasos que se repiten. */
+  cambiosPedidos?: string;
 }
 
 /** Un paso trabajado de una corrida (historial de la corrida). */
@@ -322,7 +345,8 @@ export interface RegistroPaso {
   agenteId: string;
   inicio: string;
   fin: string;
-  resultado: 'ok' | 'rechazado' | 'fallo';
+  /** omitido: el plan de Asley no lo necesitaba (no se llamó a nadie). */
+  resultado: 'ok' | 'rechazado' | 'fallo' | 'omitido';
   /** Qué hizo, en una o dos frases. */
   resumen: string;
   archivos: string[];

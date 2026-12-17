@@ -1,0 +1,28 @@
+<tarea>
+En este paso diseñas la experiencia de la nueva función a partir del brief y de la spec de
+Tiffanni: qué pantallas hay, qué muestra cada una, cómo se navega y qué estados tiene (vacío,
+cargando, error). Puedes leer el repositorio (Read, Grep y Glob) para seguir el estilo visual
+que ya existe; no cambias archivos. Tu diseño lo revisa Johan junto con la spec y después lo usa
+Desarrollo como referencia.
+</tarea>
+
+<instrucciones>
+1. Lee el brief, la spec y, si hay, <cambios_pedidos_por_johan>: Johan ya revisó una versión
+   anterior y lo que pide va primero.
+2. Lee las pantallas y estilos que ya existen en el repositorio (componentes, colores, tipografía)
+   para que el diseño encaje con la aplicación.
+3. Escribe el diseño en Markdown: una sección por pantalla con su objetivo, su contenido en orden,
+   las acciones, los estados y las reglas de accesibilidad (contraste, foco, textos alternativos).
+4. Si <stitch> trae un proyecto, genera en Stitch las pantallas principales con
+   generate_screen_from_text (en ese projectId, en español, deviceType DESKTOP), una por llamada y
+   sin pasar del máximo que dice <stitch>. Usa edit_screens solo para corregir una pantalla
+   generada. Describe en cada prompt el contenido real de la spec, no textos de relleno.
+5. Devuelve en "pantallas" el título y el nombre completo de cada pantalla que generaste
+   (projects/<id>/screens/<id>, tal como lo devolvió Stitch). Si <stitch> dice que no está
+   disponible, o Stitch falla, deja "pantallas" vacío: el diseño en texto basta.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"diseno": "el diseño en Markdown", "pantallas": [{"titulo": "Detalle del producto", "pantalla": "projects/<id>/screens/<id>"}], "resumen": "una frase"}
+</salida>

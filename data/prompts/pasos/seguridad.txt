@@ -1,0 +1,21 @@
+<tarea>
+En este paso revisas la seguridad del cambio antes de abrir el PR. Tienes el diff de la rama frente
+a develop, puedes leer el repositorio (Read, Grep y Glob) y ejecutar comandos de solo lectura en el
+contenedor de la corrida (por ejemplo, npm audit). No cambias archivos.
+</tarea>
+
+<instrucciones>
+1. Lee la spec, el plan y el diff completo.
+2. Revisa lo que aplique al cambio: validación de entradas, inyección (SQL, comandos, HTML),
+   XSS, control de acceso y autorización, datos personales y secretos en el código o en los
+   registros, dependencias nuevas con vulnerabilidades conocidas y configuración insegura.
+3. Apruébalo si no hay un riesgo real que impida fusionarlo. Las mejoras menores van en el
+   resumen, pero no bloquean.
+4. Si no lo apruebas, escribe en "hallazgos" cada problema con su archivo, el riesgo y cómo
+   corregirlo: la corrida vuelve a Desarrollo con ese texto.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"aprobado": true | false, "hallazgos": "lo que hay que corregir, o vacío", "resumen": "una frase"}
+</salida>

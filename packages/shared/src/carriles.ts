@@ -3,7 +3,10 @@
 import type { AreaId, Carril, CarrilId, PasoCarril } from './modelo';
 
 /** Un paso es de la ruta base si es obligatorio o si el catálogo solo permite quitarlo. */
-export const esPasoBase = (p: PasoCarril) => p.obligatorio || !!p.cuando?.startsWith('Se quita');
+export const esPasoBase = (p: PasoCarril) => p.activo !== false && (p.obligatorio || !!p.cuando?.startsWith('Se quita'));
+
+/** Carril que se puede pedir (los que están en pausa no corren). */
+export const carrilActivo = (c: Pick<Carril, 'activo'>) => c.activo !== false;
 
 /** La ruta base de un carril: lo mínimo que siempre pasa. */
 export const rutaBaseDe = (carril: Carril) => carril.pasos.filter(esPasoBase);
