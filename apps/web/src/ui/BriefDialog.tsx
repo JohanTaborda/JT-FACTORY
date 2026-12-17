@@ -216,7 +216,7 @@ export function BriefDialog() {
               )}
               {corrida?.spec && (
                 <Button variant="ghost" className="text-sky-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-sky-200" onClick={() => useUi.getState().abrirDocumento(corrida.id)}>
-                  <FileCode2 /> Ver spec, diseño y plan
+                  <FileCode2 /> {corrida.carrilId === 'correccion' ? 'Ver error documentado' : 'Ver spec, diseño y plan'}
                 </Button>
               )}
               <Button variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cerrar</Button>

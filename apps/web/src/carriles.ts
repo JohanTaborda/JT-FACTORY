@@ -11,7 +11,7 @@ export const carrilPorId = Object.fromEntries(carriles.map((c) => [c.id, c])) as
 export const pasoPorId: Record<string, PasoCarril> = Object.fromEntries(carriles.flatMap((c) => c.pasos.map((p) => [p.id, p])));
 
 /** Carriles que Johan puede elegir en "Pedirle algo" (Corrección solo nace de un hallazgo). */
-export const CARRILES_PEDIDO: CarrilId[] = ['nueva_funcion', 'ajuste', 'investigar', 'campana'];
+export const CARRILES_PEDIDO: CarrilId[] = ['nueva_funcion', 'ajuste', 'correccion', 'investigar', 'campana'];
 
 // La ruta base, el área de cada carril y la acción de cada paso son reglas compartidas con el servidor.
 export { accionDePaso, AREA_CARRIL, esPasoBase as esBase } from '@jt/shared';
@@ -24,7 +24,7 @@ const NOMBRE_PASO: Record<string, string> = {
   pruebas: 'Pruebas', plan: 'Plan técnico', datos: 'Diseño de datos', backend: 'Backend', frontend: 'Frontend',
   revision: 'Revisión de código', suite: 'Suite completa', seguridad: 'Seguridad', pr: 'PR', fusion: 'Fusión',
   voz: 'Voz del cliente', metrica: 'Métrica de éxito', legal: 'Revisión legal', impl: 'Implementación',
-  hallazgo: 'Hallazgo', aprob: 'Aprobación', prueba: 'Prueba del error', fix: 'Corrección', informe: 'Informe',
+  hallazgo: 'Error documentado', aprob: 'Aprobación', prueba: 'Prueba del error', fix: 'Corrección', informe: 'Informe',
   propuesta: 'Propuesta', costo: 'Revisión de costo',
 };
 

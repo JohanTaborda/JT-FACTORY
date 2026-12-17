@@ -33,7 +33,8 @@ function rutaEnPalabras(carrilId: CarrilId, nombres: Record<string, string>): st
     const desarrollo = /-(datos|backend|frontend)$/.test(p.id);
     const texto = p.agenteId === 'johan' ? (p.id.endsWith('-fusion') ? 'Fusión (tú)' : 'Tu aprobación')
       : desarrollo ? 'Desarrollo según el plan'
-      : /-(impl|fix)$/.test(p.id) ? 'Prueba y código (Desarrollo)'
+      : /-fix$/.test(p.id) ? 'Corrección (Desarrollo)'
+      : /-impl$/.test(p.id) ? 'Prueba y código (Desarrollo)'
       : `${nombrePaso(p.id)} (${nombres[p.agenteId] ?? p.agenteId})`;
     if (pasos.at(-1) !== texto) pasos.push(texto);
   }
@@ -43,7 +44,7 @@ function rutaEnPalabras(carrilId: CarrilId, nombres: Record<string, string>): st
 const EJEMPLO: Record<CarrilId, string> = {
   nueva_funcion: 'Necesito una página para Delta Airlines, ya que tiene problemas para gestionar ausencias.',
   ajuste: 'El botón de pagar no se ve en móviles',
-  correccion: '',
+  correccion: 'El contador del carrito no cambia cuando lo vacío',
   investigar: 'Qué está haciendo la competencia con IA',
   campana: 'Campaña de regreso a clases',
 };
