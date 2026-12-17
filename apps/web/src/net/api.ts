@@ -3,7 +3,7 @@
 // las muestra deshabilitadas con su fase). En modo Demostración se resuelven en el navegador con
 // los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
-import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Conversacion, Corrida, Decision, EstadoServidor, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion } from '@jt/shared';
+import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Conversacion, Corrida, Decision, EstadoServidor, EstadoVistaPrevia, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion, ProyectoLocal } from '@jt/shared';
 import { ahora, mencionesDe, msDe, turnosDe } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
@@ -810,4 +810,53 @@ export async function cargarJunta(id: string) {
   if (DEMOSTRACION) return local ? { ok: true as const, datos: local } : { ok: false as const, error: 'La junta no existe.' };
   const r = await leerJson<{ junta: Junta }>(`/api/juntas/${encodeURIComponent(id)}`);
   return r.ok ? { ok: true as const, datos: r.datos.junta } : r;
+}
+
+// ---------------------------------------------------------------------------------------
+// Pantalla de Proyectos de Gerencia (GET /api/proyectos, POST y DELETE /api/vista-previa)
+// ---------------------------------------------------------------------------------------
+
+/** En la Demostración no hay proyectos: la vista previa corre en Docker, en el PC con el servidor. */
+const SIN_DEMO = 'La pantalla de Proyectos necesita el servidor: en la Demostración no hay proyectos.';
+
+/** Pide la lista de proyectos y el estado de la vista previa. Devuelve el error, o null. */
+export async function cargarProyectos(): Promise<string | null> {
+  if (DEMOSTRACION) return SIN_DEMO;
+  const r = await leerJson<{ proyectos: ProyectoLocal[]; vista: EstadoVistaPrevia }>('/api/proyectos');
+  if (!r.ok) return r.error;
+  s().setProyectos(r.datos.proyectos, r.datos.vista);
+  return null;
+}
+
+/** "Traer de GitHub": crea la carpeta proyecto con develop. */
+export async function traerProyecto(repo: string): Promise<string | null> {
+  if (DEMOSTRACION) return SIN_DEMO;
+  const r = await enviarJson<{ proyecto: ProyectoLocal }>('/api/proyectos/traer', { repo });
+  if (!r.ok) return r.error;
+  s().setProyectos(s().proyectos.map((p) => (p.id === r.datos.proyecto.id ? r.datos.proyecto : p)));
+  return null;
+}
+
+/** Arranca la vista previa de un proyecto (la anterior se detiene). El avance llega por WebSocket. */
+export async function abrirVistaPrevia(id: string): Promise<string | null> {
+  if (DEMOSTRACION) return SIN_DEMO;
+  const r = await enviarJson<{ vista: EstadoVistaPrevia }>('/api/vista-previa', { id });
+  if (!r.ok) return r.error;
+  emitir({ tipo: 'vista.estado', vista: r.datos.vista });
+  return null;
+}
+
+/** Detiene la vista previa. */
+export async function cerrarVistaPrevia(): Promise<string | null> {
+  if (DEMOSTRACION) return null;
+  try {
+    const r = await fetch('/api/vista-previa', { method: 'DELETE', credentials: 'same-origin' });
+    if (r.status === 401) { s().setSesion('requerida'); return 'Tu sesión venció.'; }
+    if (!r.ok) return 'No se pudo detener la vista previa.';
+    const datos = (await r.json()) as { vista: EstadoVistaPrevia };
+    emitir({ tipo: 'vista.estado', vista: datos.vista });
+    return null;
+  } catch {
+    return 'El servidor no responde.';
+  }
 }

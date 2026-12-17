@@ -14,6 +14,9 @@ en tu resumen en lugar de rodearla.
 5. Termina solo cuando todas las pruebas pasen. Si hay <tu_parte> (Nueva función, con varios
    especialistas), síguela: haz solo tu parte del plan con sus pruebas unitarias primero, y si no
    eres el último, no hace falta que pasen todas las pruebas de aceptación.
+6. Si el proyecto tiene fabrica.json con "vistaPrevia" (cómo arranca con datos de ejemplo para
+   la pantalla de Proyectos de Johan), no la rompas: si tu cambio necesita datos nuevos, agrégalos
+   a ese modo de ejemplo con datos inventados, nunca con credenciales ni servicios reales.
 </instrucciones>
 
 <salida>

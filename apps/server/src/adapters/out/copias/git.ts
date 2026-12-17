@@ -147,6 +147,13 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
       return 'actualizado';
     },
 
+    async infoProyecto(repo) {
+      const carpeta = carpetaProyecto(repo);
+      if (!existsSync(join(carpeta, '.git'))) return null;
+      const [sha = '', mensaje = '', fecha = ''] = (await git(['log', '-1', '--format=%h%x1f%s%x1f%cI'], carpeta)).trim().split('');
+      return { carpeta, commit: { sha, mensaje, fecha } };
+    },
+
     async archivosProyecto(carpeta) {
       const leer = (n: string) => readFile(join(carpeta, n), 'utf8').catch(() => undefined);
       return { fabrica: await leer('fabrica.json'), packageJson: await leer('package.json'), bloqueos: BLOQUEOS.filter((b) => existsSync(join(carpeta, b))) };

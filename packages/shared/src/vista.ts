@@ -4,7 +4,7 @@
 // Etapa B, el servidor.
 
 import type { ConsumoPlan } from './ia';
-import type { AreaId, CarrilId, Conversacion, Corrida, Decision, EstadoDecision, EstadoPersonaje, Hallazgo, Junta, Metricas, Peticion, AccionDecision } from './modelo';
+import type { AreaId, CarrilId, Conversacion, Corrida, Decision, EstadoDecision, EstadoPersonaje, EstadoVistaPrevia, Hallazgo, Junta, Metricas, Peticion, AccionDecision } from './modelo';
 
 export type EtiquetaActividad = 'IMPORTANTE' | 'CRÍTICO' | 'MENOR' | 'DECISIÓN';
 
@@ -113,7 +113,9 @@ export type MensajeMundo =
   | { tipo: 'notificacion'; texto: string; areaId: AreaId; etiqueta?: EtiquetaActividad; repositorios?: string[] }
   | { tipo: 'junta.actualizada'; junta: Junta }
   | { tipo: 'junta.eliminada'; id: string }
-  | { tipo: 'peticion.actualizada'; peticion: Peticion };
+  | { tipo: 'peticion.actualizada'; peticion: Peticion }
+  /** Cambió la vista previa de la pantalla de Proyectos (arrancando, lista, error, apagada). */
+  | { tipo: 'vista.estado'; vista: EstadoVistaPrevia };
 
 // ---------------------------------------------------------------------------------------
 // Contadores de la barra superior

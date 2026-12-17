@@ -83,6 +83,8 @@ export interface DepsCarriles extends DepsOficina {
   stitch?: PuertoStitch | null;
   /** Las imágenes del diseño, guardadas en la fábrica (data/corridas). */
   archivos?: PuertoArchivosCorrida | null;
+  /** Antes de borrar la copia de una corrida: detiene su vista previa en la pantalla de Proyectos, si está abierta. */
+  antesDeLimpiar?: (corridaId: string) => Promise<void>;
 }
 
 export interface PedidoOficina {
@@ -301,7 +303,9 @@ export function crearCarriles(deps: DepsCarriles) {
   /** Borra la copia y el volumen de node_modules de una corrida cerrada. */
   /** Borra la copia y el volumen de una corrida cerrada; si la copia está en uso, se reintenta al arrancar. */
   async function limpiar(c: Corrida) {
-    // El volumen va primero: si la vista previa de Johan lo usa, Docker no lo borra y la copia tampoco.
+    // La vista previa de la corrida usa su copia y su volumen: se detiene antes de borrarlos.
+    await deps.antesDeLimpiar?.(c.id).catch(() => {});
+    // El volumen va primero: si una vista previa abierta a mano lo usa, Docker no lo borra y la copia tampoco.
     await deps.contenedor?.borrarVolumen(trabajo.volumenDe(c)).catch(() => {});
     try {
       if (c.carpeta && copias) await copias.borrar(c.carpeta);

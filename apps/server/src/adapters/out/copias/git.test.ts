@@ -94,8 +94,10 @@ describe('el trabajo de la corrida con git', () => {
     expect(git(join(origen, 'JohanTaborda', 'tienda.git'), 'branch', '--list', 'feature/corrida-3-trabajo')).toContain('feature/corrida-3-trabajo');
     await expect(copias.subir(carpeta, 'develop')).rejects.toThrow(/nunca suben a develop/);
 
+    expect(await copias.infoProyecto(repo)).toBeNull();
     expect(await copias.actualizarProyecto(repo)).toBe('clonado');
     const proyecto = join(raiz, 'corridas', 'tienda', 'proyecto');
+    expect(await copias.infoProyecto(repo)).toEqual({ carpeta: proyecto, commit: { sha: expect.stringMatching(/^[0-9a-f]{7,}$/), mensaje: 'carrito', fecha: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) } });
     expect(git(proyecto, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('develop');
     expect(await copias.actualizarProyecto(repo)).toBe('actualizado');
     writeFileSync(join(proyecto, 'mio.txt'), 'de Johan');

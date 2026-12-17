@@ -2,6 +2,7 @@
 import type { Corrida, Decision, Junta, LineaActividad, Memoria, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
 import { msDe } from '@jt/shared';
 import type { PrRemoto } from '../src/domain/office/engine';
+import type { ArranqueVista, PuertoVistaPrevia } from '../src/ports/vista-previa';
 import type { Almacen, CambiosAlmacen, ConversacionGuardada, EventoGuardado } from '../src/ports/almacen';
 import type { RegistroConsumo } from '../src/domain/ia/consumo';
 import type { LlamadaIA, PuertoIA, RespuestaIA } from '../src/ports/modelo-ia';
@@ -210,7 +211,12 @@ export class CopiasFalsas implements PuertoCopias {
     this.borradas.push(carpeta);
   }
   async actualizarProyecto(repo: string) { this.proyectos.push(repo); return this.estadoProyecto; }
-  async archivosProyecto(_carpeta: string) { return this.archivos; }
+  /** Lo que devuelve archivosProyecto() por carpeta; si una carpeta no está, devuelve `archivos`. */
+  archivosPorCarpeta: Record<string, ArchivosProyecto> = {};
+  async archivosProyecto(carpeta: string) { return this.archivosPorCarpeta[carpeta] ?? this.archivos; }
+  /** La carpeta proyecto de cada repositorio (sin entrada: todavía no existe). */
+  info: Record<string, { carpeta: string; commit: { sha: string; mensaje: string; fecha: string } }> = {};
+  async infoProyecto(repo: string) { return this.info[repo] ?? null; }
 }
 
 /** Doble de Docker: devuelve los resultados en orden (por defecto, código 0) y anota los comandos. */
@@ -275,4 +281,22 @@ export class ArchivosFalsos implements PuertoArchivosCorrida {
   async guardar(corridaId: string, archivo: string, datos: Uint8Array) { this.archivos.set(`${corridaId}/${archivo}`, datos); }
   async leer(corridaId: string, archivo: string) { return this.archivos.get(`${corridaId}/${archivo}`) ?? null; }
   async copiarALaCopia(corridaId: string, carpeta: string) { this.copias.push({ corridaId, carpeta }); return '.fabrica/diseno'; }
+}
+
+/** Doble de la vista previa: guarda lo que se arrancó y responde según lo que diga la prueba. */
+export class VistaFalsa implements PuertoVistaPrevia {
+  arrancadas: ArranqueVista[] = [];
+  detenidas: string[] = [];
+  /** Si arrancar falla (por ejemplo, Docker cerrado). */
+  falla: Error | null = null;
+  /** Cuántas consultas tarda en responder (Infinity: nunca). */
+  respondeTras = 0;
+  consultas = 0;
+  sigueCorriendo = true;
+  texto = 'instalando…';
+  async arrancar(a: ArranqueVista) { if (this.falla) throw this.falla; this.arrancadas.push(a); this.consultas = 0; }
+  async detener(nombre: string) { this.detenidas.push(nombre); }
+  async corriendo() { return this.sigueCorriendo; }
+  async salida() { return this.texto; }
+  async responde() { this.consultas++; return this.consultas > this.respondeTras; }
 }

@@ -12,8 +12,10 @@ import { esClic } from './Area';
 import { crearLienzo, recortar, rectRedondo, textoAjustado } from './lienzo';
 import { ALTO_ESCRITORIO } from './Furniture';
 import {
-  columnasCalidad, columnasProducto, columnasRevops, dibujarArquitectura, dibujarCostos, dibujarKanban, dibujarRitmo, semanasRitmo, tituloCorrida,
+  columnasCalidad, columnasProducto, columnasRevops, dibujarArquitectura, dibujarCostos, dibujarKanban, dibujarProyectos, dibujarRitmo, semanasRitmo, tituloCorrida,
 } from './dibujosTablero';
+import { cargarProyectos } from '@/net/api';
+import { DEMOSTRACION } from '@/net/modo';
 
 const sinRaycast = () => null;
 const ALTO_TABLERO = 1.2;
@@ -66,6 +68,14 @@ function TableroPared({ t, indice }: { t: Tablero; indice: number }) {
   const metricas = useMundo((s) => s.metricas);
   const usoSinFuente = useMundo((s) => !!s.pendientes.uso);
   const aviso = useMundo((s) => s.alertas.usoPlanAviso);
+  const proyectos = useMundo((s) => s.proyectos);
+  const vista = useMundo((s) => s.vista);
+  const cargado = useMundo((s) => s.cargado);
+  // La pantalla de Gerencia lista los proyectos: se piden al conectar y cuando cambia un PR de corrida.
+  const prsDeCorridas = corridas.filter((c) => c.prNumero && c.estado === 'esperando_aprobacion').map((c) => c.id).join(',');
+  useEffect(() => {
+    if (area === 'gerencia' && cargado && !DEMOSTRACION) void cargarProyectos();
+  }, [area, cargado, prsDeCorridas]);
   const lienzo = useMemo(() => crearLienzo(Math.round(512 * t.ancho), Math.round(512 * ALTO_TABLERO), () => {}), [t.ancho]);
 
   useEffect(() => {
@@ -76,6 +86,7 @@ function TableroPared({ t, indice }: { t: Tablero; indice: number }) {
     const prsVivos = prs.filter((p) => p.estado === 'abierto' || p.estado === 'cambios');
     lienzo.redibujar((ctx, w, h) => {
       // Tableros con dibujo propio de su área.
+      if (area === 'gerencia') return dibujarProyectos(ctx, w, h, t.titulo, proyectos, vista);
       if (area === 'producto' && t.tipo === 'pizarra') return dibujarKanban(ctx, w, h, t.titulo, columnasProducto(datos));
       if (area === 'qa' && t.tipo === 'pizarra') return dibujarKanban(ctx, w, h, t.titulo, columnasCalidad(datos));
       if (area === 'desarrollo' && t.tipo === 'pizarra') {
@@ -146,7 +157,7 @@ function TableroPared({ t, indice }: { t: Tablero; indice: number }) {
         });
       }
     });
-  }, [lienzo, corridas, peticiones, actividad, hallazgos, prs, ritmo, costos, metricas, usoSinFuente, aviso, area, t]);
+  }, [lienzo, corridas, peticiones, actividad, hallazgos, prs, ritmo, costos, metricas, usoSinFuente, aviso, area, t, proyectos, vista]);
 
   return (
     <group position={[t.pos[0], 0, t.pos[1]]} rotation-y={grad(t.rotY ?? 0)}>

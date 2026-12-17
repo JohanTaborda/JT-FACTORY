@@ -15,6 +15,7 @@ import type { Salud } from '../../../application/salud';
 import type { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { registrarWebhookGithub, type ResultadoAviso } from '../webhooks/github';
 import { registrarRutasCarriles, type RutasCarriles } from './carriles';
+import { registrarRutasProyectos, type RutasProyectos } from './proyectos';
 import { registrarRutasIA, type RutasIA } from './ia';
 
 export const COOKIE = 'jt_sesion';
@@ -41,6 +42,8 @@ export interface DepsServidor {
   ia?: RutasIA;
   /** Peticiones, repositorios y brief de Juan (fase 11). */
   carriles?: RutasCarriles;
+  /** La pantalla de Proyectos de Gerencia y su vista previa (fase 11, parte 4). */
+  proyectos?: RutasProyectos;
   ahoraMs?: () => number;
   log?: boolean;
 }
@@ -134,6 +137,7 @@ export function crearServidor(deps: DepsServidor) {
 
     if (deps.ia) registrarRutasIA(api, deps.ia, (m) => app.log.warn(m));
     if (deps.carriles) registrarRutasCarriles(api, deps.carriles);
+    if (deps.proyectos) registrarRutasProyectos(api, deps.proyectos);
 
     api.get('/api/ws', { websocket: true }, (socket) => deps.tiempoReal.conectar(socket));
   });

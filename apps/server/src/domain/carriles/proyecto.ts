@@ -17,6 +17,11 @@ export interface ConfigProyecto {
   instalar: string | null;
   /** null: el proyecto no tiene pruebas (la primera corrida las configura). */
   pruebas: string | null;
+  /**
+   * Cómo arrancar con datos de ejemplo para la pantalla de Proyectos, con {puerto} donde va el
+   * puerto. Solo lo declara fabrica.json: null significa que el proyecto no tiene modo de ejemplo.
+   */
+  vistaPrevia: string | null;
 }
 
 /** Un texto no vacío de fabrica.json, o undefined. */
@@ -38,12 +43,19 @@ export function configProyecto(a: ArchivosProyecto): ConfigProyecto {
     try { tieneTest = !!(JSON.parse(a.packageJson) as { scripts?: Record<string, string> }).scripts?.test; } catch { /* package.json roto */ }
     if (tieneTest) pruebas = gestor?.[2] ?? 'npm test';
   }
-  let propio: { imagen?: string; instalar?: string; pruebas?: string } = {};
+  let propio: { imagen?: string; instalar?: string; pruebas?: string; vistaPrevia?: string } = {};
   if (a.fabrica) {
     try {
       const v = JSON.parse(a.fabrica) as Record<string, unknown>;
-      if (v && typeof v === 'object') propio = { imagen: texto(v.imagen), instalar: texto(v.instalar), pruebas: texto(v.pruebas) };
+      if (v && typeof v === 'object') propio = { imagen: texto(v.imagen), instalar: texto(v.instalar), pruebas: texto(v.pruebas), vistaPrevia: texto(v.vistaPrevia) };
     } catch { /* fabrica.json roto: se usa lo detectado */ }
   }
-  return { imagen: propio.imagen ?? IMAGEN_BASE, instalar: propio.instalar ?? instalar, pruebas: propio.pruebas ?? pruebas };
+  return { imagen: propio.imagen ?? IMAGEN_BASE, instalar: propio.instalar ?? instalar, pruebas: propio.pruebas ?? pruebas, vistaPrevia: propio.vistaPrevia ?? null };
+}
+
+/** El comando de la vista previa: instalar (si hace falta) y arrancar en modo de ejemplo en ese puerto. */
+export function comandoVistaPrevia(c: ConfigProyecto, puerto: number): string | null {
+  if (!c.vistaPrevia) return null;
+  const arrancar = c.vistaPrevia.replaceAll('{puerto}', String(puerto));
+  return c.instalar ? `${c.instalar} && ${arrancar}` : arrancar;
 }

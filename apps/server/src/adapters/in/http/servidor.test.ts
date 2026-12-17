@@ -10,12 +10,14 @@ import { ErrorAsistente } from '../../../application/ia/asistente';
 import { TiempoRealWs } from '../../out/ws/tiempo-real';
 import type { RutasIA } from './ia';
 import type { RutasCarriles } from './carriles';
+import type { RutasProyectos } from './proyectos';
+import { ErrorProyectos } from '../../../application/proyectos';
 import { ErrorCarriles } from '../../../application/carriles/carriles';
 import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
 
-function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles } = {}) {
+function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles; proyectos?: RutasProyectos } = {}) {
   const resueltas: [string, string][] = [];
   const eventos: unknown[] = [];
   const tiempoReal = new TiempoRealWs();
@@ -35,6 +37,7 @@ function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpet
     carpetaWeb: opciones.carpetaWeb,
     ahoraMs: opciones.ahoraMs,
     carriles: opciones.carriles,
+    proyectos: opciones.proyectos,
   });
   return { ...servidor, resueltas, tiempoReal, eventos };
 }
@@ -477,5 +480,49 @@ describe('POST /api/webhooks/github en el puerto principal', () => {
     const r = await s.app.inject({ method: 'GET', url: '/api/estado', headers: { 'x-hub-signature-256': firma(SECRETO) } });
     expect(r.statusCode).toBe(401);
     expect(r.json()).toEqual({ error: 'Inicia sesión.' });
+  });
+});
+
+describe('rutas de la pantalla de Proyectos', () => {
+  const pedidos: unknown[] = [];
+  const proyectos: RutasProyectos = {
+    listar: async () => ({ proyectos: [{ id: 'p:johan/tienda', tipo: 'proyecto', repo: 'johan/tienda', enCarpeta: true, modoEjemplo: true }], vista: { estado: 'apagada' } }),
+    traer: async (repo) => {
+      if (repo !== 'johan/tienda') throw new ErrorProyectos(`El repositorio ${repo} no está en el seguimiento de la fábrica.`);
+      return { id: 'p:johan/tienda', tipo: 'proyecto', repo, enCarpeta: true, modoEjemplo: false };
+    },
+    abrir: async (id) => {
+      pedidos.push(id);
+      if (id === 'c:c-99') throw new ErrorProyectos('El proyecto c:c-99 no está en la lista.', 404);
+      return { estado: 'arrancando', proyectoId: id };
+    },
+    cerrar: async () => ({ estado: 'apagada' }),
+  };
+
+  it('piden la sesión', async () => {
+    const s = (abierto = montar({ proyectos }));
+    for (const [method, url] of [['GET', '/api/proyectos'], ['POST', '/api/proyectos/traer'], ['POST', '/api/vista-previa'], ['DELETE', '/api/vista-previa']] as const) {
+      expect((await s.app.inject({ method, url })).statusCode).toBe(401);
+    }
+  });
+
+  it('listan, traen de GitHub, abren y cierran la vista previa', async () => {
+    const s = (abierto = montar({ proyectos }));
+    const cookie = await entrar(s);
+    const lista = await s.app.inject({ method: 'GET', url: '/api/proyectos', headers: { cookie } });
+    expect(lista.json()).toMatchObject({ proyectos: [{ id: 'p:johan/tienda' }], vista: { estado: 'apagada' } });
+    const traido = await s.app.inject({ method: 'POST', url: '/api/proyectos/traer', headers: { cookie }, payload: { repo: 'johan/tienda' } });
+    expect(traido.json()).toMatchObject({ proyecto: { id: 'p:johan/tienda', enCarpeta: true } });
+    const ajeno = await s.app.inject({ method: 'POST', url: '/api/proyectos/traer', headers: { cookie }, payload: { repo: 'johan/otro' } });
+    expect([ajeno.statusCode, ajeno.json().error]).toEqual([400, 'El repositorio johan/otro no está en el seguimiento de la fábrica.']);
+    const abrir = await s.app.inject({ method: 'POST', url: '/api/vista-previa', headers: { cookie }, payload: { id: 'p:johan/tienda' } });
+    expect(abrir.json()).toEqual({ vista: { estado: 'arrancando', proyectoId: 'p:johan/tienda' } });
+    const otro = await s.app.inject({ method: 'POST', url: '/api/vista-previa', headers: { cookie }, payload: { id: 'c:c-99' } });
+    expect(otro.statusCode).toBe(404);
+    const malo = await s.app.inject({ method: 'POST', url: '/api/vista-previa', headers: { cookie }, payload: { id: '../../etc' } });
+    expect(malo.statusCode).toBe(400);
+    const cerrar = await s.app.inject({ method: 'DELETE', url: '/api/vista-previa', headers: { cookie } });
+    expect(cerrar.json()).toEqual({ vista: { estado: 'apagada' } });
+    expect(pedidos).toEqual(['p:johan/tienda', 'c:c-99']);
   });
 });

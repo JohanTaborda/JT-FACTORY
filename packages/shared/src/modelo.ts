@@ -382,3 +382,36 @@ export interface Evento {
   payload: unknown;
   fecha: string;
 }
+
+// ---------------------------------------------------------------------------------------
+// Pantalla de proyectos de Gerencia (fase 11, parte 4)
+// ---------------------------------------------------------------------------------------
+
+/** Un proyecto que se puede ver en la pantalla de Proyectos, con datos de ejemplo. */
+export interface ProyectoLocal {
+  /** "p:dueño/nombre" para la carpeta proyecto (en develop) o "c:<corrida>" para la copia de una corrida con PR abierto. */
+  id: string;
+  tipo: 'proyecto' | 'corrida';
+  repo: string;
+  /** La carpeta existe en CORRIDAS_DIR; si no, se puede traer de GitHub (solo los de tipo proyecto). */
+  enCarpeta: boolean;
+  /** Su fabrica.json declara "vistaPrevia": cómo arrancar con datos de ejemplo. */
+  modoEjemplo: boolean;
+  commit?: { sha: string; mensaje: string; fecha: string };
+  corridaId?: string;
+  prNumero?: number;
+  prUrl?: string;
+  /** El pedido de la corrida, para reconocerla en la lista. */
+  titulo?: string;
+}
+
+/** La vista previa: una a la vez, en Docker, sin tokens ni variables de entorno. */
+export interface EstadoVistaPrevia {
+  estado: 'apagada' | 'arrancando' | 'lista' | 'error' | 'sin_modo';
+  proyectoId?: string;
+  /** Dónde se ve la app (por ejemplo, http://localhost:5180), cuando está lista. */
+  url?: string;
+  /** Las últimas líneas de lo que hace Docker mientras arranca o cuando falla. */
+  salida?: string;
+  error?: string;
+}

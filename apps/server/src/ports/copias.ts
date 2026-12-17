@@ -30,6 +30,8 @@ export interface PuertoCopias {
   borrar(carpeta: string): Promise<void>;
   /** Trae develop a CORRIDAS_DIR\<proyecto>\proyecto; si Johan editó algo ahí, no la toca. */
   actualizarProyecto(repo: string): Promise<'clonado' | 'actualizado' | 'sucio'>;
+  /** La carpeta proyecto de un repositorio y su último commit; null si todavía no existe. */
+  infoProyecto(repo: string): Promise<{ carpeta: string; commit: { sha: string; mensaje: string; fecha: string } } | null>;
   /** Lo que hace falta para saber cómo instalar y probar el proyecto. */
   archivosProyecto(carpeta: string): Promise<ArchivosProyecto>;
 }
