@@ -32,6 +32,9 @@ const MAX_TURNOS_BRIEF = 30;
 /** Cuántas corridas cerradas se leen para el id siguiente y la cola. */
 const CERRADAS = 50;
 export const ESPERA_FUSION = 'Espera a que fusiones o cierres su PR.';
+/** Carriles cuyos pasos ya trabajan; los demás esperan después del brief (llegan en la parte 3). */
+const CARRILES_CONECTADOS: readonly string[] = ['ajuste'];
+export const carrilEnParte3 = (nombre: string) => `El carril ${nombre} llega en la parte 3 de la fase 11: la corrida espera después del brief.`;
 export const SIN_DOCKER = 'Los pasos de las áreas necesitan Docker Desktop: ábrelo y reinicia la fábrica.';
 export const SIN_TOKEN_AGENTES = 'Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede subir la rama ni abrir el PR.';
 
@@ -124,6 +127,7 @@ export function crearCarriles(deps: DepsCarriles) {
   /** Por qué el paso actual todavía no se puede ejecutar; null si se puede. */
   const pasoPendiente = (c: Corrida): string | null => {
     if (c.pasoActual >= 1) {
+      if (!CARRILES_CONECTADOS.includes(c.carrilId)) return carrilEnParte3(carriles.find((x) => x.id === c.carrilId)?.nombre ?? c.carrilId);
       const tipo = trabajo.pasoDe(c).paso ? tipoDePaso(trabajo.pasoDe(c).paso!) : null;
       if (tipo === 'fusion') return ESPERA_FUSION;
       if (!deps.contenedor && c.repo) return SIN_DOCKER;

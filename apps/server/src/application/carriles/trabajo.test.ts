@@ -265,6 +265,17 @@ describe('carril Ajuste de punta a punta', () => {
     expect(corrida(s).motivoEspera).toMatch(/GITHUB_TOKEN_AGENTES/);
   });
 
+  it('los carriles que aún no están conectados esperan después del brief, sin trabajar', async () => {
+    const otro: Carril = { ...AJUSTE, id: 'nueva_funcion', nombre: 'Nueva función', pasos: AJUSTE.pasos.map((x) => ({ ...x, id: x.id.replace('aj-', 'nf-') })) };
+    const s = montar({ contenedor: ROJO_VERDE(), carril: otro, guion: { brief: () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"nueva_funcion"') } });
+    s.carriles.recibir({ ...pedido, modo: 'nueva_funcion' as never });
+    await s.carriles.esperar();
+    expect(corrida(s)).toMatchObject({ estado: 'en_cola', pasoActual: 1 });
+    expect(corrida(s).motivoEspera).toMatch(/Nueva función llega en la parte 3/);
+    expect(llamadasDe(s, 'spec')).toHaveLength(0);
+    expect(s.contenedor.ejecuciones).toHaveLength(0);
+  });
+
   it('al pasar el tope de tokens la corrida se detiene y pide una decisión', async () => {
     const s = montar({ contenedor: ROJO_VERDE(), carril: { ...AJUSTE, maxTokensCorrida: 2000 } });
     s.carriles.recibir(pedido);
