@@ -103,6 +103,8 @@ export function ProyectosDialog({ abierto, alCerrar }: { abierto: boolean; alCer
     setError(await f());
     setOcupado(false);
   };
+  // Al abrir, el servidor trae develop: la lista se recarga para mostrar lo que hay ahora.
+  const abrir = (id: string) => hacer(async () => (await abrirVistaPrevia(id)) ?? cargarProyectos());
   const cerrar = () => {
     // Al cerrar la ventana se detiene la vista previa: no queda un contenedor corriendo.
     if (vista.estado !== 'apagada') void cerrarVistaPrevia();
@@ -132,7 +134,7 @@ export function ProyectosDialog({ abierto, alCerrar }: { abierto: boolean; alCer
                 <h3 className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Proyectos (develop)</h3>
                 {enDevelop.map((p) => (
                   <Fila key={p.id} p={p} activa={p.id === vista.proyectoId} ocupado={ocupado}
-                    alElegir={() => void hacer(() => abrirVistaPrevia(p.id))} alTraer={() => void hacer(() => traerProyecto(p.repo))} />
+                    alElegir={() => void abrir(p.id)} alTraer={() => void hacer(() => traerProyecto(p.repo))} />
                 ))}
               </section>
             )}
@@ -141,7 +143,7 @@ export function ProyectosDialog({ abierto, alCerrar }: { abierto: boolean; alCer
                 <h3 className="text-[11px] font-semibold tracking-wide text-neutral-400 uppercase">Corridas con PR abierto</h3>
                 {conPr.map((p) => (
                   <Fila key={p.id} p={p} activa={p.id === vista.proyectoId} ocupado={ocupado}
-                    alElegir={() => void hacer(() => abrirVistaPrevia(p.id))} alTraer={() => {}} />
+                    alElegir={() => void abrir(p.id)} alTraer={() => {}} />
                 ))}
               </section>
             )}
@@ -159,7 +161,7 @@ export function ProyectosDialog({ abierto, alCerrar }: { abierto: boolean; alCer
                 </a>
               )}
               {activo && (
-                <button type="button" disabled={ocupado} onClick={() => void hacer(() => abrirVistaPrevia(activo.id))}
+                <button type="button" disabled={ocupado} onClick={() => void abrir(activo.id)}
                   className="inline-flex items-center gap-1 rounded-md bg-white/8 px-2 py-1 text-[11.5px] ring-1 ring-white/12 hover:bg-white/14 disabled:opacity-50">
                   <RotateCw className="size-3" /> Reiniciar
                 </button>

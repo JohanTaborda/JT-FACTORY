@@ -91,11 +91,11 @@ export function crearProyectos(deps: DepsProyectos) {
       if (repo) {
         const info = await copias.infoProyecto(repo);
         if (!info) throw new ErrorProyectos(`Trae el proyecto de GitHub primero: ${repo} todavía no tiene carpeta.`, 409);
-        return { carpeta: info.carpeta, volumen: volumenProyecto(repo) };
+        return { carpeta: info.carpeta, volumen: volumenProyecto(repo), repo };
       }
     } else if (id.startsWith('c:')) {
       const c = conPr().find((x) => `c:${x.id}` === id);
-      if (c) return { carpeta: c.carpeta!, volumen: volumenCorrida(c) };
+      if (c) return { carpeta: c.carpeta!, volumen: volumenCorrida(c), repo: null };
     }
     throw new ErrorProyectos(`El proyecto ${id} no está en la lista.`, 404);
   }
@@ -146,9 +146,12 @@ export function crearProyectos(deps: DepsProyectos) {
 
     /** Arranca la vista previa de un proyecto (la anterior se detiene antes). */
     async abrir(id: string): Promise<EstadoVistaPrevia> {
-      const { carpeta, volumen } = await ubicar(id);
+      const { carpeta, volumen, repo } = await ubicar(id);
       const gen = ++generacion;
       await vista.detener(NOMBRE_VISTA).catch(() => {});
+      // La carpeta proyecto solo se actualiza sola al fusionar una corrida: antes de arrancar se trae
+      // develop, para que cuente también lo fusionado a mano. Sin red, sigue con lo que hay.
+      if (repo) await copias!.actualizarProyecto(repo).catch(() => {});
       const config = configProyecto(await copias!.archivosProyecto(carpeta));
       const comando = comandoVistaPrevia(config, puerto);
       if (!comando) return poner({ estado: 'sin_modo', proyectoId: id });

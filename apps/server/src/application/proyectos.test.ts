@@ -69,6 +69,32 @@ describe('la vista previa', () => {
     expect(estados[1].salida).toBe('instalando…');
   });
 
+  it('antes de arrancar trae develop de GitHub: un cambio fusionado a mano ya cuenta', async () => {
+    const s = montar();
+    s.copias.archivosPorCarpeta['C:/corridas/tienda/proyecto'] = SIN_MODO;
+    // develop ya tiene vistaPrevia en GitHub, pero la carpeta local todavía no.
+    s.copias.actualizarProyecto = async (repo: string) => {
+      s.copias.proyectos.push(repo);
+      s.copias.archivosPorCarpeta['C:/corridas/tienda/proyecto'] = CON_MODO;
+      return 'actualizado';
+    };
+    expect(await s.proyectos.abrir('p:JohanTaborda/tienda')).toMatchObject({ estado: 'arrancando' });
+    expect(s.copias.proyectos).toEqual(['JohanTaborda/tienda']);
+  });
+
+  it('si no puede traer develop, arranca con lo que hay en la carpeta', async () => {
+    const s = montar();
+    s.copias.actualizarProyecto = async () => { throw new Error('sin red'); };
+    expect(await s.proyectos.abrir('p:JohanTaborda/tienda')).toMatchObject({ estado: 'arrancando' });
+  });
+
+  it('la copia de una corrida no se actualiza desde develop', async () => {
+    const s = montar();
+    s.almacen.corridas.push(corridaConPr());
+    await s.proyectos.abrir('c:c-7');
+    expect(s.copias.proyectos).toEqual([]);
+  });
+
   it('un proyecto sin modo de ejemplo no se arranca', async () => {
     const s = montar();
     s.copias.archivosPorCarpeta['C:/corridas/tienda/proyecto'] = SIN_MODO;
