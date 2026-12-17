@@ -26,7 +26,11 @@ export function cambiarDemostracion(activa: boolean) {
 
 /** Fase en que se conecta cada función que todavía no tiene servidor (solo en modo real). Las acciones
  * de la bandeja tienen su propia tabla, compartida con el servidor: accionPendiente de @jt/shared. */
-export const FASE: Record<'chat' | 'opinion' | 'juntaChat' | 'peticiones', number | null> = { chat: null, opinion: null, juntaChat: null, peticiones: 11 };
+export const FASE: Record<'chat' | 'opinion' | 'juntaChat' | 'peticiones' | 'adjuntos', number | null> = {
+  chat: null, opinion: null, juntaChat: null, peticiones: null,
+  // Los adjuntos y el ZIP del proyecto llegan al final de la fase 11 (parte 5): todavía no se suben.
+  adjuntos: 11,
+};
 
 /** Fase en que llega una función, o null si ya funciona (en Demostración, todo funciona con ejemplos). */
 export const faseDe = (funcion: keyof typeof FASE): number | null => (DEMOSTRACION ? null : FASE[funcion]);

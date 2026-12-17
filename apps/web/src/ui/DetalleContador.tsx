@@ -166,6 +166,7 @@ function Hallazgos() {
 
 const USOS: Record<UsoIA, string> = {
   conversacion: 'Chat', junta: 'Juntas', opinion: 'Opinión formal', memoria: 'Memoria y resúmenes', bandeja: 'Textos de la bandeja', verificacion: 'Verificación de la conexión',
+  brief: 'Brief de Juan',
 };
 const miles = (n: number) => (n >= 10_000 ? `${(n / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil` : n.toLocaleString('es-CO'));
 
