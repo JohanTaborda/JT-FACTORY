@@ -1120,7 +1120,7 @@ El cliente pide una foto completa del mundo al conectarse y después solo recibe
 | POST | `/api/chat/:coordinadorId/cerrar` | Cierra la conversación y genera su memoria |
 | POST | `/api/decisiones/:id` | Ejecuta la acción de la opción elegida |
 | GET | `/api/historial` | Registro de eventos y decisiones |
-| GET | `/api/repos` | Tus repositorios de GitHub para el selector |
+| GET | `/api/repos` | Los repositorios que sigue la fábrica (GITHUB_REPOS), para el selector de "Pedirle algo" |
 | GET | `/api/corridas` | Corridas de los carriles con su paso y estado |
 | POST | `/api/corridas/:id/aprobar` | Aprueba el paso detenido y la corrida sigue |
 | POST | `/api/corridas/:id/cancelar` | Cancela una corrida |
@@ -1150,7 +1150,8 @@ Si la conexión se cae, el cliente vuelve a pedir `/api/estado` y coloca a cada 
 Para la sala de juntas y las peticiones con archivos se suman:
 
 - `POST /api/juntas` para convocar, `POST /api/juntas/:id/mensajes` para el chat grupal (por streaming) y `POST /api/juntas/:id/terminar`.
-- `POST /api/peticiones` con el texto, el modo, el carril, el repositorio y los archivos (o el ZIP), en formato `multipart/form-data`.
+- `POST /api/peticiones` con el texto, el modo, el carril (solo si lo elegiste), el repositorio y si quieres revisar el brief; responde con la petición y su corrida. Desde la parte 1 de la fase 11 va en JSON; los archivos y el ZIP (en `multipart/form-data`) llegan en la parte 5.
+- `POST /api/peticiones/:id/brief` para responder las preguntas de Juan, seguir con sus supuestos o enviar el brief que revisaste.
 - Los mensajes WebSocket `junta.actualizada` y `peticion.actualizada`.
 
 ## Carriles y agentes (SDD)
@@ -1549,7 +1550,7 @@ La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verda
 
 - Fastify sirve también la web compilada (`apps/web/dist`), así la interfaz, la API y el WebSocket van por el mismo origen. Escucha solo en 127.0.0.1.
 - La base de datos empieza vacía: no se copia `data/fabrica.db` del PC, porque sus memorias y juntas eran de prueba. Las migraciones crean las tablas al arrancar, y la configuración (`data/*.json` y `data/prompts/`) llega con el repositorio.
-- Cada corrida de la fase 11 clona su repositorio en una carpeta temporal del servidor y la borra al terminar.
+- Cada corrida de la fase 11 clona su repositorio en una carpeta de trabajo propia y la borra cuando su PR se fusiona o se cierra. Mientras la fábrica corra en el PC (ver la fase 11), esa carpeta está en `CORRIDAS_DIR`.
 
 ### Acceso privado con Tailscale
 
@@ -1663,7 +1664,20 @@ Empieza cuando el diseño esté aprobado.
 - **Fase 11. Carriles y agentes**
   - Entregable: el brief de Juan para cada petición, los pasos opcionales (se activan al final, cuando los carriles fijos ya funcionen), selector de repositorios e importación por ZIP, cola de corridas con topes, los 5 carriles con sus pasos y aprobaciones, y un PR al final de cada corrida.
   - Terminado cuando: pides un Ajuste sobre uno de tus repositorios, ves a Tiffanni, Asley, Camila o Johnatan y Brayan trabajar en su turno, y te llega una tarjeta con el enlace al PR; en su historial, la prueba aparece antes que el código.
-  - Revisar con Johan al empezar la fase (proyectos desde cero): la fábrica no crea repositorios ni cambia su configuración, porque eso exigiría permisos de administración sobre la cuenta. Johan crea el repositorio vacío (con README, para que exista `main`) y lo agrega al token; un script `preparar-repo`, que Johan corre desde su PC con su propia sesión de `gh`, invita a la cuenta de los agentes, pone las reglas de la rama principal y agrega el webhook. Falta decidir si los repositorios nuevos siguen Gitflow o solo `main` con PRs, y si empiezan vacíos o con una plantilla base (que la fábrica también puede construir en su primera corrida).
+  - Revisar con Johan al empezar la fase (proyectos desde cero): la fábrica no crea repositorios ni cambia su configuración, porque eso exigiría permisos de administración sobre la cuenta. Johan crea el repositorio vacío (con README, para que exista `main`) y lo agrega al token; un script `preparar-repo`, que Johan corre desde su PC con su propia sesión de `gh`, crea `develop`, pone las reglas de la rama principal y agrega el webhook. Los repositorios nuevos siguen Gitflow; según el proyecto empiezan vacíos o con una plantilla base, que la fábrica construye en su primera corrida y llega como PR.
+  - Decisiones de Johan al empezar la fase (16 de diciembre de 2026):
+    - **La fábrica corre en el PC.** El VPS de Contabo se dio de baja por ahora, pero su configuración, scripts y guía se conservan para volver a él. Las corridas trabajan en el PC, que debe estar encendido (y sin suspenderse) para que avancen; al volver a arrancar, cada corrida se retoma desde su último paso terminado.
+    - **Carpeta de las corridas.** `CORRIDAS_DIR` (en el `.env`) es la carpeta donde se clonan los repositorios: `CORRIDAS_DIR\<proyecto>\corrida-<n>-<resumen>` para cada corrida, que se borra cuando su PR se fusiona o se cierra, y `CORRIDAS_DIR\<proyecto>\proyecto` con la última versión de `develop`, que la fábrica actualiza (`git pull --ff-only`) después de cada fusión. Si Johan editó esa copia, la fábrica no la toca y lo avisa. Nunca se trabaja sobre la carpeta de Johan.
+    - **Misma cuenta de GitHub.** Por ahora no hay cuenta de los agentes: se usa la cuenta personal de Johan con un token de escritura aparte (`GITHUB_TOKEN_AGENTES`, en la parte 2), limitado a los repositorios elegidos. Los agentes nunca ven ningún token: el código de la fábrica es el que clona, hace push de la rama y abre el PR. Pasar a una cuenta propia de los agentes es solo cambiar ese token.
+    - **Aislamiento con Docker.** Los comandos de los agentes (instalar dependencias, correr pruebas y compilar) corren en un contenedor de Docker Desktop con solo la carpeta de la corrida montada, sin acceso al resto del PC.
+    - **Carpeta local como origen.** Además de GitHub y el ZIP, al final de la fase se puede elegir una carpeta del PC con git: la corrida la clona sin tocarla y entrega una rama nueva en ese repositorio local.
+    - **Pantalla de proyectos en Gerencia.** Un monitor de la oficina de Johan que, al hacer clic, se expande y permite elegir un proyecto y ver su aplicación con datos de ejemplo, todo en local y sin despliegue. Cada proyecto define un comando de vista previa con datos de ejemplo; se construye en Docker después de cada fusión y se muestra en un iframe aislado servido en otro puerto local. Sin vista previa, la pantalla lo dice y ofrece pedir un Ajuste; si no es una aplicación web, muestra el README. Al abrir el proyecto con sus datos reales, se ve la aplicación real.
+  - Partes de la fase, cada una con su PR hacia `develop`:
+    1. Peticiones reales: `POST /api/peticiones`, el selector con los repositorios que sigue la fábrica, la cola (2 a la vez, topes semanales, pausa del plan y retoma al reiniciar), la copia en `CORRIDAS_DIR` y el brief de Juan con sus preguntas en la bandeja. Juan solo lee el repositorio (Read, Grep y Glob dentro de su carpeta).
+    2. Docker, el ejecutor de pasos y el carril Ajuste de punta a punta hasta el PR, con la carpeta `proyecto` y la limpieza al fusionar o cerrar.
+    3. Los otros carriles.
+    4. La pantalla de proyectos en Gerencia.
+    5. Adjuntos, ZIP, carpeta local y pasos opcionales de Juan. Con ella sale `v0.11.0`.
 - **Fase 12. Versión para celular**
   - Entregable: una interfaz propia para el celular, no una versión encogida de la del computador, con su diseño definido junto con Johan antes de empezar. Debe permitir revisar la bandeja y resolver decisiones, conversar con los personajes, seguir la actividad y ver el estado de la oficina. La escena 3D, los datos y el servidor son los mismos; solo cambia la presentación.
   - Terminado cuando: abres la oficina en el celular con Tailscale y puedes revisar y resolver una decisión, conversar con un personaje y seguir la actividad cómodamente, sin hacer zoom ni desplazarte de lado; y en el computador todo sigue igual.
