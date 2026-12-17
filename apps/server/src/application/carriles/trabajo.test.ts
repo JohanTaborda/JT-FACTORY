@@ -16,7 +16,7 @@ const MODELOS = {
     verificacion: uso('claude-haiku-5-5', 'low'), brief: uso('claude-sonnet-5-5', 'high'), spec: uso('claude-sonnet-5-5', 'medium'),
     implementacion: uso('claude-sonnet-5-5', 'high'), escalado: uso('claude-opus-5-5', 'medium'), revision: uso('claude-sonnet-5-5', 'high'),
     suite: uso('claude-sonnet-5-5', 'medium'), pr: uso('claude-sonnet-5-5', 'low'), aporte: uso('claude-sonnet-5-5', 'medium'),
-    diseno: uso('claude-sonnet-5-5', 'medium'), pruebas: uso('claude-sonnet-5-5', 'medium'), plan: uso('claude-sonnet-5-5', 'high'), seguridad: uso('claude-opus-5-5', 'high'),
+    hallazgo: uso('claude-sonnet-5-5', 'medium'), diseno: uso('claude-sonnet-5-5', 'medium'), pruebas: uso('claude-sonnet-5-5', 'medium'), plan: uso('claude-sonnet-5-5', 'high'), seguridad: uso('claude-opus-5-5', 'high'),
   },
   presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
 } as unknown as ConfigModelos;
@@ -43,12 +43,14 @@ const PERSONAJES = {
   johnatan: persona('Johnatan', 'desarrollo'), asley: persona('Asley', 'desarrollo'), brayan: persona('Brayan', 'qa'),
   luisa: persona('Luisa', 'devsecops'), 'maria-elena': persona('María Elena', 'administracion'),
   carolina: persona('Carolina', 'producto'), andres: persona('Andrés', 'desarrollo'), samuel: persona('Samuel', 'devsecops'),
+  martin: persona('Martín', 'auditoria'),
 } as never;
 
 const INSTRUCCIONES = {
   spec: '<tarea>PASO-SPEC</tarea>', 'impl-prueba': '<tarea>PASO-PRUEBA</tarea>', 'impl-codigo': '<tarea>PASO-CODIGO</tarea>',
   revision: '<tarea>PASO-REVISION</tarea>', suite: '<tarea>PASO-SUITE</tarea>', pr: '<tarea>PASO-PR</tarea>', aporte: '<tarea>PASO-APORTE</tarea>',
   diseno: '<tarea>PASO-DISENO</tarea>', pruebas: '<tarea>PASO-PRUEBAS</tarea>', plan: '<tarea>PASO-PLAN</tarea>', seguridad: '<tarea>PASO-SEGURIDAD</tarea>',
+  hallazgo: '<tarea>PASO-HALLAZGO</tarea>', 'prueba-error': '<tarea>PASO-PRUEBA-ERROR</tarea>',
 };
 
 const BRIEF = (ruta = [{ pasoId: 'aj-brief', origen: 'base' }]) => JSON.stringify({
@@ -83,6 +85,8 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
     pruebas: () => { copias.cambios = ['src/detalle.test.ts']; return JSON.stringify({ resumen: 'Pruebas de aceptación del detalle.' }); },
     plan: () => JSON.stringify({ plan: '## Plan\nSolo frontend: una vista de detalle nueva y su ruta.', especialistas: ['camila'], resumen: 'Plan de frontend.' }),
     seguridad: () => JSON.stringify({ aprobado: true, hallazgos: '', resumen: 'Sin hallazgos.' }),
+    hallazgo: () => JSON.stringify({ spec: '## Qué pasa\nEl contador del carrito no se actualiza al vaciarlo.', especialista: 'camila', resumen: 'El contador no se actualiza al vaciar.' }),
+    'prueba-error': () => { copias.cambios = ['src/contador.test.ts']; return JSON.stringify({ resumen: 'Prueba que reproduce el contador desactualizado.' }); },
     ...o.guion,
   };
   ia.porDefecto = 'sin guion';
@@ -298,12 +302,12 @@ describe('carril Ajuste de punta a punta', () => {
   });
 
   it('los carriles que aún no están conectados esperan después del brief, sin trabajar', async () => {
-    const otro: Carril = { ...AJUSTE, id: 'correccion', nombre: 'Corrección', pasos: AJUSTE.pasos.map((x) => ({ ...x, id: x.id.replace('aj-', 'co-') })) };
-    const s = montar({ contenedor: ROJO_VERDE(), carril: otro, guion: { brief: () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"correccion"') } });
-    s.carriles.recibir({ ...pedido, carrilId: 'correccion' });
+    const otro: Carril = { ...AJUSTE, id: 'investigar', nombre: 'Investigar', pasos: AJUSTE.pasos.map((x) => ({ ...x, id: x.id.replace('aj-', 'in-') })) };
+    const s = montar({ contenedor: ROJO_VERDE(), carril: otro, guion: { brief: () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"investigar"') } });
+    s.carriles.recibir({ ...pedido, carrilId: 'investigar' });
     await s.carriles.esperar();
     expect(corrida(s)).toMatchObject({ estado: 'en_cola', pasoActual: 1 });
-    expect(corrida(s).motivoEspera).toMatch(/Corrección llega en la parte 3/);
+    expect(corrida(s).motivoEspera).toMatch(/El carril Investigar todavía no trabaja sus pasos/);
     expect(llamadasDe(s, 'spec')).toHaveLength(0);
     expect(s.contenedor.ejecuciones).toHaveLength(0);
   });
@@ -542,5 +546,86 @@ describe('carril Nueva función de punta a punta', () => {
     expect(() => s.carriles.recibir(pedidoNF)).toThrow(/está en pausa/);
     const t = montar({ carril: NUEVA });
     expect(() => t.carriles.recibir({ ...pedidoNF, repo: undefined })).toThrow(/Elige el repositorio/);
+  });
+});
+
+const CORRECCION: Carril = {
+  id: 'correccion', nombre: 'Corrección', topeSemanal: 5, maxOpcionales: 2, maxTokensCorrida: 600_000, pasos: [
+    paso('co-brief', 'gerencia', 'juan', ['Read', 'Grep', 'Glob']),
+    paso('co-hallazgo', 'auditoria', 'martin', ['Read', 'Grep', 'Glob']),
+    paso('co-aprob', 'gerencia', 'johan'),
+    paso('co-prueba', 'qa', 'brayan', ['Read', 'Write', 'Bash']),
+    paso('co-datos', 'desarrollo', 'andres', ['Read', 'Write', 'Bash'], { obligatorio: false, cuando: 'Sumar cuando toca la base de datos' }),
+    paso('co-fix', 'desarrollo', 'johnatan', ['Read', 'Write', 'Bash']),
+    paso('co-suite', 'qa', 'brayan', ['Read', 'Bash']),
+    paso('co-pr', 'devsecops', 'luisa', ['Read', 'Bash']),
+    paso('co-fusion', 'gerencia', 'johan'),
+  ],
+};
+const BRIEF_CO = () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"correccion"').replace('"areaId":"producto"', '"areaId":"auditoria"');
+const pedidoCO = { texto: 'El contador del carrito no cambia cuando lo vacío', modo: 'ajuste' as const, carrilId: 'correccion' as const, repo: 'JohanTaborda/tienda', revisar: false };
+/** La prueba de Brayan falla (reproduce el error) y luego todo pasa. */
+function montarCO(o: Parameters<typeof montar>[0] = {}) {
+  const s = montar({ contenedor: ROJO_VERDE(), carril: CORRECCION, ...o, guion: { brief: BRIEF_CO, ...o.guion } });
+  s.copias.cambios = [];
+  s.ia.responder = ((orig) => async (l, f) => {
+    if (l.sistema.includes(INSTRUCCIONES['impl-codigo'])) s.copias.cambios = ['src/main.ts'];
+    return orig(l, f);
+  })(s.ia.responder.bind(s.ia));
+  return s;
+}
+
+describe('carril Corrección de punta a punta', () => {
+  it('Martín documenta el error, Johan aprueba, Brayan lo reproduce, Camila lo corrige y Luisa abre el PR en bugfix/', async () => {
+    const s = montarCO();
+    s.carriles.recibir(pedidoCO);
+    await s.carriles.esperar();
+
+    // Martín documenta solo leyendo; nadie escribe pruebas antes de que Johan apruebe.
+    const martin = llamadasDe(s, 'hallazgo');
+    expect(martin).toHaveLength(1);
+    expect(martin[0].personajeId).toBe('martin');
+    expect(martin[0].herramientas?.permitidas).toEqual(['Read', 'Grep', 'Glob']);
+    expect(llamadasDe(s, 'prueba-error')).toHaveLength(0);
+    expect(corrida(s)).toMatchObject({ estado: 'esperando_aprobacion', especialista: 'camila', rama: expect.stringMatching(/^bugfix\/corrida-1-/) });
+    const aprobar = tarjeta(s, 'aprobar_spec')!;
+    expect(aprobar).toMatchObject({ areaOrigenId: 'auditoria' });
+    expect(aprobar.titulo).toMatch(/^Aprobar la corrección de la corrida #1/);
+    expect(aprobar.contexto).toMatch(/Martín documentó el error[\s\S]*Lo corrige: Camila/);
+    expect(aprobar.opciones.map((x) => x.accion)).toEqual(['aprobar_paso', 'pedir_cambios', 'cancelar_corrida']);
+
+    expect(await s.despachar(aprobar.id, 'aprobar')).toEqual({ ok: true });
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(c.registro!.map((r) => `${r.pasoId}:${r.resultado}`)).toEqual(['co-hallazgo:ok', 'co-prueba:ok', 'co-fix:ok', 'co-suite:ok', 'co-pr:ok']);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8, commitPrueba: 's1', archivosPrueba: ['src/contador.test.ts'] });
+    // La prueba que reproduce el error va primero; Camila no escribe otra, solo corrige.
+    expect(s.copias.commits.map((x) => x.mensaje.split('\n')[0])).toEqual(['test: reproducir el error de la corrida 1', 'fix: implementar la corrida 1']);
+    expect(llamadasDe(s, 'prueba-error')[0].personajeId).toBe('brayan');
+    expect(llamadasDe(s, 'impl-prueba')).toHaveLength(0);
+    expect(llamadasDe(s, 'impl-codigo')[0].personajeId).toBe('camila');
+    expect(s.prs!.creados[0]).toMatchObject({ rama: expect.stringMatching(/^bugfix\//), base: 'develop', titulo: expect.stringMatching(/^(fix|feat)/) });
+    expect(s.prs!.creados[0].cuerpo).toMatch(/## Error documentado\n\n## Qué pasa/);
+  });
+
+  it('si la prueba de Brayan ya pasa, no reproduce el error y su paso se rechaza', async () => {
+    const s = montarCO({ contenedor: new ContenedorFalso() });
+    s.carriles.recibir(pedidoCO);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    expect(corrida(s).commitPrueba).toBeUndefined();
+    expect(corrida(s).registro!.find((r) => r.pasoId === 'co-prueba')!.resumen).toMatch(/no reproduce el error/);
+  });
+
+  it('Pedir cambios vuelve a Martín con la instrucción de Johan', async () => {
+    const s = montarCO();
+    s.carriles.recibir(pedidoCO);
+    await s.carriles.esperar();
+    expect(await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'cambios', 'Es de lógica: que lo corrija Johnatan.')).toEqual({ ok: true });
+    await s.carriles.esperar();
+    expect(llamadasDe(s, 'hallazgo')).toHaveLength(2);
+    expect(llamadasDe(s, 'hallazgo')[1].mensaje).toContain('Es de lógica: que lo corrija Johnatan.');
+    expect(tarjeta(s, 'aprobar_spec')).toBeDefined();
   });
 });

@@ -453,6 +453,20 @@
     "maxOpcionales": 2,
     "pasos": [
       {
+        "id": "co-brief",
+        "areaId": "gerencia",
+        "agenteId": "juan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true,
+        "maxTurnos": 30
+      },
+      {
         "id": "co-hallazgo",
         "areaId": "auditoria",
         "agenteId": "martin",

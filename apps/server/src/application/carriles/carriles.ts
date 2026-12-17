@@ -35,10 +35,10 @@ const MAX_TURNOS_BRIEF = 30;
 const CERRADAS = 50;
 export const ESPERA_FUSION = 'Espera a que fusiones o cierres su PR.';
 /** Carriles cuyos pasos ya trabajan; los demás esperan después del brief (llegan en la parte 3). */
-const CARRILES_CONECTADOS: readonly string[] = ['ajuste', 'nueva_funcion'];
+const CARRILES_CONECTADOS: readonly string[] = ['ajuste', 'nueva_funcion', 'correccion'];
 /** Carriles que cambian código: necesitan un repositorio. */
 const CARRILES_CON_CODIGO: readonly string[] = ['ajuste', 'nueva_funcion', 'correccion'];
-export const carrilEnParte3 = (nombre: string) => `El carril ${nombre} llega en la parte 3 de la fase 11: la corrida espera después del brief.`;
+export const carrilEnParte3 = (nombre: string) => `El carril ${nombre} todavía no trabaja sus pasos: la corrida espera después del brief.`;
 export const SIN_DOCKER = 'Los pasos de las áreas necesitan Docker Desktop: ábrelo y reinicia la fábrica.';
 export const SIN_TOKEN_AGENTES = 'Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede subir la rama ni abrir el PR.';
 
@@ -432,9 +432,13 @@ export function crearCarriles(deps: DepsCarriles) {
           const c = corridaDe(d);
           if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera tu aprobación.', 409);
           guardarCorrida({ ...c, estado: 'en_cola', pasoActual: c.pasoActual + 1, intentosPaso: 0, cambiosPedidos: undefined }, {}, 'corrida.spec_aprobada');
-          hito('producto', `Johan aprobó la spec de la corrida ${num(c)}: Calidad escribe las pruebas de aceptación.`);
+          if (c.carrilId === 'correccion') {
+            hito('auditoria', `Johan aprobó la corrección de la corrida ${num(c)}: Calidad escribe la prueba que reproduce el error.`);
+          } else {
+            hito('producto', `Johan aprobó la spec de la corrida ${num(c)}: Calidad escribe las pruebas de aceptación.`);
+          }
           queueMicrotask(bombear);
-          return { estado: 'resuelta' as const, resultado: 'Spec aprobada: sigue Calidad con las pruebas.' };
+          return { estado: 'resuelta' as const, resultado: c.carrilId === 'correccion' ? 'Corrección aprobada: Calidad reproduce el error con una prueba.' : 'Spec aprobada: sigue Calidad con las pruebas.' };
         }
         if (d.tipo !== 'revisar_pr') throw new ErrorCarriles('Esta tarjeta no se aprueba desde la bandeja.', 409);
         const pr = almacen.leerPrs().find((x) => x.url === d.prUrl);
@@ -462,7 +466,7 @@ export function crearCarriles(deps: DepsCarriles) {
         const spec = ruta.findIndex((p) => tipoDePaso(p) === 'spec');
         if (spec < 0) throw new ErrorCarriles('La ruta de la corrida no tiene spec.', 409);
         guardarCorrida({ ...c, estado: 'en_cola', pasoActual: spec, intentosPaso: 0, cambiosPedidos: texto }, {}, 'corrida.cambios_pedidos');
-        hito('producto', `Johan pidió cambios a la spec de la corrida ${num(c)}: «${corto(texto)}»`);
+        hito(c.carrilId === 'correccion' ? 'auditoria' : 'producto', `Johan pidió cambios ${c.carrilId === 'correccion' ? 'al error documentado' : 'a la spec'} de la corrida ${num(c)}: «${corto(texto)}»`);
         queueMicrotask(bombear);
         return { estado: 'resuelta' as const, resultado: `Cambios pedidos: «${corto(texto)}»` };
       },
