@@ -70,6 +70,11 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
         mkdirSync(dirname(carpeta), { recursive: true });
         await git(['clone', '--no-single-branch', url(repo), carpeta]);
         await git(['config', 'core.longpaths', 'true'], carpeta);
+        // Gitflow: el código vive en develop (main puede tener solo el README). Si el repositorio
+        // aún no tiene develop, la copia queda en su rama principal y el paso de la rama lo avisa.
+        if ((await git(['branch', '-r', '--list', 'origin/develop'], carpeta)).trim()) {
+          await git(['checkout', '-q', '-B', 'develop', 'origin/develop'], carpeta);
+        }
         return carpeta;
       } catch (e) {
         throw new Error(`No se pudo clonar ${repo}: ${e instanceof Error ? e.message : String(e)}`);

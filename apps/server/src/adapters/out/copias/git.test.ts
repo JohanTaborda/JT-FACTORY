@@ -27,6 +27,10 @@ beforeAll(() => {
   git(trabajo, 'remote', 'add', 'origin', desnudo);
   git(trabajo, 'push', 'origin', 'main');
   git(trabajo, 'switch', '-c', 'develop');
+  // Como en Gitflow, el código está en develop y main solo tiene el README.
+  writeFileSync(join(trabajo, 'carrito.ts'), 'export const envio = 12000;' + String.fromCharCode(10));
+  git(trabajo, 'add', '.');
+  git(trabajo, 'commit', '-m', 'carrito');
   git(trabajo, 'push', 'origin', 'develop');
 });
 
@@ -47,6 +51,9 @@ describe('copias de trabajo con git', () => {
     expect(readFileSync(join(carpeta, '.git', 'config'), 'utf8')).not.toContain('secreto-que-no-debe-quedar');
     expect(git(carpeta, 'config', 'core.longpaths')).toBe('true');
     expect(git(carpeta, 'branch', '-r')).toContain('origin/develop');
+    // La copia queda en develop (Gitflow): Juan y las áreas leen el código, no el main vacío.
+    expect(git(carpeta, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('develop');
+    expect(existsSync(join(carpeta, 'carrito.ts'))).toBe(true);
 
     writeFileSync(join(carpeta, 'nota.txt'), 'trabajo a medias');
     await copias.preparar('JohanTaborda/tienda', carpeta);
