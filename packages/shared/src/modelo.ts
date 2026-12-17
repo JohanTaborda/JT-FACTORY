@@ -260,6 +260,7 @@ export interface PasoCarril {
   requiereAprobacion: boolean;    // la corrida se detiene hasta que Johan apruebe
   obligatorio: boolean;           // false = paso opcional que Juan puede sumar o quitar
   cuando?: string;                // regla para sumarlo, si es opcional
+  maxTurnos?: number;             // turnos del agente en este paso (maxTurns)
 }
 
 export interface Carril {
@@ -268,6 +269,7 @@ export interface Carril {
   pasos: PasoCarril[];
   topeSemanal: number;            // máximo de corridas por semana
   maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
+  maxTokensCorrida?: number;      // tope de tokens de una corrida: al pasarlo, se detiene y avisa
 }
 
 export interface Corrida {
@@ -293,6 +295,44 @@ export interface Corrida {
   carpeta?: string;
   /** El último paso falló: qué pasó, en una frase (se reintenta o llega una decisión). */
   error?: string;
+  /** Número del PR en GitHub, cuando Luisa lo abrió. */
+  prNumero?: number;
+  /** La spec de Tiffanni (Markdown): se guarda aquí y va en la descripción del PR. */
+  spec?: string;
+  /** Especialista de Desarrollo que implementa (Camila, Johnatan o Andrés), según la spec. */
+  especialista?: string;
+  /** Veces que la corrida volvió a Desarrollo (revisión de Asley o suite en rojo); a la tercera, decisión. */
+  vueltas?: number;
+  /** Lo que pidió la última revisión o la suite al volver a Desarrollo. */
+  pendiente?: string;
+  /** Commit con la prueba escrita antes del código, y sus archivos (Desarrollo no puede cambiarlos). */
+  commitPrueba?: string;
+  archivosPrueba?: string[];
+  /** Tokens ya aprobados por Johan al reintentar tras pasar el tope: el tope cuenta desde aquí. */
+  tokensAprobados?: number;
+  /** Qué hizo cada paso: quién, qué archivos cambió, cuántos tokens usó y su commit. */
+  registro?: RegistroPaso[];
+  /** La copia y el volumen de Docker ya se borraron (si falló, se reintenta al arrancar). */
+  limpia?: boolean;
+}
+
+/** Un paso trabajado de una corrida (historial de la corrida). */
+export interface RegistroPaso {
+  pasoId: string;
+  agenteId: string;
+  inicio: string;
+  fin: string;
+  resultado: 'ok' | 'rechazado' | 'fallo';
+  /** Qué hizo, en una o dos frases. */
+  resumen: string;
+  archivos: string[];
+  tokens: number;
+  /** Commit corto que dejó el paso en la rama, si dejó uno. */
+  commit?: string;
+  /** Modelo con el que trabajó (por si escaló a Opus). */
+  modelo?: string;
+  /** El aporte de un paso consultivo (voz del cliente, legal, diseño…), para los pasos siguientes. */
+  aporte?: string;
 }
 
 export interface Hallazgo {

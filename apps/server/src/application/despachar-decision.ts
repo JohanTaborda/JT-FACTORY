@@ -8,7 +8,7 @@ import type { DepsOficina } from './dependencias';
 
 export type ResultadoDecision =
   | { ok: true }
-  | { ok: false; codigo: 'no_existe' | 'ya_resuelta' | 'opcion_invalida'; mensaje: string }
+  | { ok: false; codigo: 'no_existe' | 'ya_resuelta' | 'opcion_invalida' | 'fallo'; mensaje: string }
   | { ok: false; codigo: 'no_disponible'; mensaje: string; fase: number };
 
 /** Lo que deja un caso de uso: cómo queda la decisión y qué pasó, para el historial. */
@@ -33,13 +33,14 @@ const CASOS: Partial<Record<AccionDecision, (d: Decision) => Efecto>> = {
 
 export interface DepsDespachar extends DepsOficina {
   /** Casos de uso de otras partes (por ejemplo, los carriles mueven el brief con "Seguir con supuestos"). */
-  acciones?: Partial<Record<AccionDecision, (d: Decision) => Efecto>>;
+  /** Casos de otros módulos (los carriles); pueden ser asíncronos (fusionar un PR en GitHub). */
+  acciones?: Partial<Record<AccionDecision, (d: Decision) => Efecto | Promise<Efecto>>>;
 }
 
 export function crearDespacharDecision(deps: DepsDespachar) {
   const { almacen, publicador, reloj, alertas } = deps;
   const casos = { ...CASOS, ...deps.acciones };
-  return (id: string, opcionId: string): ResultadoDecision => {
+  return async (id: string, opcionId: string): Promise<ResultadoDecision> => {
     const d = almacen.leerDecisiones().find((x) => x.id === id);
     if (!d) return { ok: false, codigo: 'no_existe', mensaje: 'La decisión no existe.' };
     if (d.estado !== 'pendiente') return { ok: false, codigo: 'ya_resuelta', mensaje: 'La decisión ya salió de la bandeja.' };
@@ -75,7 +76,16 @@ export function crearDespacharDecision(deps: DepsDespachar) {
       }
       d.items = items;
     }
-    const { estado, resultado } = item ? { estado: 'archivada' as const, resultado: 'Johan archivó todas las propuestas.' } : caso(d);
+    let efecto: Efecto;
+    try {
+      efecto = item ? { estado: 'archivada' as const, resultado: 'Johan archivó todas las propuestas.' } : await caso(d);
+    } catch (e) {
+      // El caso no se pudo hacer (por ejemplo, GitHub no dejó fusionar): la tarjeta sigue pendiente.
+      return { ok: false, codigo: 'fallo', mensaje: e instanceof Error ? e.message : String(e) };
+    }
+    const { estado, resultado } = efecto;
+    // Mientras el caso trabajaba, la tarjeta pudo cerrarse por un evento real (el PR fusionado).
+    if (almacen.leerDecisiones().find((x) => x.id === id)?.estado !== 'pendiente') return { ok: true };
     const resuelta: Decision = { ...d, estado, eleccion: opcionId, resueltaEn: ahora, resultado };
     // La decisión queda como memoria del coordinador del área afectada (sección Memoria).
     const coordinador = deps.coordinadorDe?.(d.areaOrigenId);

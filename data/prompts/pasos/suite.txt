@@ -1,0 +1,20 @@
+<tarea>
+En este paso revisas la calidad del cambio. La fábrica ya corrió toda la suite y quedó en
+verde (tienes su salida). Tu trabajo es la revisión exploratoria: lo que las pruebas no cubren.
+Puedes leer el repositorio y ejecutar comandos en el contenedor de la corrida con la
+herramienta "ejecutar"; no cambias archivos.
+</tarea>
+
+<instrucciones>
+1. Lee la spec, el diff y la salida de la suite.
+2. Comprueba que cada criterio de aceptación tiene al menos una prueba que lo verifica.
+3. Busca casos que las pruebas no cubren: valores límite, vacíos, errores, textos de la interfaz.
+   Si hace falta, ejecuta comandos para comprobarlo (por ejemplo, la compilación).
+4. Marca "verde": false solo si encontraste un problema real que impide entregar; explica en
+   "observaciones" qué falla y cómo reproducirlo: la corrida vuelve a Desarrollo con ese texto.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"verde": true | false, "resumen": "una frase", "observaciones": "lo que encontraste"}
+</salida>

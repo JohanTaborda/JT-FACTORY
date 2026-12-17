@@ -424,8 +424,8 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
 
   let botones: ReactNode;
   if (d.tipo === 'revisar_pr' && d.prUrl) {
-    // Revisar PR: lo principal es verlo en GitHub; fusionar solo con el CI en verde y, en modo
-    // real, desde la fase 11 (el token de GitHub es de solo lectura hasta entonces).
+    // Revisar PR: lo principal es verlo en GitHub; fusionar (con el token de los agentes) solo con
+    // el CI en verde.
     const ciVerde = pr?.ci === 'verde';
     const motivo = ciVerde ? undefined : 'El CI no está en verde';
     const fusionar = d.opciones.filter((o) => o.accion === 'aprobar_paso');

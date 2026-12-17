@@ -21,6 +21,13 @@ const MODELOS: ConfigModelos = {
     bandeja: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
     verificacion: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
     brief: { modelo: 'claude-sonnet-5-5', esfuerzo: 'high' },
+    spec: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    implementacion: { modelo: 'claude-sonnet-5-5', esfuerzo: 'high' },
+    escalado: { modelo: 'claude-opus-5-5', esfuerzo: 'medium' },
+    revision: { modelo: 'claude-sonnet-5-5', esfuerzo: 'high' },
+    suite: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    pr: { modelo: 'claude-sonnet-5-5', esfuerzo: 'low' },
+    aporte: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
   },
   presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
 };
@@ -151,11 +158,11 @@ describe('memoria', () => {
     expect(s.ia.llamadas).toEqual([]);
   });
 
-  it('las decisiones de Johan quedan como memoria del coordinador del área afectada', () => {
+  it('las decisiones de Johan quedan como memoria del coordinador del área afectada', async () => {
     const s = montar();
     s.procesar({ tipo: 'pr', pr: prRemoto() });
     const d = s.almacen.decisiones[0];
-    expect(s.despachar(d.id, 'archivar')).toEqual({ ok: true });
+    expect(await s.despachar(d.id, 'archivar')).toEqual({ ok: true });
     expect(s.almacen.memorias).toEqual([expect.objectContaining({ coordinadorId: 'luisa', tipo: 'decision' })]);
     expect(s.almacen.memorias[0].contenido).toContain('Johan eligió «Archivar»');
   });

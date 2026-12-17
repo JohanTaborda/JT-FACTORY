@@ -17,8 +17,8 @@ export function ordenarDecisiones(ds: Decision[], hallazgos: Pick<Hallazgo, 'id'
 export const masUrgente = (a: Decision['prioridad'], b: Decision['prioridad']) => PESO[a] < PESO[b];
 
 /**
- * Opciones de "Revisar PR" en la fase 7. "Ver en GitHub" es un enlace, no una opción. Fusionar
- * queda deshabilitado en la interfaz: el token es de solo lectura (la escritura llega en la fase 11).
+ * Opciones de "Revisar PR". "Ver en GitHub" es un enlace, no una opción. Fusionar usa el token de
+ * escritura de los agentes (fase 11) y solo funciona con el CI en verde.
  */
 export const OPCIONES_REVISAR_PR: Decision['opciones'] = [
   { id: 'fusionar', texto: 'Fusionar', accion: 'aprobar_paso' },
@@ -33,6 +33,7 @@ export function decisionRevisarPr(pr: PullRequest, id: string, creada: string, p
     contexto: `${pr.repo} · ${pr.rama}`,
     areaOrigenId: 'devsecops',
     prUrl: pr.url,
+    ...(pr.corridaId ? { corridaId: pr.corridaId } : {}),
     opciones: OPCIONES_REVISAR_PR.map((o) => ({ ...o })),
     prioridad,
     estado: 'pendiente',

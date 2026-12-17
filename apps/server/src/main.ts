@@ -9,7 +9,10 @@ import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearAsistente } from './application/ia/asistente';
 import { crearMonitorClaude } from './application/ia/monitor-claude';
 import { crearMonitorGithub } from './application/monitor-github';
-import { crearProcesarEventoPr } from './application/procesar-evento-pr';
+import { crearProcesarEventoPr, type ProcesarEventoPr } from './application/procesar-evento-pr';
+import { crearContenedorDocker } from './adapters/out/docker/docker';
+import { crearPrsGithub } from './adapters/out/github/prs';
+import type { PullRequest } from '@jt/shared';
 import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRespaldarBase } from './application/respaldar-base';
 import { crearRevisarAlertas } from './application/revisar-alertas';
@@ -49,7 +52,14 @@ const deps = {
   almacen, publicador: tiempoReal, reloj: relojReal, alertas: config.alertas, nuevoId: randomUUID,
   coordinadorDe: (areaId: keyof typeof coordinadores) => coordinadores[areaId] ?? null,
 };
-const procesar = crearProcesarEventoPr(deps);
+// Cada cambio de PR pasa por el motor y, después, por los carriles (el PR de una corrida la cierra).
+const procesarMotor = crearProcesarEventoPr(deps);
+let alCambiarPrs: (prs: PullRequest[]) => void = () => {};
+const procesar: ProcesarEventoPr = (evento, opciones) => {
+  const cambios = procesarMotor(evento, opciones);
+  if (cambios.prs.length) alCambiarPrs(cambios.prs);
+  return cambios;
+};
 // Los repositorios que se siguen (GITHUB_REPOS limita los que ve el token); los webhooks de los demás se ignoran.
 const seguimiento = crearSeguimientoRepos(deps);
 const recibirAviso = crearRecibirAvisoGithub({ procesar, seguimiento });
@@ -70,14 +80,28 @@ const asistente = crearAsistente({
 });
 asistente.alArrancar();
 
-// Carriles (fase 11): la cola, las copias de trabajo en CORRIDAS_DIR y el brief de Juan.
+const sincronizarGithub = config.GITHUB_TOKEN
+  ? crearSincronizarGithub({
+    git: crearGitGithub(config.GITHUB_TOKEN, config.SESSION_SECRET), almacen, reloj: relojReal, procesar, monitor,
+    seguimiento, lista: config.GITHUB_REPOS,
+  })
+  : null;
+
+// Carriles (fase 11): la cola, las copias de trabajo en CORRIDAS_DIR, el brief de Juan, los pasos
+// de las áreas con Docker y el PR con el token de los agentes.
 mkdirSync(config.carpetaSinRepo, { recursive: true });
 const carriles = crearCarriles({
   ...deps, ia, monitor: monitorClaude, modelos: config.modelos, personajes: config.personajesIA, carriles: config.carriles,
-  copias: config.CORRIDAS_DIR ? crearCopiasGit({ dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN }) : null,
-  promptTrabajo: config.promptTrabajo, instruccionesBrief: config.instruccionesBrief, carpetaSinRepo: config.carpetaSinRepo,
+  copias: config.CORRIDAS_DIR ? crearCopiasGit({ dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN, tokenEscritura: config.GITHUB_TOKEN_AGENTES || undefined }) : null,
+  contenedor: crearContenedorDocker(),
+  prs: config.GITHUB_TOKEN_AGENTES ? crearPrsGithub(config.GITHUB_TOKEN_AGENTES) : null,
+  promptTrabajo: config.promptTrabajo, instruccionesBrief: config.instruccionesBrief, instruccionesPasos: config.instruccionesPasos,
+  carpetaSinRepo: config.carpetaSinRepo,
   alCambiarAcceso: revisarAlertas,
+  sincronizar: () => { void sincronizarGithub?.().catch(() => {}); },
+  procesarPr: (pr) => procesar({ tipo: 'pr', pr }),
 });
+alCambiarPrs = (prs) => carriles.alCambiarPrs(prs);
 carriles.retomar();
 // Cada minuto se revisa la cola: el plan se renueva el lunes, vuelve el token o termina una corrida.
 const bombeo = setInterval(() => carriles.bombear(), 60_000);
@@ -107,12 +131,9 @@ const { app } = crearServidor({
   carriles,
   log: true,
 });
-const detener = config.GITHUB_TOKEN
+const detener = sincronizarGithub
   ? iniciarScheduler({
-    sincronizar: crearSincronizarGithub({
-      git: crearGitGithub(config.GITHUB_TOKEN, config.SESSION_SECRET), almacen, reloj: relojReal, procesar, monitor,
-      seguimiento, lista: config.GITHUB_REPOS,
-    }),
+    sincronizar: sincronizarGithub,
     revisarAlertas,
     avisar: (m) => app.log.warn(m),
   })
@@ -140,6 +161,7 @@ const detenerTareas = iniciarTareasServidor({
 });
 if (!config.HEALTHCHECK_URL) app.log.info('Aviso de vida desactivado (falta HEALTHCHECK_URL).');
 if (!config.CORRIDAS_DIR) app.log.warn('Falta CORRIDAS_DIR en el .env: los pedidos con repositorio no se aceptan.');
+if (!config.GITHUB_TOKEN_AGENTES) app.log.warn('Falta GITHUB_TOKEN_AGENTES en el .env: las corridas se detienen antes de abrir el PR.');
 
 // La conexión con Claude se comprueba al arrancar solo si la última verificación tiene más de
 // 12 horas (tsx watch reinicia con cada cambio y cada verificación es una llamada).

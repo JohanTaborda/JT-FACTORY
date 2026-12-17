@@ -3,6 +3,9 @@
 // plan; las pruebas usan un doble, así nunca gastan el plan ni necesitan el token.
 import type { ModeloUso, UsoIA } from '@jt/shared';
 
+/** La herramienta de comandos de los pasos: corre en Docker, no en el PC (nunca Bash). */
+export const HERRAMIENTA_EJECUTAR = 'mcp__fabrica__ejecutar';
+
 export interface LlamadaIA {
   uso: UsoIA;
   /** Quién habla (para el consumo por personaje); sin personaje, la llamada es de la fábrica. */
@@ -16,7 +19,16 @@ export interface LlamadaIA {
    * permitidas, solo dentro de `carpeta` y hasta `maxTurnos`. Sin esto, la llamada es un chat de un
    * turno sin herramientas.
    */
-  herramientas?: { permitidas: string[]; carpeta: string; maxTurnos: number };
+  herramientas?: {
+    permitidas: string[];
+    carpeta: string;
+    maxTurnos: number;
+    /**
+     * Ejecuta un comando en el contenedor de la corrida (Docker) y devuelve su salida. Con esto el
+     * paso tiene la herramienta "ejecutar" (`mcp__fabrica__ejecutar`) en lugar de Bash.
+     */
+    ejecutar?: (comando: string) => Promise<string>;
+  };
 }
 
 /** Tokens que reportó el SDK para un modelo en una llamada. */

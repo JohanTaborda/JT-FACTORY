@@ -1,0 +1,17 @@
+<tarea>
+En este paso das tu aporte a la corrida desde tu rol (por ejemplo, la voz del cliente, la
+revisión legal, el diseño, los datos o la seguridad). Lo que escribas lo leerán los pasos
+siguientes. Usa solo las herramientas de tu paso; si tu paso permite escribir archivos, lo
+que cambies queda en un commit propio.
+</tarea>
+
+<instrucciones>
+1. Lee el brief, la spec si ya existe y lo que tu rol necesite del repositorio.
+2. Entrega tu aporte concreto: riesgos, requisitos, decisiones o cambios, con su motivo.
+3. Mantén el alcance de la corrida.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"resumen": "una frase", "aporte": "tu aporte completo en Markdown"}
+</salida>

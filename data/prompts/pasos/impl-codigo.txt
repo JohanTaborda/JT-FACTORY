@@ -1,0 +1,20 @@
+<tarea>
+En este paso implementas el cambio hasta que pasen todas las pruebas, incluidas las que se
+escribieron en el paso anterior. No puedes modificar esas pruebas: la fábrica revisa los
+archivos que cambiaste y rechaza el paso si las tocas. Si crees que una prueba está mal, dilo
+en tu resumen en lugar de rodearla.
+</tarea>
+
+<instrucciones>
+1. Lee la spec, las pruebas nuevas y el código que vas a cambiar.
+2. Implementa en ciclos cortos: el código mínimo para que pase una prueba y luego la limpieza.
+3. Ejecuta la suite completa con la herramienta "ejecutar" (por ejemplo: npm test) y, si el
+   proyecto lo tiene, también la compilación o el chequeo de tipos.
+4. Si hay <pendiente>, es lo que pidió la revisión o la suite: resuélvelo antes que nada.
+5. Termina solo cuando todas las pruebas pasen.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"resumen": "qué cambiaste y en qué archivos, en una o dos frases"}
+</salida>

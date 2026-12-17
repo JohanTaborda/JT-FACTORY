@@ -13,7 +13,14 @@
     "memoria": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
     "bandeja": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
     "verificacion": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
-    "brief": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" }
+    "brief": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
+    "spec": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
+    "implementacion": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
+    "escalado": { "modelo": "claude-opus-5-5", "esfuerzo": "medium", "respaldo": ["claude-sonnet-5-5"] },
+    "revision": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
+    "suite": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" },
+    "pr": { "modelo": "claude-sonnet-5-5", "esfuerzo": "low", "respaldo": ["claude-haiku-5-5"] },
+    "aporte": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] }
   },
   "presupuesto": {
     "sistema": 1200,

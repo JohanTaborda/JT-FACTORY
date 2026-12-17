@@ -7,7 +7,8 @@ import { z } from 'zod';
 export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
-export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief';
+export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief'
+  | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */
@@ -164,3 +165,43 @@ export const esquemaBriefIA = z.object({
 });
 
 export type BriefIA = z.infer<typeof esquemaBriefIA>;
+
+// Respuestas de los pasos de un carril (fase 11, parte 2). Cada agente termina con un JSON.
+
+/** Spec de Tiffanni: la spec en Markdown y quién de Desarrollo implementa. */
+export const esquemaSpecIA = z.object({
+  spec: z.string().trim().min(40).max(30_000),
+  especialista: z.enum(['camila', 'johnatan', 'andres']),
+  resumen: z.string().trim().min(1).max(400),
+});
+
+/** Implementación (la prueba primero o el código): qué hizo. */
+export const esquemaImplIA = z.object({
+  resumen: z.string().trim().min(1).max(600),
+});
+
+/** Revisión de código de Asley. */
+export const esquemaRevisionIA = z.object({
+  aprobado: z.boolean(),
+  comentarios: z.string().trim().max(4000).default(''),
+  resumen: z.string().trim().min(1).max(600),
+});
+
+/** Suite de Brayan: la revisión exploratoria sobre lo que las pruebas no cubren. */
+export const esquemaSuiteIA = z.object({
+  verde: z.boolean(),
+  resumen: z.string().trim().min(1).max(600),
+  observaciones: z.string().trim().max(4000).default(''),
+});
+
+/** PR de Luisa: título (Conventional Commits) y resumen para la descripción. */
+export const esquemaPrIA = z.object({
+  titulo: z.string().trim().min(5).max(72),
+  resumen: z.string().trim().min(1).max(6000),
+});
+
+/** Aporte de un paso consultivo o técnico opcional (voz del cliente, legal, diseño, datos…). */
+export const esquemaAporteIA = z.object({
+  resumen: z.string().trim().min(1).max(600),
+  aporte: z.string().trim().min(1).max(10_000),
+});
