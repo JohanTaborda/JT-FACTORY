@@ -1,8 +1,9 @@
 // El brief de Juan (sección "El brief de Juan"): el prompt de un paso de carril, el pedido que
-// recibe Juan y cómo su respuesta se convierte en el Brief de la petición. Mientras los pasos
-// opcionales no estén activos (final de la fase 11), la ruta es siempre la ruta base del carril.
+// recibe Juan y cómo su respuesta se convierte en el Brief de la petición. La ruta que propone Juan
+// se valida contra el catálogo del carril (ruta.ts); sin pasosOpcionales, es la ruta base.
 import type { AreaId, Brief, BriefIA, Carril, CarrilId, Peticion } from '@jt/shared';
-import { accionDePaso, AREA_CARRIL, rutaBaseDe } from '@jt/shared';
+import { accionDePaso, AREA_CARRIL, esPasoBase, rutaBaseDe } from '@jt/shared';
+import { rutaPropuesta } from './ruta';
 
 /** El bloque <trabajo> de un perfil: en un paso, cada personaje solo hace bien su trabajo. */
 export function perfilDeTrabajo(perfil: string): string {
@@ -20,6 +21,23 @@ const capitalizar = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 /** La ruta base de un carril en palabras: "Juan arma el brief → Tiffanni escribe la spec → …". */
 const rutaEnPalabras = (c: Carril, nombres: Record<string, string>) =>
   rutaBaseDe(c).map((p) => `${nombres[p.agenteId] ?? capitalizar(p.agenteId)} ${accionDePaso(p.id)}`).join(' → ');
+
+/** El catálogo de pasos opcionales de los carriles que los usan, para que Juan arme la ruta. */
+function catalogo(carriles: Carril[], nombres: Record<string, string>): string {
+  const lineas = carriles.filter((c) => c.pasosOpcionales).flatMap((c) => {
+    const pasos = c.pasos.filter((p) => !p.obligatorio && p.activo !== false);
+    if (!pasos.length) return [];
+    return [`${c.nombre} (${c.id}), máximo ${c.maxOpcionales} consultivos:`, ...pasos.map((p) => {
+      const tipo = esPasoBase(p) ? 'ya está en la ruta base; se puede quitar' : p.clase === 'consultivo' ? 'consultivo' : 'técnico';
+      return `- ${p.id} (${tipo}, ${nombres[p.agenteId] ?? capitalizar(p.agenteId)} ${accionDePaso(p.id)}): ${(p.cuando ?? '').replace(/\s*\((técnico|consultivo)\)\s*$/, '')}`;
+    })];
+  });
+  if (!lineas.length) return 'Todavía no están activos: la ruta es la ruta base del carril que elijas, sin pasos agregados ni quitados.';
+  return [
+    'Suma un paso solo si su regla se cumple en esta petición y di por qué en "motivo". Los técnicos entran siempre que se cumpla su regla; los consultivos, como máximo los que dice el carril. Quita solo lo que dice "se puede quitar". Los pasos obligatorios no se tocan: no los quites ni los reordenes. Si el diseño de datos toca reglas de Firebase, dilo en su motivo.',
+    ...lineas,
+  ].join('\n');
+}
 
 export interface DatosPedidoBrief {
   peticion: Peticion;
@@ -48,7 +66,7 @@ export function pedidoBrief({ peticion: p, carriles, repositorio, memorias, nomb
     '<adjuntos>Sin adjuntos.</adjuntos>',
     `<repositorio>${repo}</repositorio>`,
     `<carriles>\n${carriles.map((c) => `- ${c.nombre} (${c.id}): ${rutaEnPalabras(c, nombres)}`).join('\n')}\n</carriles>`,
-    '<pasos_opcionales>Todavía no están activos: la ruta es la ruta base del carril que elijas, sin pasos agregados ni quitados.</pasos_opcionales>',
+    `<pasos_opcionales>\n${catalogo(carriles, nombres)}\n</pasos_opcionales>`,
     `<memorias>\n${memorias.length ? memorias.map((m) => `- ${m}`).join('\n') : 'Sin memorias relevantes.'}\n</memorias>`,
     '</entrada>',
     '',
@@ -63,6 +81,7 @@ export function pedidoBrief({ peticion: p, carriles, repositorio, memorias, nomb
 export function briefDeJuan(r: BriefIA, { peticion: p, carriles }: { peticion: Peticion; carriles: Carril[] }): Brief {
   const carrilId: CarrilId = p.carrilElegido || !carriles.some((c) => c.id === r.carrilId) ? p.carrilId : r.carrilId;
   const carril = carriles.find((c) => c.id === carrilId)!;
+  const { ruta: rutaFinal, avisos } = rutaPropuesta(carril, carrilId === r.carrilId ? r.ruta : []);
   const ruta = rutaBaseDe(carril);
   const areas = new Set<AreaId>(ruta.filter((x) => x.areaId !== 'gerencia').map((x) => x.areaId));
   const areaId = areas.has(r.areaId) ? r.areaId : AREA_CARRIL[carrilId];
@@ -71,7 +90,8 @@ export function briefDeJuan(r: BriefIA, { peticion: p, carriles }: { peticion: P
     areaId,
     motivo: r.motivo,
     prompt: r.prompt,
-    ruta: ruta.map((x) => ({ pasoId: x.id, origen: 'base' })),
+    ruta: rutaFinal,
+    ...(avisos.length ? { avisosRuta: avisos } : {}),
     supuestos: r.supuestos,
     preguntas: r.preguntas,
     estado: r.preguntas.length ? 'esperando_respuestas' : p.revisar ? 'en_revision' : 'enviado',

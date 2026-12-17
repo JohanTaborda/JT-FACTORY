@@ -4,6 +4,7 @@
     "nombre": "Nueva función",
     "topeSemanal": 3,
     "maxOpcionales": 2,
+    "pasosOpcionales": true,
     "pasos": [
       {
         "id": "nf-brief",
@@ -31,6 +32,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Se quita solo si es un pedido de un cliente y el contexto ya está claro",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -71,6 +73,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -86,6 +89,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando hay que medir si el resultado resolvió el problema (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -100,6 +104,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -161,6 +166,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Se quita si el plan de Asley no toca la base de datos ni las reglas de Firebase (técnico)",
+        "clase": "tecnico",
         "maxTurnos": 80
       },
       {
@@ -271,6 +277,7 @@
     "nombre": "Ajuste",
     "topeSemanal": 5,
     "maxOpcionales": 2,
+    "pasosOpcionales": true,
     "pasos": [
       {
         "id": "aj-brief",
@@ -297,6 +304,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -325,6 +333,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando el cambio modifica una pantalla o un flujo (técnico)",
+        "clase": "tecnico",
         "maxTurnos": 30
       },
       {
@@ -338,6 +347,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -357,6 +367,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando el cambio toca la base de datos o reglas de Firebase (técnico)",
+        "clase": "tecnico",
         "maxTurnos": 80
       },
       {
@@ -418,6 +429,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando toca inicio de sesión, permisos, pagos, datos sensibles o reglas de Firebase (técnico)",
+        "clase": "tecnico",
         "maxTurnos": 30
       },
       {
@@ -451,6 +463,7 @@
     "nombre": "Corrección",
     "topeSemanal": 5,
     "maxOpcionales": 2,
+    "pasosOpcionales": true,
     "pasos": [
       {
         "id": "co-brief",
@@ -501,6 +514,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando hay quejas o tickets de clientes sobre el error (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -537,6 +551,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando la corrección toca la base de datos (técnico)",
+        "clase": "tecnico",
         "maxTurnos": 80
       },
       {
@@ -583,6 +598,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando el error toca permisos, pagos o datos sensibles (técnico)",
+        "clase": "tecnico",
         "maxTurnos": 30
       },
       {
@@ -694,6 +710,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando hay que medir el resultado de la campaña (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },
@@ -708,6 +725,7 @@
         "requiereAprobacion": false,
         "obligatorio": false,
         "cuando": "Sumar cuando la campaña usa datos personales o promete condiciones (consultivo)",
+        "clase": "consultivo",
         "maxTurnos": 30,
         "activo": false
       },

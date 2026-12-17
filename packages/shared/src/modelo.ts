@@ -242,6 +242,8 @@ export interface Brief {
   motivo: string;                 // por qué ese carril y esa área, en una frase
   prompt: string;                 // el brief completo, con sus etiquetas XML
   ruta: { pasoId: string; origen: 'base' | 'agregado' | 'quitado'; motivo?: string }[];
+  /** Lo que la fábrica corrigió de la ruta de Juan (un obligatorio quitado, un paso en pausa…). */
+  avisosRuta?: string[];
   supuestos: string[];
   preguntas: string[];            // máximo 3; si hay, la corrida espera respuestas
   respuestas?: string[];
@@ -260,6 +262,8 @@ export interface PasoCarril {
   requiereAprobacion: boolean;    // la corrida se detiene hasta que Johan apruebe
   obligatorio: boolean;           // false = paso opcional que Juan puede sumar o quitar
   cuando?: string;                // regla para sumarlo, si es opcional
+  /** Tipo de paso opcional: los técnicos no tienen límite; los consultivos, maxOpcionales por corrida. */
+  clase?: 'tecnico' | 'consultivo';
   maxTurnos?: number;             // turnos del agente en este paso (maxTurns)
   /** false = en pausa: no entra en ninguna ruta (sus áreas no participan en las corridas por ahora). */
   activo?: boolean;
@@ -271,6 +275,8 @@ export interface Carril {
   pasos: PasoCarril[];
   topeSemanal: number;            // máximo de corridas por semana
   maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
+  /** true = Juan puede sumar y quitar pasos del catálogo; sin esto, la ruta es siempre la base. */
+  pasosOpcionales?: boolean;
   maxTokensCorrida?: number;      // tope de tokens de una corrida: al pasarlo, se detiene y avisa
   /** false = en pausa: no se puede pedir ni Juan lo elige. */
   activo?: boolean;
