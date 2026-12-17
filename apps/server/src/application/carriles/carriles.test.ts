@@ -43,7 +43,7 @@ const brief = (cambios: Record<string, unknown> = {}) => JSON.stringify({
   prompt: '<brief id="p" carril="ajuste" area="producto">\n  <objetivo>Que el botón de pagar se vea en móviles.</objetivo>\n</brief>', ...cambios,
 });
 
-function montar(o: { almacen?: AlmacenMemoria; ia?: IaFalsa | null; copias?: CopiasFalsas | null; seguidos?: string[] } = {}) {
+function montar(o: { almacen?: AlmacenMemoria; ia?: IaFalsa | null; copias?: CopiasFalsas | null; seguidos?: string[]; carriles?: Carril[] } = {}) {
   const almacen = o.almacen ?? new AlmacenMemoria();
   const publicador = new PublicadorMemoria();
   const reloj = new RelojFijo('2026-12-16T10:00');
@@ -54,7 +54,7 @@ function montar(o: { almacen?: AlmacenMemoria; ia?: IaFalsa | null; copias?: Cop
   const github = crearMonitorGithub({ publicador, tieneToken: false });
   const monitor = crearMonitorClaude({ almacen, publicador, reloj, alertas: ALERTAS, ia, modelos: MODELOS, estado: github.estado, apiKey: false, tokenFecha: '2026-12-16' });
   const carriles = crearCarriles({
-    ...deps, ia, monitor, copias, carriles: CARRILES, modelos: MODELOS, personajes: PERSONAJES,
+    ...deps, ia, monitor, copias, carriles: o.carriles ?? CARRILES, modelos: MODELOS, personajes: PERSONAJES,
     promptTrabajo: 'Trabajas en JT Factory. Eres {{nombre}}, {{cargo}}.', instruccionesBrief: '<tarea>Arma el brief.</tarea>',
     carpetaSinRepo: 'C:/fabrica/trabajo',
   });
@@ -199,6 +199,28 @@ describe('las preguntas de Juan', () => {
     expect(s.almacen.decisiones[0].opciones.map((o) => o.accion)).toEqual(['responder_brief', 'cancelar_corrida']);
     s.carriles.accionBrief(peticion.id, { accion: 'enviar', prompt: '<brief>editado por Johan</brief>' });
     expect(s.almacen.leerPeticion(peticion.id)!.brief).toMatchObject({ estado: 'enviado', version: 2, prompt: '<brief>editado por Johan</brief>' });
+  });
+
+  it('al enviar el brief, Johan suma o quita pasos opcionales y la fábrica aplica las reglas', async () => {
+    const opcional = (id: string, agenteId: string, areaId: Carril['pasos'][number]['areaId']) =>
+      ({ ...paso(id, areaId, agenteId), obligatorio: false, clase: 'tecnico' as const, cuando: 'Sumar cuando… (técnico)' });
+    const carriles = CARRILES.map((c) => (c.id !== 'ajuste' ? c : {
+      ...c, pasosOpcionales: true,
+      pasos: [c.pasos[0], c.pasos[1], opcional('aj-diseno', 'carolina', 'producto'), c.pasos[2], opcional('aj-seguridad', 'samuel', 'devsecops'), c.pasos[3]],
+    }));
+    const s = montar({ carriles });
+    s.ia.respuestas = [brief({ ruta: [{ pasoId: 'aj-diseno', origen: 'agregado', motivo: 'Cambia una pantalla.' }] })];
+    const { peticion } = s.carriles.recibir({ ...pedido, revisar: true });
+    await s.carriles.esperar();
+    const deJuan = s.almacen.leerPeticion(peticion.id)!.brief!;
+    expect(deJuan.ruta.map((r) => r.pasoId)).toEqual(['aj-brief', 'aj-spec', 'aj-diseno', 'aj-impl', 'aj-fusion']);
+    s.carriles.accionBrief(peticion.id, { accion: 'enviar', prompt: deJuan.prompt, opcionales: ['aj-seguridad'] });
+    const enviado = s.almacen.leerPeticion(peticion.id)!.brief!;
+    expect(enviado.ruta).toEqual([
+      { pasoId: 'aj-brief', origen: 'base' }, { pasoId: 'aj-spec', origen: 'base' }, { pasoId: 'aj-impl', origen: 'base' },
+      { pasoId: 'aj-seguridad', origen: 'agregado', motivo: 'Lo sumó Johan.' }, { pasoId: 'aj-fusion', origen: 'base' },
+    ]);
+    expect(enviado.version).toBe(2);
   });
 
   it('una petición que ya salió no acepta otra respuesta', async () => {

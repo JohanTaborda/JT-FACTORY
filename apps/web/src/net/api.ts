@@ -502,8 +502,8 @@ async function accionBriefReal(id: string, cuerpo: Record<string, unknown>): Pro
 }
 
 /** Johan responde las preguntas de Juan: el brief sube de versión y sale hacia el área. */
-export async function responderPreguntas(id: string, respuestas: string[]): Promise<string | null> {
-  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'responder', respuestas: respuestas.map((r) => r.trim()) });
+export async function responderPreguntas(id: string, respuestas: string[], opcionales?: string[]): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'responder', respuestas: respuestas.map((r) => r.trim()), ...(opcionales ? { opcionales } : {}) });
   const p = s().peticiones.find((x) => x.id === id);
   if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'responder_brief');
@@ -512,8 +512,8 @@ export async function responderPreguntas(id: string, respuestas: string[]): Prom
 }
 
 /** "Seguir con los supuestos": el brief sale tal como está. */
-export async function seguirConSupuestos(id: string): Promise<string | null> {
-  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'supuestos' });
+export async function seguirConSupuestos(id: string, opcionales?: string[]): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'supuestos', ...(opcionales ? { opcionales } : {}) });
   const p = s().peticiones.find((x) => x.id === id);
   if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'seguir_con_supuestos');
@@ -522,8 +522,8 @@ export async function seguirConSupuestos(id: string): Promise<string | null> {
 }
 
 /** "Revisar brief antes de enviar": Johan edita el prompt y lo envía. */
-export async function enviarBriefRevisado(id: string, prompt: string): Promise<string | null> {
-  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'enviar', prompt });
+export async function enviarBriefRevisado(id: string, prompt: string, opcionales?: string[]): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'enviar', prompt, ...(opcionales ? { opcionales } : {}) });
   const p = s().peticiones.find((x) => x.id === id);
   if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'responder_brief');

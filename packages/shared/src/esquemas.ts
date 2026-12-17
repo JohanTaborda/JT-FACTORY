@@ -54,10 +54,13 @@ export const esquemaPeticion = z.object({
  * Lo que hace Johan con el brief de Juan (POST /api/peticiones/:id/brief): responder sus preguntas,
  * seguir con los supuestos o enviar el brief que revisó.
  */
+/** Los pasos opcionales que Johan dejó marcados en el brief (sin esto, queda la ruta de Juan). */
+const opcionales = z.array(z.string().trim().min(1).max(40)).max(20).optional();
+
 export const esquemaAccionBrief = z.discriminatedUnion('accion', [
-  z.object({ accion: z.literal('responder'), respuestas: z.array(z.string().trim().max(2000)).min(1).max(3) }),
-  z.object({ accion: z.literal('supuestos') }),
-  z.object({ accion: z.literal('enviar'), prompt: z.string().trim().min(1).max(30_000) }),
+  z.object({ accion: z.literal('responder'), respuestas: z.array(z.string().trim().max(2000)).min(1).max(3), opcionales }),
+  z.object({ accion: z.literal('supuestos'), opcionales }),
+  z.object({ accion: z.literal('enviar'), prompt: z.string().trim().min(1).max(30_000), opcionales }),
 ]);
 
 export type CuerpoPeticion = z.infer<typeof esquemaPeticion>;

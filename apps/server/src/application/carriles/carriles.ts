@@ -7,6 +7,7 @@ import { AREA_CARRIL, carrilActivo, esquemaBriefIA, numeroDeCorrida } from '@jt/
 import { briefDeJuan, pedidoBrief, perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { planificarCola, retomarCorridas, siguienteIdCorrida } from '../../domain/carriles/cola';
 import { rutaDeCorrida, tipoDePaso } from '../../domain/carriles/pasos';
+import { rutaElegida } from '../../domain/carriles/ruta';
 import type { PrRemoto } from '../../domain/office/engine';
 import type { PuertoContenedor } from '../../ports/contenedor';
 import type { PuertoPrs } from '../../ports/git';
@@ -400,6 +401,16 @@ export function crearCarriles(deps: DepsCarriles) {
         : accion.accion === 'enviar'
           ? { prompt: accion.prompt, version: brief.version + (accion.prompt !== brief.prompt ? 1 : 0) }
           : {};
+      // Johan ajustó la ruta: los pasos opcionales que dejó marcados, con las mismas reglas que Juan.
+      const carril = carriles.find((x) => x.id === brief.carrilId);
+      if (accion.opcionales && carril) {
+        const { ruta, avisos } = rutaElegida(carril, brief.ruta, accion.opcionales);
+        if (JSON.stringify(ruta) !== JSON.stringify(brief.ruta)) {
+          cambios.ruta = ruta;
+          cambios.avisosRuta = avisos.length ? avisos : undefined;
+          cambios.version = (cambios.version ?? brief.version) === brief.version ? brief.version + 1 : cambios.version;
+        }
+      }
       enviarBrief(p, c, cambios);
       // La tarjeta de la bandeja queda resuelta con la opción equivalente.
       const d = almacen.leerDecisiones().find((x) => x.estado === 'pendiente' && x.tipo === 'preguntas_brief' && x.corridaId === c.id);

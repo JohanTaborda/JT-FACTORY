@@ -65,14 +65,28 @@ export function BriefDialog() {
   const [error, setError] = useState<string | null>(null);
   const corrida = useMundo((s) => s.corridas.find((c) => c.peticionId === id));
   const peticiones = useMundo((s) => s.peticiones);
+  // Pasos opcionales del carril que Johan puede marcar antes de enviar (los de la ruta, marcados).
+  const opcionales = brief && !DEMOSTRACION && carrilPorId[brief.carrilId]?.pasosOpcionales
+    ? carrilPorId[brief.carrilId].pasos.filter((p) => !p.obligatorio && p.activo !== false) : [];
+  const enRuta = (b: Brief) => b.ruta.filter((r) => r.origen !== 'quitado').map((r) => r.pasoId);
+  const [marcados, setMarcados] = useState<string[]>([]);
+  const editable = brief?.estado === 'esperando_respuestas' || brief?.estado === 'en_revision';
 
   // Al abrir otra petición, o cuando llega el brief que Juan estaba armando.
   useEffect(() => {
     setRespuestas(brief?.preguntas.map(() => '') ?? []);
     setPrompt(brief?.prompt ?? '');
+    setMarcados(brief ? enRuta(brief).filter((p) => opcionales.some((o) => o.id === p)) : []);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, !!brief, brief?.version]);
+
+  /** Lo que Johan marcó, solo si cambió algo respecto de la ruta de Juan. */
+  const elegidos = (): string[] | undefined => {
+    if (!brief || !opcionales.length) return undefined;
+    const antes = enRuta(brief).filter((p) => opcionales.some((o) => o.id === p)).sort().join();
+    return [...marcados].sort().join() === antes ? undefined : marcados;
+  };
 
   /** Una acción del brief: el cambio llega por WebSocket; si falla, se muestra el motivo. */
   const accion = async (hacer: () => Promise<string | null>) => {
@@ -157,6 +171,32 @@ export function BriefDialog() {
                     );
                   })}
                 </ol>
+                {brief.avisosRuta?.length ? (
+                  <ul className="mt-2 space-y-0.5 rounded-md bg-amber-400/10 px-2.5 py-1.5 text-[11px] text-amber-100 ring-1 ring-amber-300/25">
+                    {brief.avisosRuta.map((a) => <li key={a}>{a}</li>)}
+                  </ul>
+                ) : null}
+                {editable && opcionales.length > 0 && (
+                  <div className="mt-2.5 rounded-md bg-white/4 p-2.5 ring-1 ring-white/10">
+                    <div className="mb-1.5 text-[11px] text-neutral-400">
+                      Pasos opcionales: marca los que quieres en la ruta. Los obligatorios no se pueden quitar. Se aplica al enviar.
+                    </div>
+                    <div className="space-y-1">
+                      {opcionales.map((p) => (
+                        <label key={p.id} className="flex cursor-pointer items-start gap-2 text-[12px]">
+                          <input type="checkbox" className="mt-0.5 accent-emerald-500" checked={marcados.includes(p.id)}
+                            onChange={(e) => setMarcados((m) => (e.target.checked ? [...m, p.id] : m.filter((x) => x !== p.id)))} />
+                          <span className="min-w-0">
+                            <span className="font-semibold">{personajes[p.agenteId]?.nombre ?? p.agenteId}</span>{' '}
+                            <span className="text-neutral-300">{accionDePaso(p.id)}</span>{' '}
+                            <span className="text-[10px] text-neutral-500">({p.clase === 'consultivo' ? 'consultivo' : 'técnico'})</span>
+                            {p.cuando && <span className="block text-[10.5px] text-neutral-500">{p.cuando.replace(/\s*\((técnico|consultivo)\)\s*$/, '')}</span>}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </Seccion>
 
               <Seccion icono={<ListChecks className="size-3.5" />} titulo="Supuestos">
@@ -195,17 +235,17 @@ export function BriefDialog() {
               {brief.estado === 'esperando_respuestas' && (
                 <>
                   <Button variant="ghost" className="text-neutral-300 ring-1 ring-white/15 hover:bg-white/10 hover:text-white"
-                    disabled={enviando} onClick={() => void accion(() => seguirConSupuestos(peticion.id))}>
+                    disabled={enviando} onClick={() => void accion(() => seguirConSupuestos(peticion.id, elegidos()))}>
                     Seguir con los supuestos
                   </Button>
                   <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={enviando || !respuestas.some((r) => r.trim())}
-                    onClick={() => void accion(() => responderPreguntas(peticion.id, respuestas))}>
+                    onClick={() => void accion(() => responderPreguntas(peticion.id, respuestas, elegidos()))}>
                     <Send /> Responder y enviar
                   </Button>
                 </>
               )}
               {brief.estado === 'en_revision' && (
-                <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={enviando || !prompt.trim()} onClick={() => void accion(() => enviarBriefRevisado(peticion.id, prompt))}>
+                <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={enviando || !prompt.trim()} onClick={() => void accion(() => enviarBriefRevisado(peticion.id, prompt, elegidos()))}>
                   <Send /> Enviar al área
                 </Button>
               )}

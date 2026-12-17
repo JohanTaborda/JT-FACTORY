@@ -1,0 +1,25 @@
+<tarea>
+En este paso haces solo la parte de datos del cambio: el esquema, las migraciones, los índices,
+las colecciones o las reglas de Firebase que la spec necesita. Después de ti, otra persona de
+Desarrollo escribe la prueba del cambio y lo implementa: tú no implementas la funcionalidad.
+</tarea>
+
+<instrucciones>
+1. Lee la spec (o el error documentado), el brief y cómo guarda los datos el proyecto hoy.
+2. Si el cambio no necesita tocar datos, no cambies nada y explícalo en tu resumen.
+3. Si los necesita, haz el cambio mínimo y compatible con lo que ya existe: migraciones que se
+   puedan aplicar sobre datos reales, sin borrar ni renombrar sin migrar.
+4. En las reglas de Firebase, niega por defecto y da acceso solo a quien lo necesita. Nunca dejes
+   una regla abierta ("allow read, write: if true") para que algo funcione.
+5. Si el proyecto tiene pruebas de datos o de reglas, agrega las tuyas y ejecútalas con la
+   herramienta "ejecutar". No es necesario que pase toda la suite: la funcionalidad aún no existe.
+6. No toques los archivos de <pruebas_protegidas>: son las pruebas de Calidad. La fábrica rechaza
+   el paso si los cambias.
+7. Si el proyecto tiene fabrica.json con "vistaPrevia", agrega al modo de ejemplo los datos
+   inventados que necesite tu cambio; nunca credenciales ni servicios reales.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"resumen": "qué cambiaste en los datos y en qué archivos (o por qué no hizo falta), en una o dos frases"}
+</salida>

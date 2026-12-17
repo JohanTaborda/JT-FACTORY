@@ -54,19 +54,40 @@ describe('pedido a Juan', () => {
     expect(pedidoBrief({ peticion: peticion(), carriles: CARRILES, memorias: [] })).not.toMatch(/Johan eligió/);
   });
 
+  it('le muestra a Juan el catálogo de pasos opcionales de cada carril que los usa', () => {
+    const activos = CARRILES.map((c) => ({ ...c, pasosOpcionales: c.id === 'ajuste' }));
+    const m = pedidoBrief({ peticion: peticion(), carriles: activos, memorias: [], nombres: { carolina: 'Carolina' } });
+    expect(m).toMatch(/<pasos_opcionales>[\s\S]*Ajuste[\s\S]*aj-diseno \(técnico, Carolina diseña\): Sumar cuando el cambio modifica una pantalla\n[\s\S]*<\/pasos_opcionales>/);
+    expect(m).not.toMatch(/Todavía no están activos/);
+  });
+
   it('sin repositorio, lo dice', () => {
     expect(pedidoBrief({ peticion: peticion({ repo: undefined, modo: 'nuevo' }), carriles: CARRILES, memorias: [] })).toMatch(/Sin repositorio/);
   });
 });
 
 describe('brief de Juan', () => {
-  it('usa la ruta base del carril: los pasos opcionales se activan al final de la fase', () => {
+  it('con los pasos opcionales apagados, usa la ruta base y lo avisa', () => {
     const b = briefDeJuan(respuesta(), { peticion: peticion(), carriles: CARRILES });
+    expect(b.avisosRuta).toEqual(['Los pasos opcionales de Ajuste están apagados: la ruta es la ruta base.']);
     expect(b.ruta).toEqual([
       { pasoId: 'aj-brief', origen: 'base' }, { pasoId: 'aj-spec', origen: 'base' },
       { pasoId: 'aj-impl', origen: 'base' }, { pasoId: 'aj-fusion', origen: 'base' },
     ]);
     expect(b).toMatchObject({ carrilId: 'ajuste', areaId: 'producto', version: 1, estado: 'enviado', supuestos: ['El problema es en iPhone y Android.'] });
+  });
+
+  it('con los pasos opcionales activos, usa la ruta que propuso Juan, validada', () => {
+    const activos = CARRILES.map((c) => ({ ...c, pasosOpcionales: true }));
+    const b = briefDeJuan(respuesta({ ruta: [
+      { pasoId: 'aj-diseno', origen: 'agregado', motivo: 'Toca una pantalla.' }, { pasoId: 'aj-impl', origen: 'quitado' },
+    ] }), { peticion: peticion(), carriles: activos });
+    expect(b.ruta).toEqual([
+      { pasoId: 'aj-brief', origen: 'base' }, { pasoId: 'aj-spec', origen: 'base' },
+      { pasoId: 'aj-diseno', origen: 'agregado', motivo: 'Toca una pantalla.' },
+      { pasoId: 'aj-impl', origen: 'base' }, { pasoId: 'aj-fusion', origen: 'base' },
+    ]);
+    expect(b.avisosRuta).toEqual(['El paso aj-impl es obligatorio: no se puede quitar.']);
   });
 
   it('con preguntas, espera respuestas; con "Revisar brief", espera la revisión', () => {
