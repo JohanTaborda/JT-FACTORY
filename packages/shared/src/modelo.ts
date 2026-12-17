@@ -335,6 +335,8 @@ export interface Corrida {
   /** El plan técnico de Asley (Markdown) y los especialistas que eligió, en orden. */
   plan?: string;
   especialistas?: string[];
+  /** El PR que escribió Luisa, guardado antes de pedirlo a GitHub: si GitHub falla, el reintento no la llama de nuevo. */
+  prBorrador?: { titulo: string; cuerpo: string };
   /** Lo que pidió Johan con "Pedir cambios" en su aprobación; lo leen los pasos que se repiten. */
   cambiosPedidos?: string;
 }

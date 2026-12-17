@@ -318,6 +318,22 @@ describe('carril Ajuste de punta a punta', () => {
   });
 });
 
+describe('el PR de Luisa', () => {
+  it('si GitHub no deja abrir el PR, el reintento usa lo que Luisa ya escribió sin llamarla de nuevo', async () => {
+    const prs = new PrsFalsos();
+    prs.fallasCrear = [new Error('No se pudo abrir el PR (GitHub respondió 502): sin detalle')];
+    const s = montar({ contenedor: ROJO_VERDE(), prs });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    expect(prs.intentosCrear).toBe(2);
+    expect(llamadasDe(s, 'pr')).toHaveLength(1);
+    expect(prs.creados[0].titulo).toBe('feat(carrito): mostrar el envío gratis');
+    expect(corrida(s)).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8 });
+    expect(corrida(s).prBorrador).toBeUndefined();
+    expect(corrida(s).registro!.filter((r) => r.pasoId === 'aj-pr').map((r) => r.resultado)).toEqual(['fallo', 'ok']);
+  });
+});
+
 describe('la bandeja con las corridas', () => {
   const prAbierto = (ci: PullRequest['ci']): PullRequest => ({ numero: 8, titulo: 'feat: x', repo: 'JohanTaborda/tienda', url: 'https://github.com/JohanTaborda/tienda/pull/8', rama: 'feature/corrida-1-x', corridaId: 'c-1', estado: 'abierto', ci, abierto: '2026-12-16', sha: 'abc' });
   const tarjeta = { id: 'd-pr', tipo: 'revisar_pr' as const, titulo: 'PR #8', contexto: 'x', areaOrigenId: 'devsecops' as const, prUrl: 'https://github.com/JohanTaborda/tienda/pull/8', corridaId: 'c-1', prioridad: 'media' as const, estado: 'pendiente' as const, creada: '2026-12-16',

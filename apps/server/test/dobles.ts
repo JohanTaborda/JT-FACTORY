@@ -232,7 +232,13 @@ export class PrsFalsos implements PuertoPrs {
   fusionados: { repo: string; numero: number; sha?: string }[] = [];
   ramasBorradas: string[] = [];
   fallaFusion: Error | null = null;
+  /** Errores de los próximos intentos de abrir el PR, en orden. */
+  fallasCrear: Error[] = [];
+  intentosCrear = 0;
   async crear(o: { repo: string; rama: string; base: string; titulo: string; cuerpo: string }) {
+    this.intentosCrear++;
+    const falla = this.fallasCrear.shift();
+    if (falla) throw falla;
     this.creados.push(o);
     return { numero: 8, url: `https://github.com/${o.repo}/pull/8` };
   }

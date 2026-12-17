@@ -492,22 +492,30 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     async pr(x) {
       const prs: PuertoPrs | null = deps.prs ?? null;
       if (!prs) return fallo('Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede abrir el PR.');
-      const r = await x.agenteResponde(esquemaPrIA, { uso: 'pr', instrucciones: 'pr', permitidas: LEER, extra: { diff: await x.copias.diff(x.carpeta) } });
-      const titulo = tituloDePr(r.titulo, x.c.carrilId === 'correccion');
-      const pasos = (x.c.registro ?? []).filter((g) => g.resultado === 'ok')
-        .map((g) => `- **${nombre(g.agenteId)}** ${accionDePaso(g.pasoId)}: ${g.resumen}${g.commit ? ` (\`${g.commit}\`)` : ''}`);
-      const cuerpo = [
-        r.resumen.trim(),
-        `## Spec\n\n${x.c.spec?.trim() || '—'}`,
-        ...(x.c.diseno ? [`## Diseño\n\n${x.c.diseno.trim()}${x.c.pantallas?.length ? `\n\nPantallas de Stitch (guardadas en la fábrica, no en el repositorio): ${x.c.pantallas.map((s) => s.titulo).join(', ')}.` : ''}`] : []),
-        ...(x.c.plan ? [`## Plan técnico\n\n${x.c.plan.trim()}`] : []),
-        `## Pasos de la corrida\n\n${pasos.join('\n') || '—'}`,
-        `---\nCorrida ${num(x.c)} de JT Factory · Petición: «${corto(x.p.texto, 200)}»`,
-      ].join('\n\n');
+      // Si un intento anterior ya tenía el PR escrito y falló GitHub, se reintenta solo GitHub.
+      let borrador = x.c.prBorrador;
+      if (!borrador) {
+        const r = await x.agenteResponde(esquemaPrIA, { uso: 'pr', instrucciones: 'pr', permitidas: LEER, extra: { diff: await x.copias.diff(x.carpeta) } });
+        const titulo = tituloDePr(r.titulo, x.c.carrilId === 'correccion');
+        const pasos = (x.c.registro ?? []).filter((g) => g.resultado === 'ok')
+          .map((g) => `- **${nombre(g.agenteId)}** ${accionDePaso(g.pasoId)}: ${g.resumen}${g.commit ? ` (\`${g.commit}\`)` : ''}`);
+        const cuerpo = [
+          r.resumen.trim(),
+          `## Spec\n\n${x.c.spec?.trim() || '—'}`,
+          ...(x.c.diseno ? [`## Diseño\n\n${x.c.diseno.trim()}${x.c.pantallas?.length ? `\n\nPantallas de Stitch (guardadas en la fábrica, no en el repositorio): ${x.c.pantallas.map((s) => s.titulo).join(', ')}.` : ''}`] : []),
+          ...(x.c.plan ? [`## Plan técnico\n\n${x.c.plan.trim()}`] : []),
+          `## Pasos de la corrida\n\n${pasos.join('\n') || '—'}`,
+          `---\nCorrida ${num(x.c)} de JT Factory · Petición: «${corto(x.p.texto, 200)}»`,
+        ].join('\n\n');
+        borrador = { titulo, cuerpo };
+        x.c = { ...x.c, prBorrador: borrador };
+        guardarCorrida(x.c);
+      }
+      const { titulo, cuerpo } = borrador;
       await x.copias.subir(x.carpeta, x.c.rama!);
       const pr = await prs.crear({ repo: x.c.repo!, rama: x.c.rama!, base: 'develop', titulo, cuerpo });
       deps.sincronizar?.();
-      return ok(`Abrió el PR #${pr.numero}: ${titulo}`, { cambios: { prUrl: pr.url, prNumero: pr.numero, ci: 'pendiente' } });
+      return ok(`Abrió el PR #${pr.numero}: ${titulo}`, { cambios: { prUrl: pr.url, prNumero: pr.numero, ci: 'pendiente', prBorrador: undefined } });
     },
 
     /** Un aporte de otra área (voz del cliente, legal, diseño, datos, seguridad…). */

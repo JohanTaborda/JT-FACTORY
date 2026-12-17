@@ -37,6 +37,21 @@ describe('PRs de las corridas con el token de los agentes', () => {
     await expect(crearPrsGithub('tok', { fetch: g.fetch }).fusionar('JohanTaborda/tienda', 8, 'abc')).rejects.toThrow(/GITHUB_TOKEN_AGENTES no tiene permiso para fusionar el PR #8/);
   });
 
+  it('si GitHub responde sin mensaje, el error dice al menos el código HTTP', async () => {
+    const fetch = (async () => new Response('', { status: 502 })) as unknown as typeof globalThis.fetch;
+    await expect(crearPrsGithub('tok', { fetch }).crear({ repo: 'JohanTaborda/tienda', rama: 'feature/corrida-3-x', base: 'develop', titulo: 't', cuerpo: 'c' }))
+      .rejects.toThrow(/No se pudo abrir el PR \(GitHub respondió 502\): sin detalle/);
+  });
+
+  it('si no hay conexión con GitHub, el error dice la causa de la red', async () => {
+    const fetch = (async () => {
+      const causa = Object.assign(new AggregateError([Object.assign(new Error(''), { code: 'ETIMEDOUT' })], ''), { code: 'ETIMEDOUT' });
+      throw Object.assign(new TypeError('fetch failed'), { cause: causa });
+    }) as unknown as typeof globalThis.fetch;
+    await expect(crearPrsGithub('tok', { fetch }).crear({ repo: 'JohanTaborda/tienda', rama: 'feature/corrida-3-x', base: 'develop', titulo: 't', cuerpo: 'c' }))
+      .rejects.toThrow(/No se pudo abrir el PR \(sin conexión con GitHub\): ETIMEDOUT/);
+  });
+
   it('fusiona con merge commit y nunca borra main ni develop', async () => {
     const g = github({ 'PUT /repos/JohanTaborda/tienda/pulls/8/merge': { status: 200, body: { merged: true } } });
     const prs = crearPrsGithub('tok', { fetch: g.fetch });
