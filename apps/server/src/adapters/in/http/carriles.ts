@@ -1,5 +1,6 @@
-// Rutas de los carriles: los repositorios para elegir en "Pedirle algo", recibir una petición y
-// las acciones del brief de Juan (responder, seguir con los supuestos o enviar el brief revisado).
+// Rutas de los carriles: los repositorios para elegir en "Pedirle algo", recibir una petición, las
+// acciones del brief de Juan (responder, seguir con los supuestos o enviar el brief revisado) y las
+// imágenes del diseño de Carolina.
 // Todas exigen la sesión (lo revisa el servidor).
 import type { FastifyInstance } from 'fastify';
 import { esquemaAccionBrief, esquemaPeticion, type CuerpoAccionBrief, type Corrida, type Peticion } from '@jt/shared';
@@ -9,10 +10,23 @@ export interface RutasCarriles {
   repos(): string[];
   recibir(pedido: PedidoOficina): { peticion: Peticion; corrida: Corrida };
   accionBrief(peticionId: string, accion: CuerpoAccionBrief): Peticion;
+  /** Una imagen del diseño de Carolina (pantalla-<n>.png); null si no existe. */
+  pantalla(corridaId: string, archivo: string): Promise<Uint8Array | null>;
 }
+
+const PANTALLA = /^pantalla-\d{1,2}\.png$/;
+const CORRIDA = /^c-\d{1,6}$/;
 
 export function registrarRutasCarriles(api: FastifyInstance, carriles: RutasCarriles) {
   api.get('/api/repos', async () => ({ repos: carriles.repos() }));
+
+  api.get<{ Params: { id: string; archivo: string } }>('/api/corridas/:id/pantallas/:archivo', async (req, reply) => {
+    const { id, archivo } = req.params;
+    if (!CORRIDA.test(id) || !PANTALLA.test(archivo)) return reply.code(404).send({ error: 'No existe esa pantalla.' });
+    const datos = await carriles.pantalla(id, archivo);
+    if (!datos) return reply.code(404).send({ error: 'No existe esa pantalla.' });
+    return reply.header('content-type', 'image/png').header('cache-control', 'private, max-age=3600').send(Buffer.from(datos));
+  });
 
   api.post('/api/peticiones', async (req, reply) => {
     const cuerpo = esquemaPeticion.safeParse(req.body);

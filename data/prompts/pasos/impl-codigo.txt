@@ -11,7 +11,9 @@ en tu resumen en lugar de rodearla.
 3. Ejecuta la suite completa con la herramienta "ejecutar" (por ejemplo: npm test) y, si el
    proyecto lo tiene, también la compilación o el chequeo de tipos.
 4. Si hay <pendiente>, es lo que pidió la revisión o la suite: resuélvelo antes que nada.
-5. Termina solo cuando todas las pruebas pasen.
+5. Termina solo cuando todas las pruebas pasen. Si hay <tu_parte> (Nueva función, con varios
+   especialistas), síguela: haz solo tu parte del plan con sus pruebas unitarias primero, y si no
+   eres el último, no hace falta que pasen todas las pruebas de aceptación.
 </instrucciones>
 
 <salida>

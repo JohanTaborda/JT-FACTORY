@@ -24,6 +24,8 @@ data/claude/
 data/respaldos/
 # Carpeta vacía donde trabaja un paso de carril sin repositorio (por ejemplo, el brief de algo nuevo)
 data/trabajo/
+# Archivos de las corridas que no van al repositorio (las imágenes del diseño de Carolina)
+data/corridas/
 
 # Packs de Kenney descargados (los GLB que usa la app están en apps/web/public/models/)
 packs/

@@ -34,13 +34,14 @@ const CASOS: Partial<Record<AccionDecision, (d: Decision) => Efecto>> = {
 export interface DepsDespachar extends DepsOficina {
   /** Casos de uso de otras partes (por ejemplo, los carriles mueven el brief con "Seguir con supuestos"). */
   /** Casos de otros módulos (los carriles); pueden ser asíncronos (fusionar un PR en GitHub). */
-  acciones?: Partial<Record<AccionDecision, (d: Decision) => Efecto | Promise<Efecto>>>;
+  acciones?: Partial<Record<AccionDecision, (d: Decision, instruccion?: string) => Efecto | Promise<Efecto>>>;
 }
 
 export function crearDespacharDecision(deps: DepsDespachar) {
   const { almacen, publicador, reloj, alertas } = deps;
-  const casos = { ...CASOS, ...deps.acciones };
-  return async (id: string, opcionId: string): Promise<ResultadoDecision> => {
+  const casos: Partial<Record<AccionDecision, (d: Decision, instruccion?: string) => Efecto | Promise<Efecto>>> = { ...CASOS, ...deps.acciones };
+  /** `instruccion`: el texto de "Pedir cambios" (las demás opciones lo ignoran). */
+  return async (id: string, opcionId: string, instruccion?: string): Promise<ResultadoDecision> => {
     const d = almacen.leerDecisiones().find((x) => x.id === id);
     if (!d) return { ok: false, codigo: 'no_existe', mensaje: 'La decisión no existe.' };
     if (d.estado !== 'pendiente') return { ok: false, codigo: 'ya_resuelta', mensaje: 'La decisión ya salió de la bandeja.' };
@@ -78,7 +79,7 @@ export function crearDespacharDecision(deps: DepsDespachar) {
     }
     let efecto: Efecto;
     try {
-      efecto = item ? { estado: 'archivada' as const, resultado: 'Johan archivó todas las propuestas.' } : await caso(d);
+      efecto = item ? { estado: 'archivada' as const, resultado: 'Johan archivó todas las propuestas.' } : await caso(d, instruccion);
     } catch (e) {
       // El caso no se pudo hacer (por ejemplo, GitHub no dejó fusionar): la tarjeta sigue pendiente.
       return { ok: false, codigo: 'fallo', mensaje: e instanceof Error ? e.message : String(e) };

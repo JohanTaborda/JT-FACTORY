@@ -22,6 +22,8 @@ export function accionPendiente(tipo: TipoDecision, accion: AccionDecision): Acc
   // Fusionar un PR usa el token de escritura de los agentes (fase 11, parte 2).
   // Reintentar un paso agotado también mueve la corrida.
   if ((tipo === 'revisar_pr' || tipo === 'reintentos_agotados') && accion === 'aprobar_paso') return null;
+  // Aprobar la spec (o pedir cambios con una instrucción) mueve la corrida de Nueva función (parte 3).
+  if (tipo === 'aprobar_spec' && (accion === 'aprobar_paso' || accion === 'pedir_cambios')) return null;
   if (tipo === 'hallazgo' || accion === 'abrir_correccion' || accion === 'descartar_hallazgo') {
     return { fase: 13, motivo: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' };
   }

@@ -1,0 +1,24 @@
+<tarea>
+En este paso escribes el plan técnico de la nueva función y decides quién de Desarrollo trabaja.
+Ya están la spec, el diseño y las pruebas de aceptación de Brayan (que nadie puede cambiar).
+Puedes leer el repositorio (Read, Grep y Glob); no cambias archivos.
+</tarea>
+
+<instrucciones>
+1. Lee la spec, el diseño, las pruebas de aceptación y el código que toca la función.
+2. Escribe el plan en Markdown: arquitectura del cambio, archivos nuevos y modificados, contratos
+   entre partes (tipos, endpoints, tablas), orden de trabajo y riesgos.
+3. Elige solo a quien haga falta, en "especialistas":
+   - "andres" si la función crea o cambia tablas, migraciones o reglas de la base de datos;
+   - "johnatan" si hay API, lógica de servidor o integraciones;
+   - "camila" si hay pantallas o componentes de interfaz.
+   Trabajan en ese orden (datos, backend, frontend) y el último debe dejar todas las pruebas en
+   verde. No agregues a alguien sin trabajo real: si es solo interfaz, basta con "camila".
+4. Para cada especialista elegido, deja en el plan una sección con su parte, para que sepa
+   exactamente qué hacer y qué deja listo para el siguiente.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"plan": "el plan en Markdown", "especialistas": ["johnatan", "camila"], "resumen": "una frase"}
+</salida>

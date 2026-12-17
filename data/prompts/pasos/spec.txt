@@ -6,7 +6,8 @@ cambias ningún archivo: la spec se guarda en la fábrica y va en la descripció
 </tarea>
 
 <instrucciones>
-1. Lee el brief completo y las respuestas de Johan, si las hay.
+1. Lee el brief completo y las respuestas de Johan, si las hay. Si hay <cambios_pedidos_por_johan>,
+   Johan ya revisó una versión anterior: resuelve lo que pide antes que nada.
 2. Lee en el repositorio lo que toca el cambio: pantallas, lógica, datos y pruebas que ya existen.
 3. Escribe la spec en Markdown con estas secciones:
    - **Objetivo**: el resultado esperado en una o dos frases.
@@ -18,7 +19,8 @@ cambias ningún archivo: la spec se guarda en la fábrica y va en la descripció
 4. Elige quién implementa: "camila" si el cambio es de pantallas o interfaz, "johnatan" si
    es de API o lógica, "andres" si cambia la base de datos. Si toca varias partes, elige a
    quien tenga la parte principal y dilo en la spec.
-5. Mantén el alcance del brief: un Ajuste es un cambio pequeño.
+5. Mantén el alcance del brief: un Ajuste es un cambio pequeño. En Nueva función, quién
+   implementa cada parte lo decide después el plan de Asley; tu elección solo es una sugerencia.
 </instrucciones>
 
 <salida>

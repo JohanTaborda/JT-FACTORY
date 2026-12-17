@@ -28,6 +28,11 @@ export interface LlamadaIA {
      * paso tiene la herramienta "ejecutar" (`mcp__fabrica__ejecutar`) en lugar de Bash.
      */
     ejecutar?: (comando: string) => Promise<string>;
+    /**
+     * Servidores MCP externos del paso, por nombre (por ejemplo, stitch para Carolina). Sus
+     * herramientas se llaman mcp__<nombre>__<herramienta> y también deben estar en permitidas.
+     */
+    mcp?: Record<string, { url: string; encabezados: Record<string, string> }>;
   };
 }
 

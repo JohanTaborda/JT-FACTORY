@@ -8,7 +8,8 @@ export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
 export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief'
-  | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte';
+  | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte'
+  | 'diseno' | 'pruebas' | 'plan' | 'seguridad';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */
@@ -204,4 +205,33 @@ export const esquemaPrIA = z.object({
 export const esquemaAporteIA = z.object({
   resumen: z.string().trim().min(1).max(600),
   aporte: z.string().trim().min(1).max(10_000),
+});
+
+// Pasos de Nueva función (fase 11, parte 3).
+
+/** Máximo de pantallas de Stitch por corrida (cada una tarda alrededor de un minuto). */
+export const MAX_PANTALLAS = 4;
+
+/** Diseño de Carolina: la descripción en Markdown y las pantallas que generó en Stitch. */
+export const esquemaDisenoIA = z.object({
+  diseno: z.string().trim().min(40).max(30_000),
+  pantallas: z.array(z.object({
+    titulo: z.string().trim().min(1).max(120),
+    pantalla: z.string().trim().regex(/^projects\/[^/]+\/screens\/[^/]+$/, 'el nombre completo de la pantalla: projects/<p>/screens/<s>'),
+  })).default([]),
+  resumen: z.string().trim().min(1).max(400),
+});
+
+/** Plan técnico de Asley: cómo se construye y quién de Desarrollo trabaja (en este orden: datos, backend, frontend). */
+export const esquemaPlanIA = z.object({
+  plan: z.string().trim().min(40).max(30_000),
+  especialistas: z.array(z.enum(['andres', 'johnatan', 'camila'])).min(1).max(3),
+  resumen: z.string().trim().min(1).max(400),
+});
+
+/** Revisión de seguridad de Samuel: si encuentra algo, vuelve a Desarrollo con sus hallazgos. */
+export const esquemaSeguridadIA = z.object({
+  aprobado: z.boolean(),
+  hallazgos: z.string().trim().max(6000).default(''),
+  resumen: z.string().trim().min(1).max(600),
 });

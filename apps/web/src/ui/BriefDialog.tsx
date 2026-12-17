@@ -44,10 +44,11 @@ function estadoDeCorrida(c: Corrida, peticiones: Peticion[], personajes: Record<
   if (c.estado === 'cancelada') return 'La corrida se canceló.';
   if (c.estado === 'fallida') return `La corrida falló: ${c.error ?? 'sin detalle'}.`;
   if (c.prUrl && c.estado === 'esperando_aprobacion' && !c.error) return `El PR #${c.prNumero ?? ''} espera tu revisión.`;
+  if (c.estado === 'esperando_aprobacion' && !c.error && pasoDe(c, peticiones)?.id.endsWith('-aprob-spec')) return 'La spec y el diseño esperan tu aprobación en la bandeja.';
   if (c.estado === 'esperando_aprobacion') return 'La corrida se detuvo y espera tu decisión en la bandeja.';
   const paso = pasoDe(c, peticiones);
   if (!paso) return '';
-  const agente = paso.id.endsWith('-impl') && c.especialista ? c.especialista : paso.agenteId;
+  const agente = /-(impl|fix)$/.test(paso.id) && c.especialista ? c.especialista : paso.agenteId;
   const quien = `${personajes[agente]?.nombre ?? agente} ${accionDePaso(paso.id)}`;
   return c.estado === 'en_curso' ? `Ahora: ${quien}.` : `Sigue: ${quien}${c.motivoEspera ? ` (${c.motivoEspera})` : ''}.`;
 }
@@ -212,6 +213,11 @@ export function BriefDialog() {
                 <span className="flex items-center gap-1.5 text-[12px] text-emerald-300">
                   <CheckCircle2 className="size-4" /> Juan lo entregó al área.{!DEMOSTRACION && corrida && ` ${estadoDeCorrida(corrida, peticiones, personajes)}`}
                 </span>
+              )}
+              {corrida?.spec && (
+                <Button variant="ghost" className="text-sky-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-sky-200" onClick={() => useUi.getState().abrirDocumento(corrida.id)}>
+                  <FileCode2 /> Ver spec, diseño y plan
+                </Button>
               )}
               <Button variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cerrar</Button>
             </div>

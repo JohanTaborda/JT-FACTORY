@@ -1,6 +1,6 @@
-// "Pedirle algo a la oficina": modo (crear algo nuevo o ajustar una aplicación existente),
-// repositorio de GitHub o ZIP del proyecto, archivos de apoyo (con botón o arrastrando) y
-// carril. Juan recibe la petición, arma el brief y lo lleva al área que corresponde.
+// "Pedirle algo a la oficina": el carril (con la ruta que va a seguir siempre visible), el
+// repositorio de GitHub o ZIP del proyecto y archivos de apoyo (con botón o arrastrando). Sin carril
+// elegido, se muestra el sugerido y Juan decide al armar el brief.
 //
 // Los repositorios son los que sigue la fábrica (GITHUB_REPOS). De los archivos solo se leen nombre,
 // tipo y tamaño para mostrar las fichas: nada se sube ni se modifica. Con el servidor, los adjuntos y
@@ -14,11 +14,31 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
-import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId } from '@/carriles';
+import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId, nombrePaso, rutaBase } from '@/carriles';
 import { carrilParaTexto, enviarPedido } from '@/net/api';
 import { faseDe } from '@/net/modo';
 import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { Panel } from './Panel';
+
+/** Carriles que trabajan sobre un repositorio. */
+const CON_CODIGO: CarrilId[] = ['nueva_funcion', 'ajuste', 'correccion'];
+
+/**
+ * La ruta del carril en palabras: cada paso con quién lo hace. Las partes de Desarrollo de Nueva
+ * función se juntan en una, porque las elige el plan de Asley.
+ */
+function rutaEnPalabras(carrilId: CarrilId, nombres: Record<string, string>): string[] {
+  const pasos: string[] = [];
+  for (const p of rutaBase(carrilId)) {
+    const desarrollo = /-(datos|backend|frontend)$/.test(p.id);
+    const texto = p.agenteId === 'johan' ? (p.id.endsWith('-fusion') ? 'Fusión (tú)' : 'Tu aprobación')
+      : desarrollo ? 'Desarrollo según el plan'
+      : /-(impl|fix)$/.test(p.id) ? 'Prueba y código (Desarrollo)'
+      : `${nombrePaso(p.id)} (${nombres[p.agenteId] ?? p.agenteId})`;
+    if (pasos.at(-1) !== texto) pasos.push(texto);
+  }
+  return pasos;
+}
 
 const EJEMPLO: Record<CarrilId, string> = {
   nueva_funcion: 'Necesito una página para Delta Airlines, ya que tiene problemas para gestionar ausencias.',
@@ -65,7 +85,6 @@ export function RequestBox() {
   const repos = useMundo((s) => s.repos);
   const sinServidor = useSinServidor();
   const [texto, setTexto] = useState('');
-  const [modo, setModo] = useState<Peticion['modo']>('nuevo');
   const [carril, setCarril] = useState<CarrilId | null>(null);
   const [repo, setRepo] = useState('');
   const [zip, setZip] = useState<Ficha | null>(null);
@@ -79,8 +98,11 @@ export function RequestBox() {
   const inputArchivos = useRef<HTMLInputElement>(null);
   const inputZip = useRef<HTMLInputElement>(null);
 
-  const carrilFinal = carril ?? carrilParaTexto(texto, modo);
+  const carrilFinal = carril ?? carrilParaTexto(texto, 'nuevo');
+  const modo: Peticion['modo'] = carrilFinal === 'ajuste' ? 'ajuste' : 'nuevo';
   const area = useMundo((s) => s.areas.find((a) => a.id === AREA_CARRIL[carrilFinal]));
+  const personajes = useMundo((s) => s.personajes);
+  const ruta = rutaEnPalabras(carrilFinal, Object.fromEntries(Object.entries(personajes).map(([id, p]) => [id, p.nombre])));
 
   // Se copian las fichas antes de limpiar el input: un FileList se vacía al reiniciar su valor.
   const agregarArchivos = (lista: FileList | File[]) => {
@@ -94,12 +116,14 @@ export function RequestBox() {
     if (faseAdjuntos) return;
     const sueltos = Array.from(e.dataTransfer.files);
     const zipSuelto = sueltos.find((f) => f.name.toLowerCase().endsWith('.zip'));
-    if (zipSuelto) { setZip(aFicha(zipSuelto)); setModo('ajuste'); }
+    if (zipSuelto) { setZip(aFicha(zipSuelto)); if (!carril) setCarril('ajuste'); }
     agregarArchivos(sueltos.filter((f) => f !== zipSuelto));
   };
 
-  // Ajustar necesita saber qué aplicación: un repositorio (o, en Demostración, el ZIP).
-  const faltaRepo = modo === 'ajuste' && !repo && !zip;
+  // Los carriles que cambian código necesitan saber en qué repositorio (o, en Demostración, el ZIP).
+  const conCodigo = CON_CODIGO.includes(carrilFinal);
+  const faltaRepo = conCodigo && !repo && !zip;
+  const avisoRepo = modo === 'ajuste' ? 'Elige el repositorio que hay que ajustar' : 'Elige el repositorio: una app existente o uno vacío que creaste en GitHub (con README y develop)';
 
   const enviar = async () => {
     if (!texto.trim() || faltaRepo || enviando) return;
@@ -107,7 +131,7 @@ export function RequestBox() {
     setError(null);
     const r = await enviarPedido({
       texto, carrilId: carrilFinal, elegido: !!carril, modo, revisar,
-      repo: modo === 'ajuste' && repo ? repo : undefined,
+      repo: conCodigo && repo ? repo : undefined,
       zip: modo === 'ajuste' && zip ? { nombre: zip.nombre, tipo: zip.tipo, tamano: zip.tamano } : undefined,
       archivos: archivos.map(({ id: _id, ...a }) => a),
     });
@@ -129,29 +153,57 @@ export function RequestBox() {
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastrando(false); }}
         onDrop={alSoltar}
       >
-        <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-white/5 p-0.5 ring-1 ring-white/8">
-          {([['nuevo', 'Crear algo nuevo'], ['ajuste', 'Ajustar una app existente']] as const).map(([m, t]) => (
-            <button key={m} onClick={() => setModo(m)}
-              className={cn('rounded-md px-2 py-1 text-[11px] font-semibold transition-colors', modo === m ? 'bg-white text-neutral-900' : 'text-neutral-400 hover:text-white')}>
-              {t}
-            </button>
-          ))}
+        {/* El carril decide la ruta. Sin botón elegido, el sugerido va marcado y Juan decide al enviar. */}
+        <div className="mb-1.5 flex flex-wrap gap-1">
+          {CARRILES_PEDIDO.map((c) => {
+            // RevOps y Administración no participan en las corridas por ahora: sus carriles están en pausa.
+            const enPausa = carrilPorId[c].activo === false;
+            const sugerido = !carril && c === carrilFinal;
+            return (
+              <Button key={c} size="sm" variant="ghost" disabled={enPausa}
+                title={enPausa ? 'En pausa: RevOps y Administración no participan en las corridas por ahora' : undefined}
+                className={cn('h-6 px-2 text-[11px] ring-1 disabled:opacity-40',
+                  carril === c ? 'bg-white text-neutral-900 ring-white hover:bg-white/90' : sugerido ? 'text-white ring-0 border border-dashed border-white/45 hover:bg-white/10' : 'text-neutral-300 ring-white/10 hover:bg-white/10 hover:text-white')}
+                onClick={() => {
+                  setCarril(carril === c ? null : c);
+                  if (!texto.trim()) setTexto(EJEMPLO[c]);
+                }}>
+                {carrilPorId[c].nombre}{enPausa && <span className="text-[9.5px] text-neutral-500">· en pausa</span>}
+              </Button>
+            );
+          })}
+        </div>
+        <div className="mb-2 rounded-md bg-white/5 px-2 py-1.5 text-[10.5px] leading-snug text-neutral-400 ring-1 ring-white/8">
+          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+            <span className="font-semibold text-neutral-100">{carrilPorId[carrilFinal].nombre}</span>
+            {area && (
+              <>
+                → va a
+                <span className="inline-flex items-center gap-1 font-semibold text-neutral-100">
+                  <span className="size-2 rounded-full" style={{ background: area.color }} />
+                  {area.nombre}
+                </span>
+              </>
+            )}
+            {!carril && <span className="text-[10px] text-neutral-500">· sugerido, Juan decide al enviar</span>}
+          </div>
+          <div className="mt-0.5">{ruta.join(' → ')}</div>
         </div>
 
-        {modo === 'ajuste' && (
+        {conCodigo && (
           <div className="mb-1.5 space-y-1.5">
             <label className="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/10">
               <GitBranch className="size-3.5 shrink-0 text-neutral-400" />
               <select value={repo} onChange={(e) => setRepo(e.target.value)} disabled={!!zip}
                 className="min-w-0 flex-1 bg-transparent text-[11.5px] text-neutral-100 outline-none disabled:opacity-50 [&>option]:bg-neutral-900">
-                <option value="">Elige un repositorio de GitHub…</option>
+                <option value="">{modo === 'ajuste' ? 'Elige un repositorio de GitHub…' : 'Elige el repositorio donde va (existente o vacío)…'}</option>
                 {repos.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </label>
             {repos.length === 0 && !faseDe('peticiones') && (
               <div className="text-[10.5px] text-amber-200/80">La fábrica no sigue ningún repositorio todavía: revisa GITHUB_TOKEN y GITHUB_REPOS.</div>
             )}
-            {zip ? (
+            {modo !== 'ajuste' ? null : zip ? (
               <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
             ) : (
               <button onClick={() => inputZip.current?.click()} disabled={!!faseAdjuntos} title={avisoAdjuntos}
@@ -187,46 +239,13 @@ export function RequestBox() {
           </div>
         )}
 
-        <div className="mt-2 flex flex-wrap gap-1">
-          {CARRILES_PEDIDO.map((c) => (
-            <Button key={c} size="sm" variant="ghost"
-              className={cn('h-6 px-2 text-[11px] ring-1', carril === c ? 'bg-white/15 text-white ring-white/30' : 'text-neutral-300 ring-white/10 hover:bg-white/10 hover:text-white')}
-              onClick={() => {
-                setCarril(carril === c ? null : c);
-                if (c === 'ajuste') setModo('ajuste'); else if (c === 'nueva_funcion') setModo('nuevo');
-                if (!texto.trim()) setTexto(EJEMPLO[c]);
-              }}>
-              {carrilPorId[c].nombre}
-            </Button>
-          ))}
-        </div>
-
-        {/* La sugerencia de Juan solo aparece cuando hay algo escrito en el pedido. */}
-        {/* Sin botón elegido es solo una sugerencia por palabras (data/sugerencias.json). */}
-        {texto.trim() && (
-          <div className="mt-1.5 text-[11px] text-neutral-400">
-            <div className="flex items-center gap-1">
-              {carril && 'Carril'}
-              <span className="font-semibold text-neutral-100">{carrilPorId[carrilFinal].nombre}</span>
-              → va a
-              {area && (
-                <span className="inline-flex items-center gap-1 font-semibold text-neutral-100">
-                  <span className="size-2 rounded-full" style={{ background: area.color }} />
-                  {area.nombre}
-                </span>
-              )}
-            </div>
-            {!carril && <div className="text-[10px] text-neutral-500">Sugerencia rápida · Juan decide al enviar</div>}
-          </div>
-        )}
-
         <div className="mt-2 flex items-center justify-between gap-2">
           <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-neutral-300">
             <Checkbox checked={revisar} onCheckedChange={(v) => setRevisar(v === true)} />
             Revisar brief antes de enviar
           </label>
           <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || faltaRepo || enviando || !!faseDe('peticiones') || sinServidor}
-            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? 'Elige el repositorio que hay que ajustar' : undefined} onClick={() => void enviar()}>
+            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? avisoRepo : undefined} onClick={() => void enviar()}>
             <Send /> {enviando ? 'Enviando…' : 'Enviar a la oficina'}
           </Button>
         </div>

@@ -389,7 +389,10 @@ export async function verificarClaude(): Promise<string | null> {
  * Es solo una sugerencia: Juan decide el carril al enviar (en la Etapa B, con IA).
  */
 export function carrilParaTexto(texto: string, modo: Peticion['modo']): CarrilId {
-  return modo === 'ajuste' ? 'ajuste' : sugerirCarril(texto);
+  if (modo === 'ajuste') return 'ajuste';
+  // Un carril en pausa (sus áreas no participan en las corridas) no se sugiere.
+  const sugerido = sugerirCarril(texto);
+  return carrilPorId[sugerido]?.activo === false ? 'nueva_funcion' : sugerido;
 }
 
 export interface PedidoNuevo {

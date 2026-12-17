@@ -37,7 +37,8 @@ export const numeroCorrida = (id: string) => '#' + id.replace(/^c-/, '');
 export function rutaDe(corrida: Corrida, peticiones: Peticion[]): PasoCarril[] {
   const ruta = peticiones.find((p) => p.id === corrida.peticionId)?.brief?.ruta;
   if (!ruta) return rutaBase(corrida.carrilId);
-  return ruta.filter((r) => r.origen !== 'quitado').map((r) => pasoPorId[r.pasoId]).filter(Boolean);
+  // Igual que el servidor: los pasos en pausa (activo: false) nunca entran en la ruta.
+  return ruta.filter((r) => r.origen !== 'quitado').map((r) => pasoPorId[r.pasoId]).filter((p) => p && p.activo !== false);
 }
 
 /** Paso en el que va la corrida. */

@@ -12,6 +12,8 @@ import type { PuertoRespaldos } from '../src/ports/respaldos';
 import type { PuertoCopias } from '../src/ports/copias';
 import type { EjecucionContenedor, PuertoContenedor, ResultadoContenedor } from '../src/ports/contenedor';
 import type { PuertoPrs } from '../src/ports/git';
+import type { PuertoStitch } from '../src/ports/stitch';
+import type { PuertoArchivosCorrida } from '../src/ports/archivos-corrida';
 import type { ArchivosProyecto } from '../src/domain/carriles/proyecto';
 import { AHORA } from './datos';
 
@@ -230,7 +232,13 @@ export class PrsFalsos implements PuertoPrs {
   fusionados: { repo: string; numero: number; sha?: string }[] = [];
   ramasBorradas: string[] = [];
   fallaFusion: Error | null = null;
+  /** Errores de los próximos intentos de abrir el PR, en orden. */
+  fallasCrear: Error[] = [];
+  intentosCrear = 0;
   async crear(o: { repo: string; rama: string; base: string; titulo: string; cuerpo: string }) {
+    this.intentosCrear++;
+    const falla = this.fallasCrear.shift();
+    if (falla) throw falla;
     this.creados.push(o);
     return { numero: 8, url: `https://github.com/${o.repo}/pull/8` };
   }
@@ -239,4 +247,32 @@ export class PrsFalsos implements PuertoPrs {
     this.fusionados.push({ repo, numero, sha });
   }
   async borrarRama(_repo: string, rama: string) { this.ramasBorradas.push(rama); }
+}
+
+/** Doble de Stitch: proyectos y pantallas en memoria; puede fallar al crear o al descargar. */
+export class StitchFalso implements PuertoStitch {
+  mcp = { url: 'https://stitch.ejemplo/mcp', encabezados: { 'X-Goog-Api-Key': 'clave-de-prueba' } };
+  proyectos: string[] = [];
+  descargas: string[] = [];
+  fallaCrear: Error | null = null;
+  fallaDescarga: Error | null = null;
+  async crearProyecto(titulo: string) {
+    if (this.fallaCrear) throw this.fallaCrear;
+    this.proyectos.push(titulo);
+    return `projects/${this.proyectos.length}00`;
+  }
+  async imagenDePantalla(pantalla: string) {
+    if (this.fallaDescarga) throw this.fallaDescarga;
+    this.descargas.push(pantalla);
+    return new TextEncoder().encode(`png de ${pantalla}`);
+  }
+}
+
+/** Doble de los archivos de la corrida (las imágenes del diseño). */
+export class ArchivosFalsos implements PuertoArchivosCorrida {
+  archivos = new Map<string, Uint8Array>();
+  copias: { corridaId: string; carpeta: string }[] = [];
+  async guardar(corridaId: string, archivo: string, datos: Uint8Array) { this.archivos.set(`${corridaId}/${archivo}`, datos); }
+  async leer(corridaId: string, archivo: string) { return this.archivos.get(`${corridaId}/${archivo}`) ?? null; }
+  async copiarALaCopia(corridaId: string, carpeta: string) { this.copias.push({ corridaId, carpeta }); return '.fabrica/diseno'; }
 }

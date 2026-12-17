@@ -83,6 +83,19 @@ describe('Claude con el Agent SDK: un chat aislado', () => {
     expect(opcionesDe({ ...llamada, herramientas: { permitidas, carpeta: 'c', maxTurnos: 1 } }, { env: {}, cwd: 'x', streaming: false }).mcpServers).toBeUndefined();
   });
 
+  it('Carolina tiene Stitch por HTTP con su clave, solo con las herramientas permitidas y más tiempo por herramienta', () => {
+    const permitidas = ['Read', 'mcp__stitch__generate_screen_from_text', 'mcp__stitch__get_screen'];
+    const mcp = { stitch: { url: 'https://stitch.ejemplo/mcp', encabezados: { 'X-Goog-Api-Key': 'clave' } } };
+    const o = opcionesDe({ ...llamada, herramientas: { permitidas, carpeta: resolve('/corridas/c-3'), maxTurnos: 40, mcp } }, { env: { X: '1' }, cwd: '/vacia', streaming: false });
+    expect(o.mcpServers).toEqual({ stitch: { type: 'http', url: 'https://stitch.ejemplo/mcp', headers: { 'X-Goog-Api-Key': 'clave' } } });
+    expect(o.tools).toEqual(['Read']);
+    expect(o.env).toMatchObject({ X: '1', MCP_TOOL_TIMEOUT: '300000' });
+    expect(rutaDeHerramienta('mcp__stitch__get_screen', { name: 'projects/1/screens/2' }, resolve('/corridas/c-3'), permitidas)).toBeNull();
+    expect(rutaDeHerramienta('mcp__stitch__delete_project', { name: 'projects/1' }, resolve('/corridas/c-3'), permitidas)).toMatch(/no está permitida/);
+    // Sin ninguna herramienta de Stitch permitida, el servidor no se conecta.
+    expect(opcionesDe({ ...llamada, herramientas: { permitidas: ['Read'], carpeta: 'c', maxTurnos: 1, mcp } }, { env: {}, cwd: 'x', streaming: false }).mcpServers).toBeUndefined();
+  });
+
   it('la huella identifica el token sin mostrarlo', () => {
     const h = huellaTokenClaude('sk-ant-oat01-123', 'secreto');
     expect(h).toMatch(/^[0-9a-f]{12}$/);
