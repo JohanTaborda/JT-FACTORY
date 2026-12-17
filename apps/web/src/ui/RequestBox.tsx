@@ -98,8 +98,10 @@ export function RequestBox() {
     agregarArchivos(sueltos.filter((f) => f !== zipSuelto));
   };
 
-  // Ajustar necesita saber qué aplicación: un repositorio (o, en Demostración, el ZIP).
-  const faltaRepo = modo === 'ajuste' && !repo && !zip;
+  // Los carriles que cambian código necesitan saber en qué repositorio (o, en Demostración, el ZIP).
+  const conCodigo = carrilFinal === 'ajuste' || carrilFinal === 'nueva_funcion';
+  const faltaRepo = conCodigo && !repo && !zip;
+  const avisoRepo = modo === 'ajuste' ? 'Elige el repositorio que hay que ajustar' : 'Elige el repositorio: una app existente o uno vacío que creaste en GitHub (con README y develop)';
 
   const enviar = async () => {
     if (!texto.trim() || faltaRepo || enviando) return;
@@ -107,7 +109,7 @@ export function RequestBox() {
     setError(null);
     const r = await enviarPedido({
       texto, carrilId: carrilFinal, elegido: !!carril, modo, revisar,
-      repo: modo === 'ajuste' && repo ? repo : undefined,
+      repo: conCodigo && repo ? repo : undefined,
       zip: modo === 'ajuste' && zip ? { nombre: zip.nombre, tipo: zip.tipo, tamano: zip.tamano } : undefined,
       archivos: archivos.map(({ id: _id, ...a }) => a),
     });
@@ -138,20 +140,20 @@ export function RequestBox() {
           ))}
         </div>
 
-        {modo === 'ajuste' && (
+        {conCodigo && (
           <div className="mb-1.5 space-y-1.5">
             <label className="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/10">
               <GitBranch className="size-3.5 shrink-0 text-neutral-400" />
               <select value={repo} onChange={(e) => setRepo(e.target.value)} disabled={!!zip}
                 className="min-w-0 flex-1 bg-transparent text-[11.5px] text-neutral-100 outline-none disabled:opacity-50 [&>option]:bg-neutral-900">
-                <option value="">Elige un repositorio de GitHub…</option>
+                <option value="">{modo === 'ajuste' ? 'Elige un repositorio de GitHub…' : 'Elige el repositorio donde va (existente o vacío)…'}</option>
                 {repos.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </label>
             {repos.length === 0 && !faseDe('peticiones') && (
               <div className="text-[10.5px] text-amber-200/80">La fábrica no sigue ningún repositorio todavía: revisa GITHUB_TOKEN y GITHUB_REPOS.</div>
             )}
-            {zip ? (
+            {modo !== 'ajuste' ? null : zip ? (
               <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
             ) : (
               <button onClick={() => inputZip.current?.click()} disabled={!!faseAdjuntos} title={avisoAdjuntos}
@@ -188,17 +190,22 @@ export function RequestBox() {
         )}
 
         <div className="mt-2 flex flex-wrap gap-1">
-          {CARRILES_PEDIDO.map((c) => (
-            <Button key={c} size="sm" variant="ghost"
-              className={cn('h-6 px-2 text-[11px] ring-1', carril === c ? 'bg-white/15 text-white ring-white/30' : 'text-neutral-300 ring-white/10 hover:bg-white/10 hover:text-white')}
+          {CARRILES_PEDIDO.map((c) => {
+            // RevOps y Administración no participan en las corridas por ahora: sus carriles están en pausa.
+            const enPausa = carrilPorId[c].activo === false;
+            return (
+            <Button key={c} size="sm" variant="ghost" disabled={enPausa}
+              title={enPausa ? 'En pausa: RevOps y Administración no participan en las corridas por ahora' : undefined}
+              className={cn('h-6 px-2 text-[11px] ring-1 disabled:opacity-40', carril === c ? 'bg-white/15 text-white ring-white/30' : 'text-neutral-300 ring-white/10 hover:bg-white/10 hover:text-white')}
               onClick={() => {
                 setCarril(carril === c ? null : c);
                 if (c === 'ajuste') setModo('ajuste'); else if (c === 'nueva_funcion') setModo('nuevo');
                 if (!texto.trim()) setTexto(EJEMPLO[c]);
               }}>
-              {carrilPorId[c].nombre}
+              {carrilPorId[c].nombre}{enPausa && <span className="text-[9.5px] text-neutral-500">· en pausa</span>}
             </Button>
-          ))}
+            );
+          })}
         </div>
 
         {/* La sugerencia de Juan solo aparece cuando hay algo escrito en el pedido. */}
@@ -226,7 +233,7 @@ export function RequestBox() {
             Revisar brief antes de enviar
           </label>
           <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || faltaRepo || enviando || !!faseDe('peticiones') || sinServidor}
-            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? 'Elige el repositorio que hay que ajustar' : undefined} onClick={() => void enviar()}>
+            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? avisoRepo : undefined} onClick={() => void enviar()}>
             <Send /> {enviando ? 'Enviando…' : 'Enviar a la oficina'}
           </Button>
         </div>

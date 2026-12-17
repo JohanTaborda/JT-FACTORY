@@ -35,6 +35,8 @@ interface UiState {
   tablero: number | null;
   /** Petición cuyo brief de Juan está abierto. */
   briefAbierto: string | null;
+  /** Corrida cuyos documentos (spec, diseño y plan) están abiertos. */
+  documentoAbierto: string | null;
   /** Contador de la barra superior con su detalle abierto. */
   detalle: Contador | null;
   /** Chat (de un personaje o de la junta) abierto en el panel grande. */
@@ -63,6 +65,7 @@ interface UiState {
   setMenuJunta: (abierto: boolean) => void;
   abrirTablero: (i: number | null) => void;
   abrirBrief: (peticionId: string | null) => void;
+  abrirDocumento: (corridaId: string | null) => void;
   abrirDetalle: (c: Contador | null) => void;
   setChatExpandido: (v: boolean) => void;
   abrirJunta: (id: string | null) => void;
@@ -89,6 +92,7 @@ export const useUi = create<UiState>()((set) => ({
   menuJunta: false,
   tablero: null,
   briefAbierto: null,
+  documentoAbierto: null,
   detalle: null,
   chatExpandido: false,
   juntaAbierta: null,
@@ -122,6 +126,7 @@ export const useUi = create<UiState>()((set) => ({
   setMenuJunta: (menuJunta) => set({ menuJunta }),
   abrirTablero: (tablero) => set({ tablero }),
   abrirBrief: (briefAbierto) => set({ briefAbierto }),
+  abrirDocumento: (documentoAbierto) => set({ documentoAbierto }),
   abrirDetalle: (detalle) => set({ detalle }),
   setChatExpandido: (chatExpandido) => set({ chatExpandido }),
   abrirJunta: (juntaAbierta) => set({ juntaAbierta }),
@@ -131,7 +136,7 @@ export const useUi = create<UiState>()((set) => ({
   setRevisandoJunta: (revisandoJunta) => set({ revisandoJunta }),
   olvidarServidor: () => set((s) => ({
     personajeId: null, areaId: null, chatAbierto: false, chatExpandido: false, tablero: null, hoverId: null,
-    menuJunta: false, briefAbierto: null, detalle: null, juntaAbierta: null, conversacionAbierta: null,
+    menuJunta: false, briefAbierto: null, documentoAbierto: null, detalle: null, juntaAbierta: null, conversacionAbierta: null,
     escribiendo: {}, opinando: {}, avisoChat: {}, revisandoJunta: false,
     foco: { tipo: 'general' }, focoVersion: s.focoVersion + 1,
   })),
