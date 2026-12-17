@@ -312,6 +312,8 @@ export interface Corrida {
   tokensAprobados?: number;
   /** Qué hizo cada paso: quién, qué archivos cambió, cuántos tokens usó y su commit. */
   registro?: RegistroPaso[];
+  /** La copia y el volumen de Docker ya se borraron (si falló, se reintenta al arrancar). */
+  limpia?: boolean;
 }
 
 /** Un paso trabajado de una corrida (historial de la corrida). */

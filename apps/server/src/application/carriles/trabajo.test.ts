@@ -160,11 +160,34 @@ describe('carril Ajuste de punta a punta', () => {
     expect(corrida(s).estado).toBe('esperando_aprobacion');
     s.carriles.alCambiarPrs([{ ...pr, estado: 'fusionado' }]);
     await new Promise((r) => setTimeout(r, 0));
-    expect(corrida(s)).toMatchObject({ estado: 'terminada', fin: '2026-12-16T10:00' });
+    expect(corrida(s)).toMatchObject({ estado: 'terminada', fin: '2026-12-16T10:00', limpia: true });
     expect(s.copias.borradas).toEqual([c.carpeta]);
     expect(s.contenedor.volumenesBorrados).toEqual(['jtf-c-1-nm']);
     expect(s.copias.proyectos).toEqual(['JohanTaborda/tienda']);
     expect(s.prs!.ramasBorradas).toEqual([]);
+  });
+
+  it('si la copia está en uso al fusionar, la limpieza se reintenta al volver a arrancar', async () => {
+    const s = montar({ contenedor: ROJO_VERDE() });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const c = corrida(s);
+    s.copias.fallaBorrar = new Error('EBUSY: resource busy or locked');
+    s.carriles.alCambiarPrs([{ numero: 8, titulo: 't', repo: 'JohanTaborda/tienda', url: c.prUrl!, rama: c.rama!, corridaId: c.id, estado: 'fusionado', ci: 'verde', abierto: 'x' }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(corrida(s)).toMatchObject({ estado: 'terminada' });
+    expect(corrida(s).limpia).toBeUndefined();
+    expect(s.copias.proyectos).toEqual(['JohanTaborda/tienda']);
+    expect(s.almacen.actividad.map((a) => a.texto)).toContainEqual(expect.stringMatching(/No se pudo borrar la copia de la corrida #1.*se reintenta al arrancar/));
+
+    s.copias.fallaBorrar = null;
+    s.carriles.retomar();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.copias.borradas).toEqual([c.carpeta]);
+    expect(corrida(s).limpia).toBe(true);
+    s.carriles.retomar();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.copias.borradas).toHaveLength(1);
   });
 
   it('al cerrar el PR sin fusionar la corrida queda cancelada y su rama se borra', async () => {

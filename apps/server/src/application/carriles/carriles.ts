@@ -291,9 +291,18 @@ export function crearCarriles(deps: DepsCarriles) {
   const corridaDe = (d: Decision) => (d.corridaId ? almacen.leerCorridas(CERRADAS).find((x) => x.id === d.corridaId) : undefined);
 
   /** Borra la copia y el volumen de node_modules de una corrida cerrada. */
+  /** Borra la copia y el volumen de una corrida cerrada; si la copia está en uso, se reintenta al arrancar. */
   async function limpiar(c: Corrida) {
-    if (c.carpeta && copias) await copias.borrar(c.carpeta).catch((e) => hito('gerencia', `No se pudo borrar la copia de la corrida ${num(c)}: ${e instanceof Error ? e.message : String(e)}`));
+    // El volumen va primero: si la vista previa de Johan lo usa, Docker no lo borra y la copia tampoco.
     await deps.contenedor?.borrarVolumen(trabajo.volumenDe(c)).catch(() => {});
+    try {
+      if (c.carpeta && copias) await copias.borrar(c.carpeta);
+    } catch (e) {
+      hito('gerencia', `No se pudo borrar la copia de la corrida ${num(c)} (se reintenta al arrancar la fábrica): ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const actual = almacen.leerCorridas(CERRADAS).find((x) => x.id === c.id);
+    if (actual) guardarCorrida({ ...actual, limpia: true }, {}, 'corrida.limpia');
   }
 
   /** Después de fusionar o cerrar el PR: limpieza, carpeta proyecto al día o rama borrada. */
@@ -466,7 +475,12 @@ export function crearCarriles(deps: DepsCarriles) {
 
     /** Al arrancar la fábrica: lo que estaba trabajando vuelve a la cola y se retoma. */
     retomar() {
-      for (const c of retomarCorridas(almacen.leerCorridas(CERRADAS))) guardarCorrida(c, {}, 'corrida.retomada');
+      const corridas = almacen.leerCorridas(CERRADAS);
+      for (const c of retomarCorridas(corridas)) guardarCorrida(c, {}, 'corrida.retomada');
+      // Copias que no se pudieron borrar al cerrar (por ejemplo, la vista previa las tenía abiertas).
+      for (const c of corridas) {
+        if ((c.estado === 'terminada' || c.estado === 'cancelada' || c.estado === 'fallida') && c.carpeta && !c.limpia) void limpiar(c);
+      }
       bombear();
     },
 

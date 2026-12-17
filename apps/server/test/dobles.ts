@@ -201,7 +201,12 @@ export class CopiasFalsas implements PuertoCopias {
   async cabeza(_carpeta: string) { return this.commits.at(-1)?.sha ?? 's0'; }
   async diff(_carpeta: string) { return this.commits.map((c) => c.mensaje).join(' | '); }
   async subir(carpeta: string, rama: string) { this.subidas.push({ carpeta, rama }); }
-  async borrar(carpeta: string) { this.borradas.push(carpeta); }
+  /** Si tiene un error, borrar falla (por ejemplo, la vista previa tiene la carpeta abierta). */
+  fallaBorrar: Error | null = null;
+  async borrar(carpeta: string) {
+    if (this.fallaBorrar) throw this.fallaBorrar;
+    this.borradas.push(carpeta);
+  }
   async actualizarProyecto(repo: string) { this.proyectos.push(repo); return this.estadoProyecto; }
   async archivosProyecto(_carpeta: string) { return this.archivos; }
 }
