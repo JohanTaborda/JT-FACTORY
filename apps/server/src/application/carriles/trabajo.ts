@@ -304,6 +304,38 @@ export function crearTrabajo(a: AyudantesTrabajo) {
    * tocar las pruebas de aceptación de Brayan. Si es el último del plan, toda la suite debe pasar;
    * si no, basta con su commit (la suite se corre y su resultado queda en el resumen).
    */
+  /** Las pantallas de Stitch de Carolina, copiadas a la copia de la corrida, como referencia visual. */
+  async function pantallasDeReferencia(x: ContextoPaso): Promise<Record<string, string>> {
+    if (!x.c.pantallas?.length || !deps.archivos) return {};
+    const carpeta = await deps.archivos.copiarALaCopia(x.c.id, x.carpeta);
+    return {
+      pantallas_de_referencia: x.c.pantallas.map((s) => `- ${carpeta}/${s.archivo}: ${s.titulo}`).join('\n')
+        + '\nSon referencia visual (léelas con Read); sigue la spec, no copies los textos de relleno de las imágenes.',
+    };
+  }
+
+  /**
+   * Andrés hace la parte de datos (esquema, migraciones, reglas) en su propio commit, antes de la
+   * implementación. No escribe la prueba de la implementación: esa sigue yendo primero en su paso.
+   * Si no hace falta cambiar datos, termina sin commit. Nunca toca las pruebas de Brayan.
+   */
+  async function implDatos(x: ContextoPaso, uso: UsoIA, permitidas: string[]): Promise<Hecho> {
+    const desde = await x.copias.cabeza(x.carpeta);
+    const r = await x.agenteResponde(esquemaImplIA, {
+      uso, instrucciones: 'datos', permitidas, extra: { pruebas_protegidas: (x.c.archivosPrueba ?? []).join('\n') || 'Ninguna.' },
+    });
+    const cambiados = await x.copias.cambiados(x.carpeta, desde);
+    const pruebasTocadas = cambiados.filter((t) => x.c.archivosPrueba?.includes(t));
+    if (pruebasTocadas.length) {
+      await x.copias.descartar(x.carpeta);
+      return fallo(`Cambió las pruebas de Brayan (${pruebasTocadas.join(', ')}): el paso se rechaza y se deshacen sus cambios.`);
+    }
+    if (!cambiados.length) return ok(r.resumen);
+    const tipo = x.c.carrilId === 'correccion' ? 'fix' : 'feat';
+    const sha = await x.copias.guardar(x.carpeta, `${tipo}: ${nombre(x.agente).toLowerCase()} diseña los datos de la corrida ${numeroDeCorrida(x.c.id)}\n\n${r.resumen}`);
+    return ok(r.resumen, { archivos: cambiados, ...(sha ? { commit: sha } : {}), cambios: { pendiente: undefined } });
+  }
+
   async function implPorPartes(x: ContextoPaso, uso: UsoIA, permitidas: string[]): Promise<Hecho> {
     const { ruta } = pasoDe(x.c);
     const ultimo = esUltimaImplementacion(x.c, ruta, x.c.pasoActual);
@@ -315,11 +347,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         : `Haz solo tu parte del plan. Después trabaja ${siguientes.map(nombre).join(' y ')}: no hace falta que pasen todas las pruebas de aceptación, pero tus pruebas unitarias sí.`,
     };
     // El diseño de Carolina ya llega en <aportes>; Camila además recibe las pantallas de Stitch.
-    if (x.agente === 'camila' && x.c.pantallas?.length && deps.archivos) {
-      const carpeta = await deps.archivos.copiarALaCopia(x.c.id, x.carpeta);
-      extra.pantallas_de_referencia = x.c.pantallas.map((s) => `- ${carpeta}/${s.archivo}: ${s.titulo}`).join('\n')
-        + '\nSon referencia visual (léelas con Read); sigue la spec, no copies los textos de relleno de las imágenes.';
-    }
+    if (x.agente === 'camila') Object.assign(extra, await pantallasDeReferencia(x));
     const desde = await x.copias.cabeza(x.carpeta);
     const b = await x.agenteResponde(esquemaImplIA, { uso, instrucciones: 'impl-codigo', permitidas, extra });
     const tocados = await x.copias.cambiados(x.carpeta, x.c.commitPrueba ?? desde);
@@ -446,6 +474,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const correccion = x.c.carrilId === 'correccion';
       // Nueva función: cada especialista del plan hace su parte; solo el último debe dejar la suite en verde.
       if (x.c.especialistas) return implPorPartes(x, uso, permitidas);
+      // Ajuste y Corrección: el diseño de datos que sumó Juan va antes de la implementación.
+      if (/-datos$/.test(x.paso.id)) return implDatos(x, uso, permitidas);
       let { commitPrueba, archivosPrueba } = x.c;
       const resumenes: string[] = [];
       if (!commitPrueba) {
@@ -464,7 +494,10 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         x.c = { ...x.c, commitPrueba, archivosPrueba };
         guardarCorrida(x.c);
       }
-      const b = await x.agenteResponde(esquemaImplIA, { uso, instrucciones: 'impl-codigo', permitidas, extra: { pruebas_nuevas: (archivosPrueba ?? []).join('\n') } });
+      const b = await x.agenteResponde(esquemaImplIA, {
+        uso, instrucciones: 'impl-codigo', permitidas,
+        extra: { pruebas_nuevas: (archivosPrueba ?? []).join('\n'), ...(await pantallasDeReferencia(x)) },
+      });
       const tocados = await x.copias.cambiados(x.carpeta, commitPrueba);
       const pruebasTocadas = tocados.filter((t) => archivosPrueba?.includes(t));
       if (pruebasTocadas.length) {

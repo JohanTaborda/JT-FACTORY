@@ -50,7 +50,7 @@ const INSTRUCCIONES = {
   spec: '<tarea>PASO-SPEC</tarea>', 'impl-prueba': '<tarea>PASO-PRUEBA</tarea>', 'impl-codigo': '<tarea>PASO-CODIGO</tarea>',
   revision: '<tarea>PASO-REVISION</tarea>', suite: '<tarea>PASO-SUITE</tarea>', pr: '<tarea>PASO-PR</tarea>', aporte: '<tarea>PASO-APORTE</tarea>',
   diseno: '<tarea>PASO-DISENO</tarea>', pruebas: '<tarea>PASO-PRUEBAS</tarea>', plan: '<tarea>PASO-PLAN</tarea>', seguridad: '<tarea>PASO-SEGURIDAD</tarea>',
-  hallazgo: '<tarea>PASO-HALLAZGO</tarea>', 'prueba-error': '<tarea>PASO-PRUEBA-ERROR</tarea>',
+  hallazgo: '<tarea>PASO-HALLAZGO</tarea>', 'prueba-error': '<tarea>PASO-PRUEBA-ERROR</tarea>', datos: '<tarea>PASO-DATOS</tarea>',
 };
 
 const BRIEF = (ruta = [{ pasoId: 'aj-brief', origen: 'base' }]) => JSON.stringify({
@@ -87,6 +87,7 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
     seguridad: () => JSON.stringify({ aprobado: true, hallazgos: '', resumen: 'Sin hallazgos.' }),
     hallazgo: () => JSON.stringify({ spec: '## Qué pasa\nEl contador del carrito no se actualiza al vaciarlo.', especialista: 'camila', resumen: 'El contador no se actualiza al vaciar.' }),
     'prueba-error': () => { copias.cambios = ['src/contador.test.ts']; return JSON.stringify({ resumen: 'Prueba que reproduce el contador desactualizado.' }); },
+    datos: () => { copias.cambios = ['db/esquema.sql']; return JSON.stringify({ resumen: 'Agrega la columna envio_gratis.' }); },
     ...o.guion,
   };
   ia.porDefecto = 'sin guion';
@@ -323,6 +324,50 @@ describe('carril Ajuste de punta a punta', () => {
     expect(corrida(s)).toMatchObject({ estado: 'esperando_aprobacion', pasoActual: 2 });
     expect(corrida(s).error).toMatch(/tope de 2\.000 tokens/);
     expect(s.almacen.decisiones.filter((d) => d.tipo === 'reintentos_agotados')).toHaveLength(1);
+  });
+});
+
+describe('pasos opcionales de Juan en un Ajuste', () => {
+  const opcional = (id: string, areaId: Carril['pasos'][number]['areaId'], agenteId: string, herramientas: string[]) =>
+    paso(id, areaId, agenteId, herramientas, { obligatorio: false, clase: 'tecnico', cuando: 'Sumar cuando… (técnico)' });
+  const CON_OPCIONALES: Carril = { ...AJUSTE, pasosOpcionales: true, pasos: [
+    AJUSTE.pasos[0], AJUSTE.pasos[1], opcional('aj-diseno', 'producto', 'carolina', ['Read', 'Write']), AJUSTE.pasos[2],
+    opcional('aj-datos', 'desarrollo', 'andres', ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob']), AJUSTE.pasos[3], AJUSTE.pasos[4], AJUSTE.pasos[5],
+    opcional('aj-seguridad', 'devsecops', 'samuel', ['Read', 'Grep', 'Glob', 'Bash']), AJUSTE.pasos[6], AJUSTE.pasos[7],
+  ] };
+  const conRuta = (...agregados: string[]) => () => BRIEF([{ pasoId: 'aj-brief', origen: 'base' }, ...agregados.map((pasoId) => ({ pasoId, origen: 'agregado', motivo: `Motivo de ${pasoId}.` }))]);
+
+  it('Juan suma a Carolina y a Samuel: diseñan y revisan en su turno, y Desarrollo recibe las pantallas', async () => {
+    const s = montar({ contenedor: ROJO_VERDE(), carril: CON_OPCIONALES, guion: { brief: conRuta('aj-diseno', 'aj-seguridad') } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(c.registro!.map((r) => `${r.agenteId}:${r.resultado}`)).toEqual(['tiffanni:ok', 'carolina:ok', 'camila:ok', 'asley:ok', 'brayan:ok', 'samuel:ok', 'luisa:ok']);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8 });
+    expect(c.pantallas).toHaveLength(1);
+    expect(llamadasDe(s, 'impl-codigo')[0]!.mensaje).toMatch(/<pantallas_de_referencia>[\s\S]*pantalla-1\.png: Detalle del producto/);
+    expect(s.almacen.leerPeticion(c.peticionId!)!.brief!.ruta.find((r) => r.pasoId === 'aj-diseno')).toEqual({ pasoId: 'aj-diseno', origen: 'agregado', motivo: 'Motivo de aj-diseno.' });
+  });
+
+  it('Andrés hace la parte de datos en su propio commit; después Desarrollo escribe su prueba primero', async () => {
+    const s = montar({ contenedor: ROJO_VERDE(), carril: CON_OPCIONALES, guion: { brief: conRuta('aj-datos') } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    expect(corrida(s).registro!.map((r) => r.agenteId)).toEqual(['tiffanni', 'andres', 'camila', 'asley', 'brayan', 'luisa']);
+    expect(s.copias.commits.map((x) => x.mensaje.split('\n')[0])).toEqual([
+      'feat: andrés diseña los datos de la corrida 1', 'test: agregar la prueba de la corrida 1', 'feat: implementar la corrida 1',
+    ]);
+    expect(llamadasDe(s, 'datos')[0]!.personajeId).toBe('andres');
+  });
+
+  it('si Andrés no necesita cambiar datos, su paso termina sin commit y la corrida sigue', async () => {
+    const s = montar({ contenedor: ROJO_VERDE(), carril: CON_OPCIONALES, guion: {
+      brief: conRuta('aj-datos'), datos: () => { s.copias.cambios = []; return JSON.stringify({ resumen: 'No hace falta tocar la base de datos.' }); },
+    } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    expect(corrida(s).registro![1]).toMatchObject({ agenteId: 'andres', resultado: 'ok' });
+    expect(s.copias.commits.map((x) => x.mensaje.split('\n')[0])).toEqual(['test: agregar la prueba de la corrida 1', 'feat: implementar la corrida 1']);
   });
 });
 
