@@ -4,8 +4,8 @@
 
 import { create } from 'zustand';
 import type {
-  Alertas, Area, ConsumoPlan, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, EstadoServidor, FuentesPendientes, Hallazgo, IssueSentry,
-  Junta, LineaActividad, MensajeMundo, Metricas, Niveles, OpinionFormal, Personaje, Peticion, PullRequest, SemanaEntregas,
+  Alertas, Area, ConsumoPlan, Conversacion, Coordinador, Corrida, Costos, Decision, EstadoPersonaje, EstadoServidor, EstadoVistaPrevia, FuentesPendientes, Hallazgo, IssueSentry,
+  Junta, LineaActividad, MensajeMundo, Metricas, Niveles, OpinionFormal, Personaje, Peticion, ProyectoLocal, PullRequest, SemanaEntregas,
 } from '@jt/shared';
 import { ahora } from '@jt/shared';
 import { puestos } from '@/plano';
@@ -84,6 +84,9 @@ interface MundoState {
   hallazgos: Hallazgo[];
   corridas: Corrida[];
   repos: string[];
+  /** Pantalla de Proyectos de Gerencia: la lista (se pide al abrirla) y la vista previa (llega por WebSocket). */
+  proyectos: ProyectoLocal[];
+  vista: EstadoVistaPrevia;
   /** Puesto propio de cada personaje: siempre vuelve a él (nadie ocupa el puesto de otro). */
   puestoBase: Record<string, string>;
   /** Estado y "ahora" que llegaron mientras la persona caminaba: se aplican cuando vuelve a su puesto. */
@@ -96,6 +99,7 @@ interface MundoState {
   opiniones: Record<string, { fecha: string; opinion: OpinionFormal }[]>;
 
   cargarFoto: (foto: FotoMundo) => void;
+  setProyectos: (proyectos: ProyectoLocal[], vista?: EstadoVistaPrevia) => void;
   aplicar: (m: MensajeMundo) => void;
   /** Cambia la insignia. "en_linea" cancela el borrado pendiente; en Demostración solo sigue al navegador. */
   setConexion: (c: MundoState['conexion']) => void;
@@ -162,6 +166,8 @@ const datosVacios = () => ({
   hallazgos: [],
   corridas: [],
   repos: [],
+  proyectos: [] as ProyectoLocal[],
+  vista: { estado: 'apagada' } as EstadoVistaPrevia,
   puestoBase: {},
   diferido: {},
   previoJunta: {},
@@ -293,6 +299,8 @@ export const useMundo = create<MundoState>()((set, get) => {
       borrado = setTimeout(() => { borrado = null; get().olvidarServidor(); }, MARGEN_SIN_CONEXION_MS);
     },
 
+    setProyectos: (proyectos, vista) => set(vista ? { proyectos, vista } : { proyectos }),
+
     olvidarServidor: () => {
       cancelarBorrado();
       set(datosVacios());
@@ -404,6 +412,9 @@ export const useMundo = create<MundoState>()((set, get) => {
           break;
         case 'peticion.actualizada':
           set({ peticiones: upsert(s.peticiones, m.peticion, (x) => x.id === m.peticion.id) });
+          break;
+        case 'vista.estado':
+          set({ vista: m.vista });
           break;
         case 'notificacion':
           s.agregarActividad({ areaId: m.areaId, texto: m.texto, etiqueta: m.etiqueta, ...(m.repositorios ? { repositorios: m.repositorios } : {}) });

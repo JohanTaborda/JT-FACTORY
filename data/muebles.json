@@ -412,6 +412,16 @@
       "ancho": 1.6,
       "tipo": "pantalla",
       "titulo": "Contratos y equipo"
+    },
+    {
+      "pos": [
+        20.4,
+        5.2
+      ],
+      "ancho": 1.6,
+      "tipo": "pantalla",
+      "titulo": "Proyectos",
+      "rotY": 90
     }
   ],
   "arboles": [

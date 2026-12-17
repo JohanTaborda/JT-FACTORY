@@ -14,6 +14,7 @@ import { columnasCalidad, columnasProducto, columnasRevops, semanasRitmo, titulo
 import { EtiquetaArea } from './DecisionCards';
 import { CI, ESTADO_CORRIDA } from './formato';
 import { DEMOSTRACION } from '@/net/modo';
+import { ProyectosDialog } from './ProyectosDialog';
 
 const NOTAS: Record<string, string> = {
   '#fde68a': 'bg-amber-200', '#bfdbfe': 'bg-sky-200', '#bbf7d0': 'bg-emerald-200', '#fecaca': 'bg-red-200', '#fbcfe8': 'bg-pink-200',
@@ -211,6 +212,9 @@ export function TableroDialog() {
     return { titulo: 'Corridas en el área', cuerpo: <ListaCorridas areaId={areaId} color={color} />, esLista: true };
   };
   const { titulo, cuerpo, esLista } = contenido();
+
+  // La pantalla de Gerencia es la de Proyectos: se agranda con la lista y la vista previa.
+  if (areaId === 'gerencia') return <ProyectosDialog abierto alCerrar={() => useUi.getState().abrirTablero(null)} />;
 
   return (
     <Dialog open={!!t} onOpenChange={(v) => !v && useUi.getState().abrirTablero(null)}>
