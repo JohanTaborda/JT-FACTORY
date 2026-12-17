@@ -28,6 +28,10 @@ const MODELOS: ConfigModelos = {
     suite: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
     pr: { modelo: 'claude-sonnet-5-5', esfuerzo: 'low' },
     aporte: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    diseno: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    pruebas: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
+    plan: { modelo: 'claude-sonnet-5-5', esfuerzo: 'high' },
+    seguridad: { modelo: 'claude-opus-5-5', esfuerzo: 'high' },
   },
   presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
 };

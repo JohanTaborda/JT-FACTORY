@@ -3,7 +3,7 @@
 // brief. Si Juan tiene preguntas (o Johan pidió revisar el brief), la corrida espera a Johan. Cuando
 // el brief sale, las áreas trabajan sus pasos (trabajo.ts) hasta el PR, y Johan decide si se fusiona.
 import type { AccionDecision, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
-import { AREA_CARRIL, esquemaBriefIA, numeroDeCorrida } from '@jt/shared';
+import { AREA_CARRIL, carrilActivo, esquemaBriefIA, numeroDeCorrida } from '@jt/shared';
 import { briefDeJuan, pedidoBrief, perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { planificarCola, retomarCorridas, siguienteIdCorrida } from '../../domain/carriles/cola';
 import { rutaDeCorrida, tipoDePaso } from '../../domain/carriles/pasos';
@@ -14,6 +14,8 @@ import { tokensQueCuentan } from '../../domain/ia/consumo';
 import { extraerJson } from '../../domain/ia/json';
 import { seleccionarMemorias } from '../../domain/ia/memorias';
 import type { PuertoCopias } from '../../ports/copias';
+import type { PuertoStitch } from '../../ports/stitch';
+import type { PuertoArchivosCorrida } from '../../ports/archivos-corrida';
 import { ErrorAccesoIA, type LlamadaIA, type PuertoIA } from '../../ports/modelo-ia';
 import { contadores, estadoContadores } from '../consultar-metricas';
 import type { DepsOficina } from '../dependencias';
@@ -33,7 +35,9 @@ const MAX_TURNOS_BRIEF = 30;
 const CERRADAS = 50;
 export const ESPERA_FUSION = 'Espera a que fusiones o cierres su PR.';
 /** Carriles cuyos pasos ya trabajan; los demás esperan después del brief (llegan en la parte 3). */
-const CARRILES_CONECTADOS: readonly string[] = ['ajuste'];
+const CARRILES_CONECTADOS: readonly string[] = ['ajuste', 'nueva_funcion'];
+/** Carriles que cambian código: necesitan un repositorio. */
+const CARRILES_CON_CODIGO: readonly string[] = ['ajuste', 'nueva_funcion', 'correccion'];
 export const carrilEnParte3 = (nombre: string) => `El carril ${nombre} llega en la parte 3 de la fase 11: la corrida espera después del brief.`;
 export const SIN_DOCKER = 'Los pasos de las áreas necesitan Docker Desktop: ábrelo y reinicia la fábrica.';
 export const SIN_TOKEN_AGENTES = 'Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede subir la rama ni abrir el PR.';
@@ -75,6 +79,10 @@ export interface DepsCarriles extends DepsOficina {
   sincronizar?: () => void;
   /** Pasa un cambio de PR por el motor de la oficina (por ejemplo, el PR fusionado desde la bandeja). */
   procesarPr?: (pr: PrRemoto) => void;
+  /** Stitch para las pantallas de Carolina; null sin STITCH_API_KEY (el diseño va solo en texto). */
+  stitch?: PuertoStitch | null;
+  /** Las imágenes del diseño, guardadas en la fábrica (data/corridas). */
+  archivos?: PuertoArchivosCorrida | null;
 }
 
 export interface PedidoOficina {
@@ -108,7 +116,7 @@ export function crearCarriles(deps: DepsCarriles) {
     for (const p of extra.peticiones ?? []) publicador.publicar({ tipo: 'peticion.actualizada', peticion: p });
   };
   /** Un hito de la Actividad (y su notificación en la escena). */
-  const hito = (areaId: 'gerencia', texto: string, etiqueta?: 'IMPORTANTE') => {
+  const hito = (areaId: Decision['areaOrigenId'], texto: string, etiqueta?: 'IMPORTANTE') => {
     almacen.guardar({ actividad: [{ id: `a-${nuevoId()}`, fecha: reloj.ahora(), areaId, texto, ...(etiqueta ? { etiqueta } : {}) }] });
     const m: MensajeMundo = etiqueta ? { tipo: 'notificacion', areaId, texto, etiqueta } : { tipo: 'notificacion', areaId, texto };
     publicador.publicar(m);
@@ -214,7 +222,7 @@ export function crearCarriles(deps: DepsCarriles) {
       const llamada: LlamadaIA = {
         uso: 'brief', personajeId: 'juan', modelo: modelos.usos.brief,
         sistema: sistemaDePaso({ base: deps.promptTrabajo, nombre: juan.nombre, cargo: juan.cargo, trabajo: perfilDeTrabajo(juan.perfil), instrucciones: deps.instruccionesBrief }),
-        mensaje: pedidoBrief({ peticion: p, carriles, repositorio, memorias, nombres }),
+        mensaje: pedidoBrief({ peticion: p, carriles: carriles.filter(carrilActivo), repositorio, memorias, nombres }),
         herramientas: { permitidas: paso?.herramientas ?? ['Read', 'Grep', 'Glob'], carpeta, maxTurnos: MAX_TURNOS_BRIEF },
       };
 
@@ -232,7 +240,7 @@ export function crearCarriles(deps: DepsCarriles) {
       c = { ...c, tokens: c.tokens + tokens };
       if (!v.success) throw new Error('Juan no respondió con el formato del brief dos veces seguidas.');
 
-      const brief = briefDeJuan(v.data, { peticion: p, carriles });
+      const brief = briefDeJuan(v.data, { peticion: p, carriles: carriles.filter(carrilActivo) });
       const peticion: Peticion = { ...p, carrilId: brief.carrilId, areaDestinoId: brief.areaId, brief, estado: 'en_curso' };
       c = { ...c, carrilId: brief.carrilId };
       const nombreCarril = carrilDe(brief.carrilId)?.nombre ?? brief.carrilId;
@@ -343,6 +351,9 @@ export function crearCarriles(deps: DepsCarriles) {
     /** Los repositorios para elegir en "Pedirle algo": los que sigue la fábrica. */
     repos: seguidos,
 
+    /** Una imagen del diseño de Carolina, guardada en la fábrica. */
+    pantalla: async (corridaId: string, archivo: string) => (deps.archivos ? deps.archivos.leer(corridaId, archivo) : null),
+
     /** Johan le pide algo a la oficina: nacen la petición y su corrida, y la cola decide. */
     recibir(pedido: PedidoOficina): { peticion: Peticion; corrida: Corrida } {
       const texto = pedido.texto.trim();
@@ -352,11 +363,15 @@ export function crearCarriles(deps: DepsCarriles) {
         repo = seguidos().find((r) => r.toLowerCase() === repo!.toLowerCase());
         if (!repo) throw new ErrorCarriles(`El repositorio ${pedido.repo} no está en el seguimiento de la fábrica.`);
         if (!copias) throw new ErrorCarriles('Falta CORRIDAS_DIR en el .env: la fábrica no tiene dónde clonar el repositorio.', 503);
-      } else if (pedido.modo === 'ajuste') {
-        throw new ErrorCarriles('Elige el repositorio que hay que ajustar.');
+      }
+      const carrilId = pedido.carrilId ?? (pedido.modo === 'ajuste' ? 'ajuste' : 'nueva_funcion');
+      const carril = carriles.find((x) => x.id === carrilId);
+      if (carril && !carrilActivo(carril)) throw new ErrorCarriles(`El carril ${carril.nombre} está en pausa: sus áreas no participan en las corridas por ahora.`);
+      // Los carriles que cambian código trabajan sobre un repositorio (la fábrica no crea repositorios).
+      if (!repo && CARRILES_CON_CODIGO.includes(carrilId)) {
+        throw new ErrorCarriles(pedido.modo === 'ajuste' ? 'Elige el repositorio que hay que ajustar.' : 'Elige el repositorio: una app existente o uno vacío que creaste en GitHub (con README y develop).');
       }
       const ahora = reloj.ahora();
-      const carrilId = pedido.carrilId ?? (pedido.modo === 'ajuste' ? 'ajuste' : 'nueva_funcion');
       const peticion: Peticion = {
         id: `p-${nuevoId()}`, texto, modo: pedido.modo, archivos: [], ...(repo ? { repo } : {}), carrilId, areaDestinoId: AREA_CARRIL[carrilId],
         estado: 'recibida', fecha: ahora, carrilElegido: !!pedido.carrilId, revisar: pedido.revisar,
@@ -413,6 +428,14 @@ export function crearCarriles(deps: DepsCarriles) {
           queueMicrotask(bombear);
           return { estado: 'resuelta' as const, resultado: 'La corrida reintenta el paso.' };
         }
+        if (d.tipo === 'aprobar_spec') {
+          const c = corridaDe(d);
+          if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera tu aprobación.', 409);
+          guardarCorrida({ ...c, estado: 'en_cola', pasoActual: c.pasoActual + 1, intentosPaso: 0, cambiosPedidos: undefined }, {}, 'corrida.spec_aprobada');
+          hito('producto', `Johan aprobó la spec de la corrida ${num(c)}: Calidad escribe las pruebas de aceptación.`);
+          queueMicrotask(bombear);
+          return { estado: 'resuelta' as const, resultado: 'Spec aprobada: sigue Calidad con las pruebas.' };
+        }
         if (d.tipo !== 'revisar_pr') throw new ErrorCarriles('Esta tarjeta no se aprueba desde la bandeja.', 409);
         const pr = almacen.leerPrs().find((x) => x.url === d.prUrl);
         if (!pr || pr.estado !== 'abierto') throw new ErrorCarriles('El PR ya no está abierto.', 409);
@@ -423,6 +446,25 @@ export function crearCarriles(deps: DepsCarriles) {
         const ahora = reloj.ahora();
         setTimeout(() => deps.procesarPr?.({ repo: pr.repo, numero: pr.numero, titulo: pr.titulo, url: pr.url, rama: pr.rama, sha: pr.sha ?? '', borrador: !!pr.borrador, estado: 'fusionado', ci: pr.ci, abierto: pr.abierto, fusionado: ahora }), 0);
         return { estado: 'resuelta' as const, resultado: `PR #${pr.numero} fusionado desde la bandeja.` };
+      },
+
+      /**
+       * "Pedir cambios" en la aprobación de la spec: la corrida vuelve a la spec con la instrucción de
+       * Johan, que leen Tiffanni y Carolina al repetir sus pasos.
+       */
+      pedir_cambios: (d: Decision, instruccion?: string) => {
+        const texto = instruccion?.trim();
+        if (!texto) throw new ErrorCarriles('Escribe qué hay que cambiar.');
+        if (d.tipo !== 'aprobar_spec') throw new ErrorCarriles('Esta tarjeta no admite pedir cambios.', 409);
+        const c = corridaDe(d);
+        if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera tu aprobación.', 409);
+        const ruta = trabajo.pasoDe(c).ruta;
+        const spec = ruta.findIndex((p) => tipoDePaso(p) === 'spec');
+        if (spec < 0) throw new ErrorCarriles('La ruta de la corrida no tiene spec.', 409);
+        guardarCorrida({ ...c, estado: 'en_cola', pasoActual: spec, intentosPaso: 0, cambiosPedidos: texto }, {}, 'corrida.cambios_pedidos');
+        hito('producto', `Johan pidió cambios a la spec de la corrida ${num(c)}: «${corto(texto)}»`);
+        queueMicrotask(bombear);
+        return { estado: 'resuelta' as const, resultado: `Cambios pedidos: «${corto(texto)}»` };
       },
 
       /** Cancela la corrida de la tarjeta: se borra su copia (el PR, si existe, sigue en GitHub). */
@@ -446,7 +488,7 @@ export function crearCarriles(deps: DepsCarriles) {
         }
         return { estado: 'resuelta' as const, resultado: 'El brief sale con los supuestos de Juan.' };
       },
-    } satisfies Partial<Record<AccionDecision, (d: Decision) => Efecto | Promise<Efecto>>>,
+    } satisfies Partial<Record<AccionDecision, (d: Decision, instruccion?: string) => Efecto | Promise<Efecto>>>,
 
     /**
      * Cambiaron PRs (consulta a GitHub, webhook o la fusión desde la bandeja): el CI de la corrida

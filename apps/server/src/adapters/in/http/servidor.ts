@@ -25,7 +25,7 @@ export const RUTAS_PUBLICAS = new Set(['POST /api/login', 'POST /api/webhooks/gi
 
 export interface DepsServidor {
   consultas: { foto: () => FotoServidor; metricas: () => unknown; historial: () => { decisiones: Decision[] } };
-  despacharDecision: (id: string, opcionId: string) => ResultadoDecision | Promise<ResultadoDecision>;
+  despacharDecision: (id: string, opcionId: string, instruccion?: string) => ResultadoDecision | Promise<ResultadoDecision>;
   iniciarSesion: (contrasena: string) => ResultadoSesion;
   procesarEventoGithub: (evento: EventoGithub) => ResultadoAviso;
   secretoSesion: string;
@@ -127,7 +127,7 @@ export function crearServidor(deps: DepsServidor) {
     api.post<{ Params: { id: string } }>('/api/decisiones/:id', async (req, reply) => {
       const cuerpo = esquemaResolverDecision.safeParse(req.body);
       if (!cuerpo.success) return reply.code(400).send({ error: 'Falta la opción elegida.' });
-      const r = await deps.despacharDecision(req.params.id, cuerpo.data.opcionId);
+      const r = await deps.despacharDecision(req.params.id, cuerpo.data.opcionId, cuerpo.data.instruccion);
       if (r.ok) return r;
       return reply.code(r.codigo === 'no_existe' ? 404 : r.codigo === 'opcion_invalida' ? 400 : r.codigo === 'fallo' ? 502 : 409).send(r);
     });

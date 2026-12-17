@@ -25,6 +25,8 @@ const esquema = z.object({
   GITHUB_WEBHOOK_SECRET: z.string().default(''),
   /** Token de escritura de los agentes (fase 11): sube la rama de la corrida, abre y fusiona su PR. */
   GITHUB_TOKEN_AGENTES: z.string().default(''),
+  /** Clave de Stitch (Google) para las pantallas del diseño de Carolina; vacía, el diseño va solo en texto. */
+  STITCH_API_KEY: z.string().default(''),
   /** Repositorios que se siguen (dueño/nombre, separados por coma). Sin valor, todos los que ve el token. */
   GITHUB_REPOS: z.string().default('')
     .transform((s) => s.split(',').map((r) => r.trim()).filter(Boolean))
@@ -83,6 +85,8 @@ export type Config = Entorno & {
   carriles: Carril[];
   /** Carpeta vacía donde trabaja un paso sin repositorio (data/trabajo). */
   carpetaSinRepo: string;
+  /** Archivos de las corridas que no van al repositorio (las imágenes del diseño): data/corridas. */
+  carpetaCorridas: string;
   /** Juan, los coordinadores y los especialistas, con su perfil (data/prompts/perfiles/). */
   personajesIA: Record<string, PersonajeIA>;
   /** Coordinador de cada área (data/areas.json); Gerencia no tiene, así que va Juan. */
@@ -129,6 +133,7 @@ export function cargarConfig(): Config {
       .map((n) => [n.replace(/.txt$/, ''), texto(`prompts/pasos/${n}`)])),
     carriles: json<Carril[]>('carriles.json'),
     carpetaSinRepo: resolve(DATA, 'trabajo'),
+    carpetaCorridas: resolve(DATA, 'corridas'),
     personajesIA,
     coordinadores,
     apiKeyAnthropic: !!process.env.ANTHROPIC_API_KEY,

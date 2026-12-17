@@ -12,6 +12,8 @@ import { crearMonitorGithub } from './application/monitor-github';
 import { crearProcesarEventoPr, type ProcesarEventoPr } from './application/procesar-evento-pr';
 import { crearContenedorDocker } from './adapters/out/docker/docker';
 import { crearPrsGithub } from './adapters/out/github/prs';
+import { crearStitch } from './adapters/out/stitch/stitch';
+import { crearArchivosCorrida } from './adapters/out/archivos/disco';
 import type { PullRequest } from '@jt/shared';
 import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRespaldarBase } from './application/respaldar-base';
@@ -95,6 +97,8 @@ const carriles = crearCarriles({
   copias: config.CORRIDAS_DIR ? crearCopiasGit({ dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN, tokenEscritura: config.GITHUB_TOKEN_AGENTES || undefined }) : null,
   contenedor: crearContenedorDocker(),
   prs: config.GITHUB_TOKEN_AGENTES ? crearPrsGithub(config.GITHUB_TOKEN_AGENTES) : null,
+  stitch: config.STITCH_API_KEY ? crearStitch({ clave: config.STITCH_API_KEY }) : null,
+  archivos: crearArchivosCorrida(config.carpetaCorridas),
   promptTrabajo: config.promptTrabajo, instruccionesBrief: config.instruccionesBrief, instruccionesPasos: config.instruccionesPasos,
   carpetaSinRepo: config.carpetaSinRepo,
   alCambiarAcceso: revisarAlertas,
@@ -161,6 +165,7 @@ const detenerTareas = iniciarTareasServidor({
 });
 if (!config.HEALTHCHECK_URL) app.log.info('Aviso de vida desactivado (falta HEALTHCHECK_URL).');
 if (!config.CORRIDAS_DIR) app.log.warn('Falta CORRIDAS_DIR en el .env: los pedidos con repositorio no se aceptan.');
+if (!config.STITCH_API_KEY) app.log.warn('Falta STITCH_API_KEY en el .env: el diseño de Carolina va solo en texto, sin pantallas de Stitch.');
 if (!config.GITHUB_TOKEN_AGENTES) app.log.warn('Falta GITHUB_TOKEN_AGENTES en el .env: las corridas se detienen antes de abrir el PR.');
 
 // La conexión con Claude se comprueba al arrancar solo si la última verificación tiene más de

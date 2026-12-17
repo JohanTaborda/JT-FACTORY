@@ -84,16 +84,26 @@ export function opcionesDe(llamada: LlamadaIA, { env, cwd, streaming }: { env: R
     // el mismo proceso, que manda cada comando al contenedor de la corrida.
     opciones.tools = h.permitidas.filter((p) => !p.startsWith('mcp__'));
     const ejecutar = h.ejecutar;
+    const servidores: NonNullable<Options['mcpServers']> = {};
+    // Servidores MCP externos del paso (Stitch para Carolina): por HTTP, con su clave en los encabezados.
+    for (const [nombre, s] of Object.entries(h.mcp ?? {})) {
+      if (h.permitidas.some((p) => p.startsWith(`mcp__${nombre}__`))) servidores[nombre] = { type: 'http', url: s.url, headers: s.encabezados };
+    }
+    if (Object.keys(servidores).length) {
+      // Generar una pantalla tarda alrededor de un minuto: el tiempo de las herramientas MCP sube a 5 minutos.
+      opciones.env = { ...env, MCP_TOOL_TIMEOUT: '300000' };
+    }
     if (ejecutar && h.permitidas.includes(HERRAMIENTA_EJECUTAR)) {
-      opciones.mcpServers = {
+      Object.assign(servidores, {
         fabrica: createSdkMcpServer({
           name: 'fabrica',
           tools: [tool('ejecutar', 'Ejecuta un comando de shell (sh) en el contenedor Docker de la corrida, con la copia del repositorio en /trabajo como carpeta actual: instalar dependencias, correr las pruebas, compilar, git status o git diff. Devuelve el código de salida y la salida.',
             { comando: z.string().min(1).describe('El comando, por ejemplo: npm test') },
             async ({ comando }) => ({ content: [{ type: 'text' as const, text: await ejecutar(comando) }] }))],
         }),
-      };
+      });
     }
+    if (Object.keys(servidores).length) opciones.mcpServers = servidores;
     opciones.maxTurns = h.maxTurnos;
     opciones.cwd = h.carpeta;
     const revisar: HookCallback = async (input) => {

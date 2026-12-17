@@ -302,7 +302,21 @@ describe('rutas de los carriles', () => {
       if (id === 'vieja') throw new ErrorCarriles('El brief de esta petición ya salió hacia el área.', 409);
       return { id, brief: { estado: 'enviado', accion: accion.accion } } as unknown as ReturnType<RutasCarriles['accionBrief']>;
     },
+    pantalla: async (id, archivo) => (id === 'c-3' && archivo === 'pantalla-1.png' ? new Uint8Array([137, 80, 78, 71]) : null),
   };
+
+  it('GET /api/corridas/:id/pantallas/:archivo sirve la imagen del diseño, con sesión y solo nombres válidos', async () => {
+    const s = (abierto = montar({ carriles }));
+    expect((await s.app.inject({ method: 'GET', url: '/api/corridas/c-3/pantallas/pantalla-1.png' })).statusCode).toBe(401);
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'GET', url: '/api/corridas/c-3/pantallas/pantalla-1.png', headers: { cookie } });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toBe('image/png');
+    expect(r.rawPayload).toEqual(Buffer.from([137, 80, 78, 71]));
+    for (const url of ['/api/corridas/c-3/pantallas/pantalla-2.png', '/api/corridas/c-3/pantallas/..%2F..%2Ffabrica.db', '/api/corridas/x/pantallas/pantalla-1.png']) {
+      expect((await s.app.inject({ method: 'GET', url, headers: { cookie } })).statusCode, url).toBe(404);
+    }
+  });
 
   it('todas exigen la sesión', async () => {
     const s = (abierto = montar({ carriles }));

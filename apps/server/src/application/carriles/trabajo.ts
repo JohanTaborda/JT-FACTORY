@@ -4,16 +4,17 @@
 // pruebas, corre la suite, sube la rama y abre el PR. Después de cada paso, la corrida sigue, vuelve
 // a Desarrollo o se reintenta; al agotar intentos, vueltas o tokens, llega una decisión a Johan.
 import type { Carril, Corrida, Decision, PasoCarril, Peticion, RegistroPaso, UsoIA } from '@jt/shared';
-import { accionDePaso, esquemaAporteIA, esquemaImplIA, esquemaPrIA, esquemaRevisionIA, esquemaSpecIA, esquemaSuiteIA, numeroDeCorrida } from '@jt/shared';
+import { accionDePaso, esquemaAporteIA, esquemaDisenoIA, esquemaImplIA, esquemaPlanIA, esquemaPrIA, esquemaRevisionIA, esquemaSeguridadIA, esquemaSpecIA, esquemaSuiteIA, MAX_PANTALLAS, numeroDeCorrida } from '@jt/shared';
 import { perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { mensajeDePaso } from '../../domain/carriles/mensajes';
-import { agenteDelPaso, nombreRama, rutaDeCorrida, tipoDePaso, transicion, type ResultadoPaso, type TipoPaso } from '../../domain/carriles/pasos';
+import { agenteDelPaso, esUltimaImplementacion, nombreRama, pasoOmitido, rutaDeCorrida, tipoDePaso, transicion, type ResultadoPaso, type TipoPaso } from '../../domain/carriles/pasos';
 import { configProyecto, type ConfigProyecto } from '../../domain/carriles/proyecto';
 import { extraerJson } from '../../domain/ia/json';
 import type { PuertoContenedor, ResultadoContenedor } from '../../ports/contenedor';
 import type { PuertoCopias } from '../../ports/copias';
 import type { PuertoPrs } from '../../ports/git';
 import { ErrorAccesoIA, HERRAMIENTA_EJECUTAR, type LlamadaIA } from '../../ports/modelo-ia';
+import { HERRAMIENTAS_STITCH } from '../../ports/stitch';
 import type { DepsCarriles } from './carriles';
 
 /** Un esquema que valida la respuesta de un agente (los de @jt/shared, con Zod). */
@@ -52,6 +53,8 @@ interface Hecho {
 const capitalizar = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const corto = (t: string, n = 60) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
 const cola = (t: string) => (t.length > COLA_SALIDA ? `…${t.slice(-COLA_SALIDA)}` : t).trim();
+/** Orden en que trabajan los especialistas de Desarrollo en Nueva función: datos, backend, frontend. */
+const ORDEN_ESPECIALISTAS = ['andres', 'johnatan', 'camila'];
 /** Archivos de prueba: *.test.*, *.spec.*, o dentro de __tests__, test/ o tests/. */
 export const esArchivoDePrueba = (ruta: string) => /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[a-z0-9]+$/i.test(ruta);
 const TIPOS_CONVENCIONALES = /^(feat|fix|test|refactor|docs|style|perf|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+/;
@@ -92,10 +95,35 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     hito(paso.areaId, `La corrida ${num(c)} se detuvo y espera tu decisión: ${corto(motivo, 160)}`, 'IMPORTANTE');
   }
 
+  /** La tarjeta "Aprobar spec": Johan aprueba la spec y el diseño, pide cambios con una instrucción o cancela. */
+  function pedirAprobacion(c: Corrida, aprobacion: PasoCarril) {
+    const pantallas = c.pantallas?.length ? ` y ${c.pantallas.length} pantalla${c.pantallas.length === 1 ? '' : 's'} de Stitch` : '';
+    const p = c.peticionId ? almacen.leerPeticion(c.peticionId) : null;
+    const d: Decision = {
+      id: `d-${nuevoId()}`, tipo: 'aprobar_spec', areaOrigenId: 'producto', corridaId: c.id, ...(c.peticionId ? { peticionId: c.peticionId } : {}),
+      prioridad: 'alta', estado: 'pendiente', creada: reloj.ahora(),
+      titulo: `Aprobar la spec de la corrida ${num(c)}${p ? `: «${corto(p.texto)}»` : ''}`,
+      contexto: `Tiffanni escribió la spec y Carolina el diseño${pantallas}. Revísalos con «Ver spec y diseño» antes de que Calidad escriba las pruebas.`,
+      opciones: [
+        { id: 'aprobar', texto: 'Aprobar', accion: 'aprobar_paso' },
+        { id: 'cambios', texto: 'Pedir cambios', accion: 'pedir_cambios' },
+        { id: 'cancelar', texto: 'Cancelar corrida', accion: 'cancelar_corrida' },
+      ],
+    };
+    guardarCorrida({ ...c, motivoEspera: undefined }, { decisiones: [d] }, 'corrida.espera_aprobacion');
+    publicador.publicar({ tipo: 'decision.nueva', decision: d });
+    hito(aprobacion.areaId, `La spec de la corrida ${num(c)} espera tu aprobación.`, 'IMPORTANTE');
+  }
+
   /** Cierra un paso: guarda la corrida en su siguiente estado y lleva el trabajo al área siguiente. */
   function cerrarPaso(c: Corrida, ruta: PasoCarril[], paso: PasoCarril, r: ResultadoPaso) {
     const siguiente = transicion(c, ruta, r, { reintentosMax: alertas.reintentosMax, maxVueltas: MAX_VUELTAS });
     const quien = agenteDelPaso(paso, c);
+    const destinoAprobacion = ruta[siguiente.pasoActual];
+    if (r.tipo === 'ok' && siguiente.estado === 'esperando_aprobacion' && destinoAprobacion && tipoDePaso(destinoAprobacion) === 'aprobacion') {
+      pedirAprobacion(siguiente, destinoAprobacion);
+      return;
+    }
     if (siguiente.estado === 'esperando_aprobacion' && tipoDePaso(ruta[siguiente.pasoActual] ?? paso) !== 'fusion') {
       const motivo = r.tipo === 'volver'
         ? `Volvió a Desarrollo ${siguiente.vueltas} veces. Lo último: ${r.motivo}`
@@ -138,6 +166,12 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     const tipo = tipoDePaso(paso);
     const agente = agenteDelPaso(paso, c);
     const inicio = reloj.ahora();
+    if (pasoOmitido(c, paso)) {
+      // El plan de Asley no necesita a este especialista: el paso queda en el registro sin llamar a nadie.
+      const registro: RegistroPaso = { pasoId: paso.id, agenteId: agente, inicio, fin: inicio, resultado: 'omitido', resumen: 'El plan de Asley no necesita este paso.', archivos: [], tokens: 0 };
+      guardarCorrida({ ...transicion(c, ruta, { tipo: 'ok' }, { reintentosMax: alertas.reintentosMax, maxVueltas: MAX_VUELTAS }), registro: [...(c.registro ?? []), registro] }, {}, 'corrida.paso_omitido');
+      return;
+    }
     let ctx: ContextoPaso | undefined;
     ponerOcupado(agente, `${capitalizar(accionDePaso(paso.id))} de «${corto(p.texto)}»`, c.id);
     try {
@@ -224,7 +258,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
      * Llama al agente del paso: su perfil de trabajo, las instrucciones del paso y el mensaje con la
      * corrida. Valida el JSON de la respuesta y, si no cumple, le pide una vez más con el error.
      */
-    async agenteResponde<T>(esquema: Esquema<T>, o: { uso: UsoIA; instrucciones: string; permitidas: string[]; extra?: Record<string, string> }): Promise<T> {
+    async agenteResponde<T>(esquema: Esquema<T>, o: { uso: UsoIA; instrucciones: string; permitidas: string[]; extra?: Record<string, string>; mcp?: NonNullable<LlamadaIA['herramientas']>['mcp'] }): Promise<T> {
       const per = personajes[this.agente] ?? { nombre: nombre(this.agente), cargo: '', perfil: '' };
       const texto = deps.instruccionesPasos?.[o.instrucciones];
       if (!texto) throw new Error(`Faltan las instrucciones del paso (data/prompts/pasos/${o.instrucciones}.txt).`);
@@ -233,7 +267,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         uso: o.uso, personajeId: this.agente, modelo: modelos.usos[o.uso],
         sistema: sistemaDePaso({ base: deps.promptTrabajo, nombre: per.nombre, cargo: per.cargo, trabajo: perfilDeTrabajo(per.perfil), instrucciones: texto }),
         mensaje: mensajeDePaso({ peticion: this.p, corrida: this.c, paso: this.paso, nombres, extra: o.extra }),
-        herramientas: { permitidas: o.permitidas, carpeta: this.carpeta, maxTurnos: this.paso.maxTurnos ?? 40, ...(conComandos ? { ejecutar: this.ejecutar } : {}) },
+        herramientas: { permitidas: o.permitidas, carpeta: this.carpeta, maxTurnos: this.paso.maxTurnos ?? 40, ...(conComandos ? { ejecutar: this.ejecutar } : {}), ...(o.mcp ? { mcp: o.mcp } : {}) },
       };
       this.modelo = llamada.modelo.modelo;
       let r = await llamar(llamada);
@@ -255,14 +289,134 @@ export function crearTrabajo(a: AyudantesTrabajo) {
   const fallo = (error: string): Hecho => ({ resultado: { tipo: 'fallo', error }, resumen: error });
   const volver = (motivo: string, resumen: string): Hecho => ({ resultado: { tipo: 'volver', motivo }, resumen });
 
+  /** Lo que pidió Johan con "Pedir cambios" (lo leen la spec y el diseño cuando se repiten). */
+  const cambiosPedidos = (x: ContextoPaso): Record<string, string> => (x.c.cambiosPedidos ? { cambios_pedidos_por_johan: x.c.cambiosPedidos } : {});
+
+  /**
+   * Una parte de Nueva función: el especialista implementa lo suyo del plan con TDD unitario, sin
+   * tocar las pruebas de aceptación de Brayan. Si es el último del plan, toda la suite debe pasar;
+   * si no, basta con su commit (la suite se corre y su resultado queda en el resumen).
+   */
+  async function implPorPartes(x: ContextoPaso, uso: UsoIA, permitidas: string[]): Promise<Hecho> {
+    const { ruta } = pasoDe(x.c);
+    const ultimo = esUltimaImplementacion(x.c, ruta, x.c.pasoActual);
+    const siguientes = (x.c.especialistas ?? []).slice((x.c.especialistas ?? []).indexOf(x.agente) + 1);
+    const extra: Record<string, string> = {
+      pruebas_de_aceptacion: (x.c.archivosPrueba ?? []).join('\n'),
+      tu_parte: ultimo
+        ? 'Eres el último del plan: termina tu parte y deja toda la suite en verde, incluidas las pruebas de aceptación.'
+        : `Haz solo tu parte del plan. Después trabaja ${siguientes.map(nombre).join(' y ')}: no hace falta que pasen todas las pruebas de aceptación, pero tus pruebas unitarias sí.`,
+    };
+    // El diseño de Carolina ya llega en <aportes>; Camila además recibe las pantallas de Stitch.
+    if (x.agente === 'camila' && x.c.pantallas?.length && deps.archivos) {
+      const carpeta = await deps.archivos.copiarALaCopia(x.c.id, x.carpeta);
+      extra.pantallas_de_referencia = x.c.pantallas.map((s) => `- ${carpeta}/${s.archivo}: ${s.titulo}`).join('\n')
+        + '\nSon referencia visual (léelas con Read); sigue la spec, no copies los textos de relleno de las imágenes.';
+    }
+    const desde = await x.copias.cabeza(x.carpeta);
+    const b = await x.agenteResponde(esquemaImplIA, { uso, instrucciones: 'impl-codigo', permitidas, extra });
+    const tocados = await x.copias.cambiados(x.carpeta, x.c.commitPrueba ?? desde);
+    const pruebasTocadas = tocados.filter((t) => x.c.archivosPrueba?.includes(t));
+    if (pruebasTocadas.length) {
+      await x.copias.descartar(x.carpeta);
+      return fallo(`Cambió las pruebas de aceptación de Brayan (${pruebasTocadas.join(', ')}): el paso se rechaza y se deshacen sus cambios.`);
+    }
+    const r = await x.suite(await x.config());
+    if (ultimo && r.codigo !== 0) return fallo(`La suite no pasa${r.agotado ? ' (se detuvo por tiempo)' : ''}:\n${cola(r.salida)}`);
+    const cambiados = await x.copias.cambiados(x.carpeta, desde);
+    const sha = await x.copias.guardar(x.carpeta, `feat: ${nombre(x.agente).toLowerCase()} implementa su parte de la corrida ${numeroDeCorrida(x.c.id)}\n\n${b.resumen}`);
+    if (!sha) return fallo('No cambió ningún archivo en su parte del plan.');
+    const estado = ultimo ? '' : r.codigo === 0 ? ' La suite ya pasa.' : ' La suite aún no pasa completa (sigue el resto del plan).';
+    return ok(`${b.resumen}${estado}`, { archivos: cambiados, commit: sha, cambios: { pendiente: undefined } });
+  }
+
   const PASOS: Record<TipoPaso, (x: ContextoPaso) => Promise<Hecho>> = {
     brief: async () => fallo('El brief lo arma Juan en su propio paso.'),
     fusion: async () => fallo('La fusión la decide Johan con el PR.'),
 
     /** Tiffanni escribe la spec leyendo el repositorio; la spec se guarda en la fábrica. */
     async spec(x) {
-      const r = await x.agenteResponde(esquemaSpecIA, { uso: 'spec', instrucciones: 'spec', permitidas: LEER });
+      const r = await x.agenteResponde(esquemaSpecIA, { uso: 'spec', instrucciones: 'spec', permitidas: LEER, extra: cambiosPedidos(x) });
       return ok(r.resumen, { cambios: { spec: r.spec, especialista: r.especialista } });
+    },
+
+    /**
+     * Carolina describe el diseño y, si Stitch está disponible, genera hasta 4 pantallas en un proyecto
+     * privado de la corrida; la fábrica descarga las imágenes y las guarda fuera del repositorio. Si
+     * Stitch falla, la corrida sigue solo con la descripción.
+     */
+    async diseno(x) {
+      const avisos: string[] = [];
+      let proyecto = x.c.stitchProyecto;
+      const { stitch, archivos } = deps;
+      if (stitch && archivos && !proyecto) {
+        try {
+          proyecto = await stitch.crearProyecto(`JT Factory · corrida ${num(x.c)}`);
+          x.c = { ...x.c, stitchProyecto: proyecto };
+          guardarCorrida(x.c);
+        } catch (e) {
+          avisos.push(`Stitch no respondió (${corto(e instanceof Error ? e.message : String(e), 160)}): el diseño va solo en texto.`);
+        }
+      }
+      const conStitch = !!(stitch && archivos && proyecto);
+      const r = await x.agenteResponde(esquemaDisenoIA, {
+        uso: 'diseno', instrucciones: 'diseno',
+        permitidas: conStitch ? [...LEER, ...HERRAMIENTAS_STITCH] : LEER,
+        ...(conStitch ? { mcp: { stitch: stitch!.mcp } } : {}),
+        extra: {
+          ...cambiosPedidos(x),
+          stitch: conStitch
+            ? `Proyecto de Stitch de esta corrida: ${proyecto} (projectId: ${proyecto!.replace('projects/', '')}). Genera como máximo ${MAX_PANTALLAS} pantallas, en español y para computador (deviceType DESKTOP).`
+            : 'Stitch no está disponible en esta corrida: entrega solo la descripción y deja "pantallas" vacío.',
+        },
+      });
+      const pantallas: NonNullable<Corrida['pantallas']> = [];
+      if (conStitch) {
+        for (const [i, s] of r.pantallas.filter((s) => s.pantalla.startsWith(`${proyecto}/`)).slice(0, MAX_PANTALLAS).entries()) {
+          try {
+            const archivo = `pantalla-${i + 1}.png`;
+            await archivos!.guardar(x.c.id, archivo, await stitch!.imagenDePantalla(s.pantalla));
+            pantallas.push({ titulo: s.titulo, archivo, pantalla: s.pantalla });
+          } catch (e) {
+            avisos.push(`No se pudo descargar «${s.titulo}» de Stitch (${corto(e instanceof Error ? e.message : String(e), 120)}).`);
+          }
+        }
+      }
+      const resumen = [r.resumen, pantallas.length ? `${pantallas.length} pantalla${pantallas.length === 1 ? '' : 's'} en Stitch.` : '', ...avisos].filter(Boolean).join(' ');
+      return ok(resumen, { aporte: r.diseno, cambios: { diseno: r.diseno, pantallas } });
+    },
+
+    aprobacion: async () => fallo('La spec la aprueba Johan desde la bandeja.'),
+
+    /**
+     * Brayan escribe las pruebas de aceptación de la spec: deben fallar sin el código y quedan en su
+     * propio commit. Desarrollo no puede cambiarlas (la fábrica lo revisa en cada implementación).
+     */
+    async pruebas(x) {
+      const base = await x.copias.cabeza(x.carpeta);
+      const a = await x.agenteResponde(esquemaImplIA, { uso: 'pruebas', instrucciones: 'pruebas', permitidas: ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR] });
+      const cambiados = await x.copias.cambiados(x.carpeta, base);
+      const pruebas = cambiados.filter(esArchivoDePrueba);
+      const otros = cambiados.filter((f) => !esArchivoDePrueba(f));
+      if (otros.length) { await x.copias.descartar(x.carpeta); return fallo(`Cambió archivos que no son pruebas (${otros.slice(0, 5).join(', ')}): en este paso solo van las pruebas de aceptación.`); }
+      if (!pruebas.length) return fallo('No escribió ninguna prueba de aceptación (archivos *.test.* o *.spec.*).');
+      const r = await x.suite(await x.config());
+      if (r.codigo === 0) { await x.copias.descartar(x.carpeta); return fallo('Las pruebas de aceptación ya pasan sin el cambio: no comprueban lo que pide la spec.'); }
+      const sha = await x.copias.guardar(x.carpeta, `test: agregar las pruebas de aceptación de la corrida ${numeroDeCorrida(x.c.id)}\n\n${a.resumen}`);
+      if (!sha) return fallo('Las pruebas no quedaron en un commit.');
+      return ok(a.resumen, { archivos: pruebas, commit: sha, cambios: { commitPrueba: sha, archivosPrueba: pruebas } });
+    },
+
+    /** Asley arma el plan técnico y elige quién de Desarrollo trabaja (datos, backend, frontend). */
+    async plan(x) {
+      const r = await x.agenteResponde(esquemaPlanIA, { uso: 'plan', instrucciones: 'plan', permitidas: LEER });
+      const { ruta } = pasoDe(x.c);
+      const conPaso = new Set(ruta.filter((p) => tipoDePaso(p) === 'impl').map((p) => p.agenteId));
+      const especialistas = ORDEN_ESPECIALISTAS.filter((e) => r.especialistas.includes(e as never) && conPaso.has(e));
+      const fuera = r.especialistas.filter((e) => !conPaso.has(e));
+      if (!especialistas.length) return fallo(`El plan pide a ${fuera.map(nombre).join(' y ')}, pero la ruta de la corrida no tiene su paso.`);
+      const aviso = fuera.length ? ` ${fuera.map(nombre).join(' y ')} no tiene paso en esta ruta.` : '';
+      return ok(`${r.resumen} Trabajan: ${especialistas.map(nombre).join(', ')}.${aviso}`, { aporte: r.plan, cambios: { plan: r.plan, especialistas } });
     },
 
     /**
@@ -275,6 +429,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const permitidas = ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR];
       const n = numeroDeCorrida(x.c.id);
       const correccion = x.c.carrilId === 'correccion';
+      // Nueva función: cada especialista del plan hace su parte; solo el último debe dejar la suite en verde.
+      if (x.c.especialistas) return implPorPartes(x, uso, permitidas);
       let { commitPrueba, archivosPrueba } = x.c;
       const resumenes: string[] = [];
       if (!commitPrueba) {
@@ -326,6 +482,12 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       return r.verde ? ok(r.resumen) : volver(r.observaciones || r.resumen, r.resumen);
     },
 
+    /** Samuel revisa la seguridad del cambio; si encuentra algo, la corrida vuelve a Desarrollo con sus hallazgos. */
+    async seguridad(x) {
+      const r = await x.agenteResponde(esquemaSeguridadIA, { uso: 'seguridad', instrucciones: 'seguridad', permitidas: [...LEER, HERRAMIENTA_EJECUTAR], extra: { diff: await x.copias.diff(x.carpeta) } });
+      return r.aprobado ? ok(r.resumen) : volver(r.hallazgos || r.resumen, r.resumen);
+    },
+
     /** Luisa escribe el título y el resumen; la fábrica sube la rama y abre el PR hacia develop. */
     async pr(x) {
       const prs: PuertoPrs | null = deps.prs ?? null;
@@ -337,6 +499,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const cuerpo = [
         r.resumen.trim(),
         `## Spec\n\n${x.c.spec?.trim() || '—'}`,
+        ...(x.c.diseno ? [`## Diseño\n\n${x.c.diseno.trim()}${x.c.pantallas?.length ? `\n\nPantallas de Stitch (guardadas en la fábrica, no en el repositorio): ${x.c.pantallas.map((s) => s.titulo).join(', ')}.` : ''}`] : []),
+        ...(x.c.plan ? [`## Plan técnico\n\n${x.c.plan.trim()}`] : []),
         `## Pasos de la corrida\n\n${pasos.join('\n') || '—'}`,
         `---\nCorrida ${num(x.c)} de JT Factory · Petición: «${corto(x.p.texto, 200)}»`,
       ].join('\n\n');

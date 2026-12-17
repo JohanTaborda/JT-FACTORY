@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Carril, ConfigModelos, PullRequest } from '@jt/shared';
 import { ALERTAS, ids } from '../../../test/datos';
-import { AlmacenMemoria, ContenedorFalso, CopiasFalsas, IaFalsa, PrsFalsos, PublicadorMemoria, RelojFijo } from '../../../test/dobles';
+import { AlmacenMemoria, ArchivosFalsos, ContenedorFalso, CopiasFalsas, IaFalsa, PrsFalsos, PublicadorMemoria, RelojFijo, StitchFalso } from '../../../test/dobles';
 import { crearMonitorGithub } from '../monitor-github';
 import { crearMonitorClaude } from '../ia/monitor-claude';
 import { crearDespacharDecision } from '../despachar-decision';
@@ -16,6 +16,7 @@ const MODELOS = {
     verificacion: uso('claude-haiku-5-5', 'low'), brief: uso('claude-sonnet-5-5', 'high'), spec: uso('claude-sonnet-5-5', 'medium'),
     implementacion: uso('claude-sonnet-5-5', 'high'), escalado: uso('claude-opus-5-5', 'medium'), revision: uso('claude-sonnet-5-5', 'high'),
     suite: uso('claude-sonnet-5-5', 'medium'), pr: uso('claude-sonnet-5-5', 'low'), aporte: uso('claude-sonnet-5-5', 'medium'),
+    diseno: uso('claude-sonnet-5-5', 'medium'), pruebas: uso('claude-sonnet-5-5', 'medium'), plan: uso('claude-sonnet-5-5', 'high'), seguridad: uso('claude-opus-5-5', 'high'),
   },
   presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
 } as unknown as ConfigModelos;
@@ -41,11 +42,13 @@ const PERSONAJES = {
   juan: persona('Juan', 'gerencia'), tiffanni: persona('Tiffanni', 'producto'), camila: persona('Camila', 'desarrollo'),
   johnatan: persona('Johnatan', 'desarrollo'), asley: persona('Asley', 'desarrollo'), brayan: persona('Brayan', 'qa'),
   luisa: persona('Luisa', 'devsecops'), 'maria-elena': persona('María Elena', 'administracion'),
+  carolina: persona('Carolina', 'producto'), andres: persona('Andrés', 'desarrollo'), samuel: persona('Samuel', 'devsecops'),
 } as never;
 
 const INSTRUCCIONES = {
   spec: '<tarea>PASO-SPEC</tarea>', 'impl-prueba': '<tarea>PASO-PRUEBA</tarea>', 'impl-codigo': '<tarea>PASO-CODIGO</tarea>',
   revision: '<tarea>PASO-REVISION</tarea>', suite: '<tarea>PASO-SUITE</tarea>', pr: '<tarea>PASO-PR</tarea>', aporte: '<tarea>PASO-APORTE</tarea>',
+  diseno: '<tarea>PASO-DISENO</tarea>', pruebas: '<tarea>PASO-PRUEBAS</tarea>', plan: '<tarea>PASO-PLAN</tarea>', seguridad: '<tarea>PASO-SEGURIDAD</tarea>',
 };
 
 const BRIEF = (ruta = [{ pasoId: 'aj-brief', origen: 'base' }]) => JSON.stringify({
@@ -56,7 +59,7 @@ const BRIEF = (ruta = [{ pasoId: 'aj-brief', origen: 'base' }]) => JSON.stringif
 /** Qué responde cada agente, según las instrucciones de su paso; las funciones pueden "escribir" archivos. */
 type Guion = Partial<Record<keyof typeof INSTRUCCIONES | 'brief', (l: LlamadaIA) => string>>;
 
-function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalsos | null; carril?: Carril } = {}) {
+function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalsos | null; carril?: Carril; stitch?: StitchFalso | null } = {}) {
   const almacen = new AlmacenMemoria();
   const publicador = new PublicadorMemoria();
   const reloj = new RelojFijo('2026-12-16T10:00');
@@ -64,6 +67,8 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
   const copias = new CopiasFalsas();
   const contenedor = o.contenedor ?? new ContenedorFalso();
   const prs = o.prs === undefined ? new PrsFalsos() : o.prs;
+  const stitch = o.stitch === undefined ? new StitchFalso() : o.stitch;
+  const archivos = new ArchivosFalsos();
   almacen.ajustes['github.seguidos'] = ['JohanTaborda/tienda'];
   const guion: Required<Guion> = {
     brief: () => BRIEF(),
@@ -74,6 +79,10 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
     suite: () => JSON.stringify({ verde: true, resumen: 'Cubre los criterios.', observaciones: '' }),
     pr: () => JSON.stringify({ titulo: 'feat(carrito): mostrar el envío gratis', resumen: 'Muestra el envío gratis.' }),
     aporte: () => JSON.stringify({ resumen: 'Sin datos personales.', aporte: 'No toca datos personales.' }),
+    diseno: () => JSON.stringify({ diseno: '## Pantallas\nDetalle del producto con foto, precio y botón Agregar.', pantallas: [{ titulo: 'Detalle del producto', pantalla: 'projects/100/screens/a1' }], resumen: 'Diseño del detalle.' }),
+    pruebas: () => { copias.cambios = ['src/detalle.test.ts']; return JSON.stringify({ resumen: 'Pruebas de aceptación del detalle.' }); },
+    plan: () => JSON.stringify({ plan: '## Plan\nSolo frontend: una vista de detalle nueva y su ruta.', especialistas: ['camila'], resumen: 'Plan de frontend.' }),
+    seguridad: () => JSON.stringify({ aprobado: true, hallazgos: '', resumen: 'Sin hallazgos.' }),
     ...o.guion,
   };
   ia.porDefecto = 'sin guion';
@@ -91,12 +100,12 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
   const sincronizados: number[] = [];
   const procesados: PrRemoto[] = [];
   const carriles = crearCarriles({
-    ...deps, ia, monitor, copias, contenedor, prs, carriles: [o.carril ?? AJUSTE], modelos: MODELOS, personajes: PERSONAJES,
+    ...deps, ia, monitor, copias, contenedor, prs, stitch, archivos, carriles: [o.carril ?? AJUSTE], modelos: MODELOS, personajes: PERSONAJES,
     promptTrabajo: 'Trabajas en JT Factory. Eres {{nombre}}, {{cargo}}.', instruccionesBrief: '<tarea>Arma el brief.</tarea>', instruccionesPasos: INSTRUCCIONES,
     carpetaSinRepo: 'C:/fabrica/trabajo', sincronizar: () => sincronizados.push(1), procesarPr: (pr) => procesados.push(pr),
   });
   const despachar = crearDespacharDecision({ ...deps, acciones: carriles.acciones });
-  return { almacen, publicador, ia, copias, contenedor, prs, carriles, despachar, sincronizados, procesados };
+  return { almacen, publicador, ia, copias, contenedor, prs, stitch, archivos, carriles, despachar, sincronizados, procesados };
 }
 
 const pedido = { texto: 'Mostrar el envío gratis en el carrito', modo: 'ajuste' as const, repo: 'JohanTaborda/tienda', revisar: false };
@@ -289,12 +298,12 @@ describe('carril Ajuste de punta a punta', () => {
   });
 
   it('los carriles que aún no están conectados esperan después del brief, sin trabajar', async () => {
-    const otro: Carril = { ...AJUSTE, id: 'nueva_funcion', nombre: 'Nueva función', pasos: AJUSTE.pasos.map((x) => ({ ...x, id: x.id.replace('aj-', 'nf-') })) };
-    const s = montar({ contenedor: ROJO_VERDE(), carril: otro, guion: { brief: () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"nueva_funcion"') } });
-    s.carriles.recibir({ ...pedido, modo: 'nueva_funcion' as never });
+    const otro: Carril = { ...AJUSTE, id: 'correccion', nombre: 'Corrección', pasos: AJUSTE.pasos.map((x) => ({ ...x, id: x.id.replace('aj-', 'co-') })) };
+    const s = montar({ contenedor: ROJO_VERDE(), carril: otro, guion: { brief: () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"correccion"') } });
+    s.carriles.recibir({ ...pedido, carrilId: 'correccion' });
     await s.carriles.esperar();
     expect(corrida(s)).toMatchObject({ estado: 'en_cola', pasoActual: 1 });
-    expect(corrida(s).motivoEspera).toMatch(/Nueva función llega en la parte 3/);
+    expect(corrida(s).motivoEspera).toMatch(/Corrección llega en la parte 3/);
     expect(llamadasDe(s, 'spec')).toHaveLength(0);
     expect(s.contenedor.ejecuciones).toHaveLength(0);
   });
@@ -359,5 +368,163 @@ describe('ayudas del trabajo', () => {
     expect(tituloDePr('Mostrar el envío gratis', false)).toBe('feat: mostrar el envío gratis');
     expect(tituloDePr('Arreglar el total', true)).toBe('fix: arreglar el total');
     expect(tituloDePr(`feat: ${'x'.repeat(100)}`, false)).toHaveLength(72);
+  });
+});
+
+const NUEVA: Carril = {
+  id: 'nueva_funcion', nombre: 'Nueva función', topeSemanal: 3, maxOpcionales: 2, maxTokensCorrida: 1_200_000, pasos: [
+    paso('nf-brief', 'gerencia', 'juan', ['Read', 'Grep', 'Glob']),
+    paso('nf-demanda', 'revops', 'jimena', ['Read'], { obligatorio: false, cuando: 'Se quita solo si…', activo: false }),
+    paso('nf-spec', 'producto', 'tiffanni', ['Read', 'Write']),
+    paso('nf-diseno', 'producto', 'carolina', ['Read']),
+    paso('nf-aprob-spec', 'gerencia', 'johan'),
+    paso('nf-pruebas', 'qa', 'brayan', ['Read', 'Write', 'Bash']),
+    paso('nf-plan', 'desarrollo', 'asley', ['Read']),
+    paso('nf-datos', 'desarrollo', 'andres', ['Read', 'Write', 'Bash'], { obligatorio: false, cuando: 'Se quita si el plan…' }),
+    paso('nf-backend', 'desarrollo', 'johnatan', ['Read', 'Write', 'Bash']),
+    paso('nf-frontend', 'desarrollo', 'camila', ['Read', 'Write', 'Bash']),
+    paso('nf-revision', 'desarrollo', 'asley', ['Read']),
+    paso('nf-suite', 'qa', 'brayan', ['Read', 'Bash']),
+    paso('nf-seguridad', 'devsecops', 'samuel', ['Read', 'Bash']),
+    paso('nf-pr', 'devsecops', 'luisa', ['Read', 'Bash']),
+    paso('nf-fusion', 'gerencia', 'johan'),
+  ],
+};
+const BRIEF_NF = () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"nueva_funcion"');
+const pedidoNF = { texto: 'Agregar una página de detalle de producto', modo: 'nuevo' as const, repo: 'JohanTaborda/tienda', revisar: false };
+/** Las pruebas de aceptación fallan (rojo) y luego todo pasa. */
+function montarNF(o: Parameters<typeof montar>[0] = {}) {
+  const s = montar({ contenedor: ROJO_VERDE(), carril: NUEVA, ...o, guion: { brief: BRIEF_NF, ...o.guion } });
+  s.copias.cambios = [];
+  return s;
+}
+const tarjeta = (s: ReturnType<typeof montar>, tipo: string) => s.almacen.decisiones.find((d) => d.tipo === tipo && d.estado === 'pendiente');
+
+describe('carril Nueva función de punta a punta', () => {
+  it('spec y diseño con Stitch, Johan aprueba, pruebas de Brayan, el plan elige a Camila y termina en el PR', async () => {
+    const s = montarNF();
+    // Camila implementa: cambia el código, no las pruebas de Brayan.
+    s.ia.responder = ((orig) => async (l, f) => {
+      if (l.sistema.includes(INSTRUCCIONES['impl-codigo'])) s.copias.cambios = ['src/detalle.ts'];
+      return orig(l, f);
+    })(s.ia.responder.bind(s.ia));
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+
+    // Carolina generó la pantalla en el proyecto de la corrida; la fábrica guardó la imagen.
+    const c1 = corrida(s);
+    expect(c1).toMatchObject({ estado: 'esperando_aprobacion', stitchProyecto: 'projects/100', pantallas: [{ titulo: 'Detalle del producto', archivo: 'pantalla-1.png', pantalla: 'projects/100/screens/a1' }] });
+    expect(s.stitch!.proyectos).toEqual(['JT Factory · corrida #1']);
+    expect(s.archivos.archivos.has(`${c1.id}/pantalla-1.png`)).toBe(true);
+    const diseno = llamadasDe(s, 'diseno')[0];
+    expect(diseno.herramientas?.permitidas).toEqual(expect.arrayContaining(['mcp__stitch__generate_screen_from_text', 'mcp__stitch__get_screen']));
+    expect(diseno.herramientas?.permitidas).not.toContain('mcp__stitch__delete_project');
+    expect(diseno.herramientas?.mcp?.stitch.url).toBe('https://stitch.ejemplo/mcp');
+    expect(diseno.mensaje).toContain('projects/100');
+    // Nadie escribe pruebas antes de que Johan apruebe la spec.
+    expect(llamadasDe(s, 'pruebas')).toHaveLength(0);
+    const aprobar = tarjeta(s, 'aprobar_spec')!;
+    expect(aprobar.opciones.map((x) => x.accion)).toEqual(['aprobar_paso', 'pedir_cambios', 'cancelar_corrida']);
+
+    expect(await s.despachar(aprobar.id, 'aprobar')).toEqual({ ok: true });
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8, especialistas: ['camila'], commitPrueba: 's1', archivosPrueba: ['src/detalle.test.ts'] });
+    // Andrés y Johnatan no trabajan: el plan solo pide frontend.
+    const registro = c.registro!.map((r) => `${r.pasoId}:${r.resultado}`);
+    expect(registro).toEqual(['nf-spec:ok', 'nf-diseno:ok', 'nf-pruebas:ok', 'nf-plan:ok', 'nf-datos:omitido', 'nf-backend:omitido', 'nf-frontend:ok', 'nf-revision:ok', 'nf-suite:ok', 'nf-seguridad:ok', 'nf-pr:ok']);
+    expect(s.copias.commits.map((x) => x.mensaje.split('\n')[0])).toEqual(['test: agregar las pruebas de aceptación de la corrida 1', 'feat: camila implementa su parte de la corrida 1']);
+    // Camila recibe el diseño y las pantallas como referencia, fuera de los commits.
+    const camila = llamadasDe(s, 'impl-codigo')[0];
+    expect(camila.personajeId).toBe('camila');
+    expect(camila.mensaje).toContain('.fabrica/diseno/pantalla-1.png');
+    expect(s.archivos.copias).toHaveLength(1);
+    // Samuel revisa con Opus y el PR lleva la spec, el diseño y el plan.
+    expect(llamadasDe(s, 'seguridad')[0].modelo.modelo).toBe('claude-opus-5-5');
+    expect(s.prs!.creados[0].cuerpo).toMatch(/## Diseño[\s\S]*Detalle del producto[\s\S]*## Plan técnico/);
+  });
+
+  it('Pedir cambios devuelve la corrida a la spec con la instrucción de Johan; sin instrucción no se puede', async () => {
+    const s = montarNF();
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    const d = tarjeta(s, 'aprobar_spec')!;
+    expect(await s.despachar(d.id, 'cambios')).toMatchObject({ ok: false, codigo: 'fallo' });
+    expect(await s.despachar(d.id, 'cambios', 'Agrega la talla del producto.')).toEqual({ ok: true });
+    await s.carriles.esperar();
+    expect(llamadasDe(s, 'spec')).toHaveLength(2);
+    expect(llamadasDe(s, 'spec')[1].mensaje).toContain('Agrega la talla del producto.');
+    expect(llamadasDe(s, 'diseno')[1].mensaje).toContain('Agrega la talla del producto.');
+    // El proyecto de Stitch se reutiliza y llega una tarjeta nueva para aprobar.
+    expect(s.stitch!.proyectos).toHaveLength(1);
+    expect(s.almacen.decisiones.filter((x) => x.tipo === 'aprobar_spec').map((x) => x.estado).sort()).toEqual(['pendiente', 'resuelta']);
+  });
+
+  it('si Stitch falla, el diseño sigue solo en texto y la corrida no se detiene', async () => {
+    const stitch = new StitchFalso();
+    stitch.fallaCrear = new Error('sin cuota');
+    const s = montarNF({ stitch });
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    expect(corrida(s)).toMatchObject({ estado: 'esperando_aprobacion', pantallas: [] });
+    expect(llamadasDe(s, 'diseno')[0].herramientas?.permitidas).toEqual(['Read', 'Grep', 'Glob']);
+    expect(corrida(s).registro!.find((r) => r.pasoId === 'nf-diseno')!.resumen).toMatch(/Stitch no respondió/);
+    expect(tarjeta(s, 'aprobar_spec')).toBeDefined();
+  });
+
+  it('Brayan solo escribe pruebas: si toca código, su paso se rechaza', async () => {
+    const s = montarNF({ guion: { pruebas: () => { s.copias.cambios = ['src/detalle.test.ts', 'src/detalle.ts']; return JSON.stringify({ resumen: 'x' }); } } });
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    expect(corrida(s).commitPrueba).toBeUndefined();
+    expect(corrida(s).registro!.filter((r) => r.pasoId === 'nf-pruebas').map((r) => r.resultado)).toContain('fallo');
+    expect(corrida(s).registro!.find((r) => r.pasoId === 'nf-pruebas')!.resumen).toMatch(/no son pruebas/);
+  });
+
+  it('con dos especialistas, el primero no necesita la suite en verde; el último sí', async () => {
+    const s = montarNF({ guion: { plan: () => JSON.stringify({ plan: '## Plan\nBackend (la API del producto) y frontend (la vista de detalle).', especialistas: ['camila', 'johnatan'], resumen: 'Plan completo.' }) } });
+    // Rojo de las pruebas de Brayan; Johnatan deja la suite en rojo (aún falta Camila); Camila la deja en verde.
+    s.contenedor.resultados = [{ codigo: 1, salida: 'rojo' }, { codigo: 1, salida: 'falta el frontend' }];
+    s.ia.responder = ((orig) => async (l, f) => {
+      if (l.sistema.includes(INSTRUCCIONES['impl-codigo'])) s.copias.cambios = [l.personajeId === 'camila' ? 'src/detalle.ts' : 'server/producto.ts'];
+      return orig(l, f);
+    })(s.ia.responder.bind(s.ia));
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(c.especialistas).toEqual(['johnatan', 'camila']);
+    expect(llamadasDe(s, 'impl-codigo').map((l) => l.personajeId)).toEqual(['johnatan', 'camila']);
+    expect(llamadasDe(s, 'impl-codigo')[0].mensaje).toMatch(/Después trabaja Camila/);
+    expect(llamadasDe(s, 'impl-codigo')[1].mensaje).toMatch(/Eres el último del plan/);
+    expect(c.registro!.find((r) => r.pasoId === 'nf-backend')!.resumen).toMatch(/aún no pasa completa/);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8 });
+  });
+
+  it('un hallazgo de Samuel devuelve la corrida a la última implementación del plan', async () => {
+    let revisiones = 0;
+    const s = montarNF({ guion: { seguridad: () => JSON.stringify(++revisiones === 1 ? { aprobado: false, hallazgos: 'El id del producto no se valida.', resumen: 'Un hallazgo.' } : { aprobado: true, hallazgos: '', resumen: 'Sin hallazgos.' }) } });
+    s.ia.responder = ((orig) => async (l, f) => {
+      if (l.sistema.includes(INSTRUCCIONES['impl-codigo'])) s.copias.cambios = ['src/detalle.ts'];
+      return orig(l, f);
+    })(s.ia.responder.bind(s.ia));
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    const camila = llamadasDe(s, 'impl-codigo');
+    expect(camila).toHaveLength(2);
+    expect(camila[1].mensaje).toContain('El id del producto no se valida.');
+    expect(corrida(s)).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8, vueltas: 1 });
+  });
+
+  it('los carriles en pausa no se pueden pedir y Nueva función exige un repositorio', () => {
+    const s = montar({ carril: { ...NUEVA, activo: false } });
+    expect(() => s.carriles.recibir(pedidoNF)).toThrow(/está en pausa/);
+    const t = montar({ carril: NUEVA });
+    expect(() => t.carriles.recibir({ ...pedidoNF, repo: undefined })).toThrow(/Elige el repositorio/);
   });
 });
