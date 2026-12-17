@@ -3,13 +3,13 @@
 // brief antes de enviar", el brief se puede editar antes de que llegue al área.
 import { useEffect, useState, type ReactNode } from 'react';
 import { CheckCircle2, FileCode2, ListChecks, Loader2, MessageCircleQuestion, Route, Send } from 'lucide-react';
-import type { Brief } from '@jt/shared';
+import type { Brief, Corrida, Peticion } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { accionDePaso, carrilPorId, pasoPorId } from '@/carriles';
+import { accionDePaso, carrilPorId, pasoDe, pasoPorId } from '@/carriles';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { enviarBriefRevisado, responderPreguntas, seguirConSupuestos } from '@/net/api';
@@ -38,6 +38,20 @@ function Seccion({ icono, titulo, children }: { icono: ReactNode; titulo: string
   );
 }
 
+/** Dónde va la corrida después del brief, en una frase (paso, quién lo trabaja o qué espera). */
+function estadoDeCorrida(c: Corrida, peticiones: Peticion[], personajes: Record<string, { nombre: string }>): string {
+  if (c.estado === 'terminada') return 'La corrida terminó: su PR se fusionó.';
+  if (c.estado === 'cancelada') return 'La corrida se canceló.';
+  if (c.estado === 'fallida') return `La corrida falló: ${c.error ?? 'sin detalle'}.`;
+  if (c.prUrl && c.estado === 'esperando_aprobacion' && !c.error) return `El PR #${c.prNumero ?? ''} espera tu revisión.`;
+  if (c.estado === 'esperando_aprobacion') return 'La corrida se detuvo y espera tu decisión en la bandeja.';
+  const paso = pasoDe(c, peticiones);
+  if (!paso) return '';
+  const agente = paso.id.endsWith('-impl') && c.especialista ? c.especialista : paso.agenteId;
+  const quien = `${personajes[agente]?.nombre ?? agente} ${accionDePaso(paso.id)}`;
+  return c.estado === 'en_curso' ? `Ahora: ${quien}.` : `Sigue: ${quien}${c.motivoEspera ? ` (${c.motivoEspera})` : ''}.`;
+}
+
 export function BriefDialog() {
   const id = useUi((s) => s.briefAbierto);
   const peticion = useMundo((s) => s.peticiones.find((p) => p.id === id));
@@ -49,6 +63,7 @@ export function BriefDialog() {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const corrida = useMundo((s) => s.corridas.find((c) => c.peticionId === id));
+  const peticiones = useMundo((s) => s.peticiones);
 
   // Al abrir otra petición, o cuando llega el brief que Juan estaba armando.
   useEffect(() => {
@@ -195,7 +210,7 @@ export function BriefDialog() {
               )}
               {brief.estado === 'enviado' && (
                 <span className="flex items-center gap-1.5 text-[12px] text-emerald-300">
-                  <CheckCircle2 className="size-4" /> Juan lo entregó al área.{!DEMOSTRACION && ' El paso siguiente llega en la parte 2 de la fase 11.'}
+                  <CheckCircle2 className="size-4" /> Juan lo entregó al área.{!DEMOSTRACION && corrida && ` ${estadoDeCorrida(corrida, peticiones, personajes)}`}
                 </span>
               )}
               <Button variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cerrar</Button>
