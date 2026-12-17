@@ -1,11 +1,15 @@
-// Caso de uso: los carriles (fase 11, parte 1). Johan le pide algo a la oficina, nace la petición
-// y su corrida, la cola decide cuándo trabaja, la fábrica prepara la copia del repositorio y Juan
-// arma el brief. Si Juan tiene preguntas (o Johan pidió revisar el brief), la corrida espera a
-// Johan; cuando el brief sale, la corrida queda lista para su segundo paso, que llega en la parte 2.
-import type { AccionDecision, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion } from '@jt/shared';
+// Caso de uso: los carriles (fase 11). Johan le pide algo a la oficina, nace la petición y su
+// corrida, la cola decide cuándo trabaja, la fábrica prepara la copia del repositorio y Juan arma el
+// brief. Si Juan tiene preguntas (o Johan pidió revisar el brief), la corrida espera a Johan. Cuando
+// el brief sale, las áreas trabajan sus pasos (trabajo.ts) hasta el PR, y Johan decide si se fusiona.
+import type { AccionDecision, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
 import { AREA_CARRIL, esquemaBriefIA, numeroDeCorrida } from '@jt/shared';
 import { briefDeJuan, pedidoBrief, perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { planificarCola, retomarCorridas, siguienteIdCorrida } from '../../domain/carriles/cola';
+import { rutaDeCorrida, tipoDePaso } from '../../domain/carriles/pasos';
+import type { PrRemoto } from '../../domain/office/engine';
+import type { PuertoContenedor } from '../../ports/contenedor';
+import type { PuertoPrs } from '../../ports/git';
 import { tokensQueCuentan } from '../../domain/ia/consumo';
 import { extraerJson } from '../../domain/ia/json';
 import { seleccionarMemorias } from '../../domain/ia/memorias';
@@ -13,9 +17,13 @@ import type { PuertoCopias } from '../../ports/copias';
 import { ErrorAccesoIA, type LlamadaIA, type PuertoIA } from '../../ports/modelo-ia';
 import { contadores, estadoContadores } from '../consultar-metricas';
 import type { DepsOficina } from '../dependencias';
+import type { Efecto } from '../despachar-decision';
 import { crearRegistrarConsumo } from '../ia/consumo';
 import type { MonitorClaude } from '../ia/monitor-claude';
 import { AJUSTE_SEGUIDOS } from '../seguimiento-repos';
+import { crearTrabajo, ESPERA_TOKEN } from './trabajo';
+
+export { ESPERA_TOKEN };
 
 /** Corridas trabajando a la vez (sección "Carriles y agentes"). */
 const MAX_EN_CURSO = 2;
@@ -23,8 +31,9 @@ const MAX_EN_CURSO = 2;
 const MAX_TURNOS_BRIEF = 30;
 /** Cuántas corridas cerradas se leen para el id siguiente y la cola. */
 const CERRADAS = 50;
-export const PASO_EN_PARTE_2 = 'Este paso llega en la parte 2 de la fase 11: la corrida espera aquí.';
-export const ESPERA_TOKEN = 'Claude rechaza el token del plan: la corrida sigue cuando vuelva a funcionar (revisa la alerta y usa Verificar conexión).';
+export const ESPERA_FUSION = 'Espera a que fusiones o cierres su PR.';
+export const SIN_DOCKER = 'Los pasos de las áreas necesitan Docker Desktop: ábrelo y reinicia la fábrica.';
+export const SIN_TOKEN_AGENTES = 'Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede subir la rama ni abrir el PR.';
 
 /** Un error que se le puede mostrar a Johan, con su código HTTP. */
 export class ErrorCarriles extends Error {
@@ -53,6 +62,16 @@ export interface DepsCarriles extends DepsOficina {
   carpetaSinRepo: string;
   /** Cambió lo que se sabe del token (Claude lo rechazó o volvió a responder). */
   alCambiarAcceso?: () => void;
+  /** Docker para los comandos de los agentes; null si no se pudo usar (los pasos esperan). */
+  contenedor?: PuertoContenedor | null;
+  /** PRs con el token de escritura de los agentes; null sin GITHUB_TOKEN_AGENTES. */
+  prs?: PuertoPrs | null;
+  /** Instrucciones de los pasos (data/prompts/pasos/<nombre>.txt). */
+  instruccionesPasos?: Record<string, string>;
+  /** Consulta GitHub ahora (para que el PR recién abierto llegue a la bandeja sin esperar). */
+  sincronizar?: () => void;
+  /** Pasa un cambio de PR por el motor de la oficina (por ejemplo, el PR fusionado desde la bandeja). */
+  procesarPr?: (pr: PrRemoto) => void;
 }
 
 export interface PedidoOficina {
@@ -97,9 +116,19 @@ export function crearCarriles(deps: DepsCarriles) {
     publicador.publicar({ tipo: 'personaje.ahora', id, ahora: texto, corridaId });
   };
 
+  const trabajo = crearTrabajo({
+    deps,
+    llamar: (l) => llamar(l), guardarCorrida, hito, ponerOcupado, publicarMetricas,
+  });
+
   /** Por qué el paso actual todavía no se puede ejecutar; null si se puede. */
   const pasoPendiente = (c: Corrida): string | null => {
-    if (c.pasoActual >= 1) return PASO_EN_PARTE_2;
+    if (c.pasoActual >= 1) {
+      const tipo = trabajo.pasoDe(c).paso ? tipoDePaso(trabajo.pasoDe(c).paso!) : null;
+      if (tipo === 'fusion') return ESPERA_FUSION;
+      if (!deps.contenedor && c.repo) return SIN_DOCKER;
+      if (tipo === 'pr' && !deps.prs) return SIN_TOKEN_AGENTES;
+    }
     const d = monitor.disponible();
     if (!d.ok) return d.motivo;
     return monitor.acceso()?.estado === 'invalido' ? ESPERA_TOKEN : null;
@@ -121,6 +150,14 @@ export function crearCarriles(deps: DepsCarriles) {
 
   /** El brief sale hacia el área: la corrida queda lista para su segundo paso. */
   const briefEnviado = (c: Corrida): Corrida => ({ ...c, estado: 'en_cola', pasoActual: 1, intentosPaso: 0, error: undefined, motivoEspera: undefined });
+
+  /** Juan lleva el brief a la entrega del área del segundo paso y vuelve a su puesto. */
+  function llevarBrief(c: Corrida, brief: Brief) {
+    const carril = carrilDe(brief.carrilId);
+    const destino = carril ? rutaDeCorrida(carril, brief)[1] : undefined;
+    if (destino && destino.areaId !== 'gerencia') publicador.publicar({ tipo: 'personaje.mover', id: 'juan', origenAreaId: 'gerencia', destinoAreaId: destino.areaId });
+    return c;
+  }
 
   /** La tarjeta de la bandeja cuando el brief espera a Johan (preguntas o revisión). */
   function decisionDelBrief(p: Peticion, c: Corrida, brief: Brief): Decision {
@@ -195,6 +232,7 @@ export function crearCarriles(deps: DepsCarriles) {
       const nombreCarril = carrilDe(brief.carrilId)?.nombre ?? brief.carrilId;
       if (brief.estado === 'enviado') {
         guardarCorrida(briefEnviado(c), { peticiones: [peticion] }, 'corrida.brief_enviado');
+        llevarBrief(c, brief);
         hito('gerencia', `Juan armó el brief de la corrida ${num(c)} (${nombreCarril}) y lo envió: «${corto(p.texto)}».`);
       } else {
         const d = decisionDelBrief(peticion, c, brief);
@@ -237,16 +275,38 @@ export function crearCarriles(deps: DepsCarriles) {
       if (enMarcha.has(id)) continue;
       const c: Corrida = { ...c0, estado: 'en_curso', arranque: c0.arranque ?? ahora, motivoEspera: undefined };
       guardarCorrida(c, {}, 'corrida.en_curso');
-      const trabajo = armarBrief(c).finally(() => { enMarcha.delete(id); bombear(); });
-      enMarcha.set(id, trabajo);
+      const tarea = (c.pasoActual === 0 ? armarBrief(c) : trabajo.trabajar(c)).finally(() => { enMarcha.delete(id); bombear(); });
+      enMarcha.set(id, tarea);
     }
     if (plan.iniciar.length) publicarMetricas();
+  }
+
+  /** La corrida de una tarjeta. */
+  const corridaDe = (d: Decision) => (d.corridaId ? almacen.leerCorridas(CERRADAS).find((x) => x.id === d.corridaId) : undefined);
+
+  /** Borra la copia y el volumen de node_modules de una corrida cerrada. */
+  async function limpiar(c: Corrida) {
+    if (c.carpeta && copias) await copias.borrar(c.carpeta).catch((e) => hito('gerencia', `No se pudo borrar la copia de la corrida ${num(c)}: ${e instanceof Error ? e.message : String(e)}`));
+    await deps.contenedor?.borrarVolumen(trabajo.volumenDe(c)).catch(() => {});
+  }
+
+  /** Después de fusionar o cerrar el PR: limpieza, carpeta proyecto al día o rama borrada. */
+  async function cerrarCorrida(c: Corrida, fusionado: boolean, pr: PullRequest) {
+    await limpiar(c);
+    if (fusionado && c.repo && copias) {
+      const r = await copias.actualizarProyecto(c.repo).catch((e) => e instanceof Error ? e : new Error(String(e)));
+      const nombreRepo = c.repo.split('/')[1];
+      if (r === 'sucio') hito('gerencia', `La carpeta proyecto de ${nombreRepo} tiene cambios tuyos o está en otra rama: no se actualizó.`);
+      else if (r instanceof Error) hito('gerencia', `No se pudo actualizar la carpeta proyecto de ${nombreRepo}: ${r.message}`);
+    }
+    if (!fusionado && c.repo && deps.prs) await deps.prs.borrarRama(c.repo, pr.rama).catch(() => {});
   }
 
   /** El brief sale con los cambios de Johan (respuestas o prompt editado). */
   function enviarBrief(p: Peticion, c: Corrida, cambios: Partial<Brief>) {
     const brief: Brief = { ...p.brief!, ...cambios, estado: 'enviado' };
     guardarCorrida(briefEnviado(c), { peticiones: [{ ...p, brief, estado: 'en_curso' }] }, 'corrida.brief_enviado');
+    llevarBrief(c, brief);
     hito('gerencia', `El brief v${brief.version} de la corrida ${num(c)} salió hacia el área: «${corto(p.texto)}».`);
   }
 
@@ -323,8 +383,45 @@ export function crearCarriles(deps: DepsCarriles) {
       return almacen.leerPeticion(peticionId)!;
     },
 
-    /** Acciones de la bandeja que mueven el brief (el despachador resuelve la tarjeta). */
+    /** Acciones de la bandeja que mueven corridas (el despachador resuelve la tarjeta). */
     acciones: {
+      /**
+       * En "Revisar PR": fusiona el PR con el token de los agentes, solo con el CI en verde. En una
+       * corrida detenida: la reintenta desde el mismo paso, con intentos, vueltas y tope de nuevo.
+       */
+      aprobar_paso: async (d: Decision) => {
+        if (d.tipo === 'reintentos_agotados') {
+          const c = corridaDe(d);
+          if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera una decisión.', 409);
+          guardarCorrida({ ...c, estado: 'en_cola', intentosPaso: 0, vueltas: 0, error: undefined, tokensAprobados: c.tokens }, {}, 'corrida.reintentada');
+          hito('gerencia', `Johan pidió reintentar la corrida ${num(c)}.`);
+          queueMicrotask(bombear);
+          return { estado: 'resuelta' as const, resultado: 'La corrida reintenta el paso.' };
+        }
+        if (d.tipo !== 'revisar_pr') throw new ErrorCarriles('Esta tarjeta no se aprueba desde la bandeja.', 409);
+        const pr = almacen.leerPrs().find((x) => x.url === d.prUrl);
+        if (!pr || pr.estado !== 'abierto') throw new ErrorCarriles('El PR ya no está abierto.', 409);
+        if (pr.ci !== 'verde') throw new ErrorCarriles(`Espera a que el CI quede en verde para fusionar (ahora está ${pr.ci === 'rojo' ? 'en rojo' : pr.ci === 'pendiente' ? 'en curso' : 'sin CI'}).`, 409);
+        if (!deps.prs) throw new ErrorCarriles(SIN_TOKEN_AGENTES, 503);
+        await deps.prs.fusionar(pr.repo, pr.numero, pr.sha);
+        // El motor recibe el PR fusionado después de que la tarjeta quede resuelta con "Fusionar".
+        const ahora = reloj.ahora();
+        setTimeout(() => deps.procesarPr?.({ repo: pr.repo, numero: pr.numero, titulo: pr.titulo, url: pr.url, rama: pr.rama, sha: pr.sha ?? '', borrador: !!pr.borrador, estado: 'fusionado', ci: pr.ci, abierto: pr.abierto, fusionado: ahora }), 0);
+        return { estado: 'resuelta' as const, resultado: `PR #${pr.numero} fusionado desde la bandeja.` };
+      },
+
+      /** Cancela la corrida de la tarjeta: se borra su copia (el PR, si existe, sigue en GitHub). */
+      cancelar_corrida: (d: Decision) => {
+        const c = corridaDe(d);
+        if (c && c.estado !== 'terminada' && c.estado !== 'cancelada' && c.estado !== 'fallida') {
+          guardarCorrida({ ...c, estado: 'cancelada', fin: reloj.ahora(), motivoEspera: undefined }, {}, 'corrida.cancelada');
+          hito('gerencia', `Johan canceló la corrida ${num(c)}.`);
+          void limpiar(c);
+          publicarMetricas();
+        }
+        return { estado: 'resuelta' as const, resultado: 'Corrida cancelada.' };
+      },
+
       seguir_con_supuestos: (d: Decision) => {
         const c = d.corridaId ? almacen.leerCorridas(CERRADAS).find((x) => x.id === d.corridaId) : undefined;
         const p = c?.peticionId ? almacen.leerPeticion(c.peticionId) : null;
@@ -334,7 +431,32 @@ export function crearCarriles(deps: DepsCarriles) {
         }
         return { estado: 'resuelta' as const, resultado: 'El brief sale con los supuestos de Juan.' };
       },
-    } satisfies Partial<Record<AccionDecision, (d: Decision) => { estado: 'resuelta' | 'archivada'; resultado: string }>>,
+    } satisfies Partial<Record<AccionDecision, (d: Decision) => Efecto | Promise<Efecto>>>,
+
+    /**
+     * Cambiaron PRs (consulta a GitHub, webhook o la fusión desde la bandeja): el CI de la corrida
+     * se actualiza; fusionado, la corrida termina y su proyecto se pone al día; cerrado sin
+     * fusionar, la corrida queda cancelada y su rama se borra. En los dos casos se borra la copia.
+     */
+    alCambiarPrs(prs: PullRequest[]) {
+      for (const pr of prs) {
+        if (!pr.corridaId) continue;
+        const c = almacen.leerCorridas(CERRADAS).find((x) => x.id === pr.corridaId);
+        if (!c || c.estado === 'terminada' || c.estado === 'cancelada' || c.estado === 'fallida') continue;
+        const ci = pr.ci === 'verde' || pr.ci === 'rojo' || pr.ci === 'pendiente' ? pr.ci : c.ci;
+        const base = { ...c, prUrl: pr.url, prNumero: pr.numero, ci };
+        // Abierto (o con cambios pedidos): solo se actualiza el CI y el enlace del PR.
+        if (pr.estado !== 'fusionado' && pr.estado !== 'cerrado') {
+          if (ci !== c.ci || c.prUrl !== pr.url) guardarCorrida(base);
+          continue;
+        }
+        const fusionado = pr.estado === 'fusionado';
+        guardarCorrida({ ...base, estado: fusionado ? 'terminada' : 'cancelada', fin: reloj.ahora(), motivoEspera: undefined }, {}, fusionado ? 'corrida.terminada' : 'corrida.cancelada');
+        hito('gerencia', fusionado ? `La corrida ${num(c)} terminó: su PR #${pr.numero} se fusionó.` : `La corrida ${num(c)} se cerró: su PR #${pr.numero} se cerró sin fusionar.`);
+        void cerrarCorrida(c, fusionado, pr);
+      }
+      publicarMetricas();
+    },
 
     /** Al arrancar la fábrica: lo que estaba trabajando vuelve a la cola y se retoma. */
     retomar() {

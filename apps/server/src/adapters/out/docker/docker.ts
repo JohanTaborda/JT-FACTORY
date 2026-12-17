@@ -20,6 +20,8 @@ export function argsDocker(e: EjecucionContenedor, nombre: string): string[] {
     ...(e.volumen ? ['-v', `${e.volumen}:/trabajo/node_modules`] : []),
     '-w', '/trabajo',
     '-e', 'CI=true',
+    // La copia es de otro dueño dentro del contenedor: git solo la lee con safe.directory.
+    '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
     e.imagen, 'sh', '-c', e.comando,
   ];
 }

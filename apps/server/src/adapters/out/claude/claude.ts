@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { createSdkMcpServer, query, tool, type HookCallback, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { ErrorAccesoIA, type ConsumoModelo, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../../ports/modelo-ia';
+import { ErrorAccesoIA, HERRAMIENTA_EJECUTAR, type ConsumoModelo, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../../ports/modelo-ia';
 
 /** Errores del SDK que dicen que el token no sirve (no la red ni un límite de uso). */
 const ERRORES_DE_ACCESO = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'billing_error']);
@@ -37,8 +37,7 @@ export function entornoAislado(base: NodeJS.ProcessEnv, token: string, carpetaCo
   return env;
 }
 
-/** La herramienta de comandos de los pasos: corre en Docker, no en el PC (nunca Bash). */
-export const HERRAMIENTA_EJECUTAR = 'mcp__fabrica__ejecutar';
+export { HERRAMIENTA_EJECUTAR };
 
 /** Herramientas de archivos y el campo donde llevan su ruta. */
 const CAMPO_RUTA: Record<string, string> = { Read: 'file_path', Write: 'file_path', Edit: 'file_path', NotebookEdit: 'notebook_path', Grep: 'path', Glob: 'path' };

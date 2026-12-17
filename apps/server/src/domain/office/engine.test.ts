@@ -8,6 +8,15 @@ const vacio = (): EstadoOficina => ({ prs: [], decisiones: [] });
 const ctx = (inicial = false) => ({ ahora: AHORA, alertas: ALERTAS, nuevoId: ids(), inicial });
 
 describe('motor: PR abierto', () => {
+  it('el PR de una corrida se reconoce por su rama: el PR y su tarjeta llevan la corrida', () => {
+    const c = procesarEventoGithub(vacio(), { tipo: 'pr', pr: prRemoto({ rama: 'feature/corrida-7-envio-gratis' }) }, ctx());
+    expect(c.prs[0]!.corridaId).toBe('c-7');
+    expect(c.decisiones[0]).toMatchObject({ tipo: 'revisar_pr', corridaId: 'c-7' });
+    const otro = procesarEventoGithub(vacio(), { tipo: 'pr', pr: prRemoto({ rama: 'feature/otra-cosa' }) }, ctx());
+    expect(otro.prs[0]!.corridaId).toBeUndefined();
+    expect(otro.decisiones[0]!.corridaId).toBeUndefined();
+  });
+
   it('guarda el PR y crea la decisión "revisar_pr" con su enlace', () => {
     const c = procesarEventoGithub(vacio(), { tipo: 'pr', pr: prRemoto() }, ctx());
     expect(c.prs).toEqual([prGuardado()]);

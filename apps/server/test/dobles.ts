@@ -10,6 +10,9 @@ import type { Publicador } from '../src/ports/publicador';
 import type { Reloj } from '../src/ports/reloj';
 import type { PuertoRespaldos } from '../src/ports/respaldos';
 import type { PuertoCopias } from '../src/ports/copias';
+import type { EjecucionContenedor, PuertoContenedor, ResultadoContenedor } from '../src/ports/contenedor';
+import type { PuertoPrs } from '../src/ports/git';
+import type { ArchivosProyecto } from '../src/domain/carriles/proyecto';
 import { AHORA } from './datos';
 
 export class AlmacenMemoria implements Almacen {
@@ -92,7 +95,9 @@ export class IaFalsa implements PuertoIA {
   huella() { return this.huellaToken; }
 
   async responder(l: LlamadaIA, alFragmento?: (t: string) => void): Promise<RespuestaIA> {
-    this.llamadas.push(structuredClone(l));
+    // La función "ejecutar" (Docker) no se puede clonar: se anota que estaba, sin la función.
+    const { ejecutar, ...herramientas } = l.herramientas ?? {};
+    this.llamadas.push(structuredClone(l.herramientas ? { ...l, herramientas: { ...herramientas, ...(ejecutar ? { conEjecutar: true } : {}) } as LlamadaIA['herramientas'] } : l));
     const r = this.respuestas.shift() ?? this.porDefecto;
     if (r instanceof Error) throw r;
     const texto = typeof r === 'function' ? r(l) : r;
@@ -167,10 +172,66 @@ export class RespaldosFalsos implements PuertoRespaldos {
 export class CopiasFalsas implements PuertoCopias {
   preparadas: { repo: string; carpeta: string }[] = [];
   falla: Error | null = null;
+  /** Lo que devuelve cambiados() (lo que "escribió" el agente); guardar() lo vacía. */
+  cambios: string[] = [];
+  commits: { carpeta: string; mensaje: string; sha: string }[] = [];
+  ramas: { carpeta: string; rama: string }[] = [];
+  subidas: { carpeta: string; rama: string }[] = [];
+  borradas: string[] = [];
+  proyectos: string[] = [];
+  estadoProyecto: 'clonado' | 'actualizado' | 'sucio' = 'actualizado';
+  archivos: ArchivosProyecto = { packageJson: '{"scripts":{"test":"vitest run"}}', bloqueos: ['package-lock.json'] };
   carpetaDe(repo: string, corridaId: string, resumen: string) { return `C:/corridas/${repo.split('/')[1]}/${corridaId}-${resumen.slice(0, 10)}`; }
   async preparar(repo: string, carpeta: string) {
     if (this.falla) throw this.falla;
     this.preparadas.push({ repo, carpeta });
     return carpeta;
   }
+  async rama(carpeta: string, rama: string) { this.ramas.push({ carpeta, rama }); }
+  async guardar(carpeta: string, mensaje: string) {
+    if (!this.cambios.length) return null;
+    const sha = `s${this.commits.length + 1}`;
+    this.commits.push({ carpeta, mensaje, sha });
+    this.cambios = [];
+    return sha;
+  }
+  descartes = 0;
+  async descartar(_carpeta: string) { this.descartes++; this.cambios = []; }
+  async cambiados(_carpeta: string, _desde: string) { return [...this.cambios]; }
+  async cabeza(_carpeta: string) { return this.commits.at(-1)?.sha ?? 's0'; }
+  async diff(_carpeta: string) { return this.commits.map((c) => c.mensaje).join(' | '); }
+  async subir(carpeta: string, rama: string) { this.subidas.push({ carpeta, rama }); }
+  async borrar(carpeta: string) { this.borradas.push(carpeta); }
+  async actualizarProyecto(repo: string) { this.proyectos.push(repo); return this.estadoProyecto; }
+  async archivosProyecto(_carpeta: string) { return this.archivos; }
+}
+
+/** Doble de Docker: devuelve los resultados en orden (por defecto, código 0) y anota los comandos. */
+export class ContenedorFalso implements PuertoContenedor {
+  ejecuciones: EjecucionContenedor[] = [];
+  resultados: (Partial<ResultadoContenedor> | ((e: EjecucionContenedor) => Partial<ResultadoContenedor>))[] = [];
+  volumenesBorrados: string[] = [];
+  async ejecutar(e: EjecucionContenedor): Promise<ResultadoContenedor> {
+    this.ejecuciones.push(e);
+    const r = this.resultados.shift() ?? {};
+    return { codigo: 0, salida: 'ok', agotado: false, ...(typeof r === 'function' ? r(e) : r) };
+  }
+  async borrarVolumen(nombre: string) { this.volumenesBorrados.push(nombre); }
+}
+
+/** Doble de los PRs con el token de los agentes. */
+export class PrsFalsos implements PuertoPrs {
+  creados: { repo: string; rama: string; base: string; titulo: string; cuerpo: string }[] = [];
+  fusionados: { repo: string; numero: number; sha?: string }[] = [];
+  ramasBorradas: string[] = [];
+  fallaFusion: Error | null = null;
+  async crear(o: { repo: string; rama: string; base: string; titulo: string; cuerpo: string }) {
+    this.creados.push(o);
+    return { numero: 8, url: `https://github.com/${o.repo}/pull/8` };
+  }
+  async fusionar(repo: string, numero: number, sha?: string) {
+    if (this.fallaFusion) throw this.fallaFusion;
+    this.fusionados.push({ repo, numero, sha });
+  }
+  async borrarRama(_repo: string, rama: string) { this.ramasBorradas.push(rama); }
 }

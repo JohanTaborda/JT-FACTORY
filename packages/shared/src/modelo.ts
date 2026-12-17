@@ -305,6 +305,11 @@ export interface Corrida {
   vueltas?: number;
   /** Lo que pidió la última revisión o la suite al volver a Desarrollo. */
   pendiente?: string;
+  /** Commit con la prueba escrita antes del código, y sus archivos (Desarrollo no puede cambiarlos). */
+  commitPrueba?: string;
+  archivosPrueba?: string[];
+  /** Tokens ya aprobados por Johan al reintentar tras pasar el tope: el tope cuenta desde aquí. */
+  tokensAprobados?: number;
   /** Qué hizo cada paso: quién, qué archivos cambió, cuántos tokens usó y su commit. */
   registro?: RegistroPaso[];
 }
@@ -324,6 +329,8 @@ export interface RegistroPaso {
   commit?: string;
   /** Modelo con el que trabajó (por si escaló a Opus). */
   modelo?: string;
+  /** El aporte de un paso consultivo (voz del cliente, legal, diseño…), para los pasos siguientes. */
+  aporte?: string;
 }
 
 export interface Hallazgo {

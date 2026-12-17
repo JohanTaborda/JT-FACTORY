@@ -9,8 +9,8 @@ describe('Docker para los comandos de los agentes', () => {
     expect(args).toContain('jtf-c-7:/trabajo/node_modules');
     expect(args).toContain('no-new-privileges');
     expect(args.slice(-4)).toEqual(['node:24-bookworm', 'sh', '-c', 'npm test']);
-    // La única variable es CI=true: ningún token del .env.
-    expect(args.filter((a, i) => args[i - 1] === '-e')).toEqual(['CI=true']);
+    // Solo CI=true y safe.directory (git dentro del contenedor): ningún token del .env.
+    expect(args.filter((_, i) => args[i - 1] === '-e')).toEqual(['CI=true', 'GIT_CONFIG_COUNT=1', 'GIT_CONFIG_KEY_0=safe.directory', 'GIT_CONFIG_VALUE_0=*']);
   });
 
   it('recorta las salidas largas dejando el final', () => {

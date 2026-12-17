@@ -88,10 +88,10 @@ describe('pedirle algo a la oficina', () => {
     const p = s.almacen.leerPeticion(peticion.id)!;
     expect(p.estado).toBe('en_curso');
     expect(p.brief).toMatchObject({ carrilId: 'ajuste', areaId: 'producto', estado: 'enviado', version: 1, supuestos: ['Pasa en iPhone y Android.'] });
-    // El paso siguiente (la spec de Tiffanni) llega en la parte 2: la corrida espera en la cola sin ocupar lugar.
+    // Sin Docker, el paso siguiente (la spec de Tiffanni) espera en la cola sin ocupar lugar.
     const c = s.almacen.corridas[0];
     expect(c).toMatchObject({ estado: 'en_cola', pasoActual: 1, carpeta: s.copias.preparadas[0].carpeta, arranque: '2026-12-16T10:00' });
-    expect(c.motivoEspera).toMatch(/parte 2/);
+    expect(c.motivoEspera).toMatch(/Docker Desktop/);
     expect(c.tokens).toBe(1300);
     expect(s.almacen.consumo).toEqual([expect.objectContaining({ uso: 'brief', personajeId: 'juan' })]);
   });
@@ -170,7 +170,7 @@ describe('las preguntas de Juan', () => {
     const { peticion } = s.carriles.recibir(pedido);
     await s.carriles.esperar();
     const d = s.almacen.decisiones[0];
-    expect(s.despachar(d.id, 'supuestos')).toEqual({ ok: true });
+    expect(await s.despachar(d.id, 'supuestos')).toEqual({ ok: true });
     expect(s.almacen.leerPeticion(peticion.id)!.brief).toMatchObject({ estado: 'enviado', version: 1 });
     expect(s.almacen.decisiones[0]).toMatchObject({ estado: 'resuelta', eleccion: 'supuestos' });
     expect(s.almacen.corridas[0].pasoActual).toBe(1);

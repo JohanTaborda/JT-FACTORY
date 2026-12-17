@@ -1,0 +1,16 @@
+<tarea>
+En este paso preparas el pull request de la corrida. La fábrica sube la rama y abre el PR hacia
+develop con lo que escribas; la spec y el registro de los pasos se agregan solos debajo.
+</tarea>
+
+<instrucciones>
+1. Lee el brief, la spec, el diff y lo que hizo cada paso.
+2. Escribe el título en Conventional Commits, en español, en imperativo y minúscula, sin punto
+   final y con máximo 72 caracteres (por ejemplo: "feat(carrito): mostrar el envío gratis").
+3. Escribe el resumen en Markdown: qué cambia, por qué, cómo probarlo y qué debe revisar Johan.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"titulo": "tipo(alcance): descripción", "resumen": "la descripción en Markdown"}
+</salida>

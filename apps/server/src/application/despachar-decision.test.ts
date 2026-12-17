@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { AccionDecision, Decision, TipoDecision } from '@jt/shared';
 import { ALERTAS, AHORA, decision, ids, prRemoto } from '../../test/datos';
 import { AlmacenMemoria, PublicadorMemoria, RelojFijo } from '../../test/dobles';
-import { crearDespacharDecision } from './despachar-decision';
+import { crearDespacharDecision, type DepsDespachar } from './despachar-decision';
 import { crearProcesarEventoPr } from './procesar-evento-pr';
 
-function montar(decisiones: Decision[] = []) {
+function montar(decisiones: Decision[] = [], acciones: DepsDespachar['acciones'] = {}) {
   const almacen = new AlmacenMemoria();
   const publicador = new PublicadorMemoria();
   const deps = { almacen, publicador, reloj: new RelojFijo(), alertas: ALERTAS, nuevoId: ids() };
@@ -13,7 +13,7 @@ function montar(decisiones: Decision[] = []) {
   procesar({ tipo: 'pr', pr: prRemoto() });
   almacen.guardar({ decisiones });
   publicador.mensajes = [];
-  return { almacen, publicador, procesar, despachar: crearDespacharDecision(deps) };
+  return { almacen, publicador, procesar, despachar: crearDespacharDecision({ ...deps, acciones }) };
 }
 
 const alerta = (cambios: Partial<Decision> = {}) => decision({
@@ -36,42 +36,42 @@ describe('despachador: "Propuestas de la junta", una por una o todas', () => {
     ...cambios,
   });
 
-  it('archivar una propuesta la marca y la tarjeta sigue pendiente con las demás', () => {
+  it('archivar una propuesta la marca y la tarjeta sigue pendiente con las demás', async () => {
     const { almacen, publicador, despachar } = montar([tarjeta()]);
-    expect(despachar('pj', 'item:a:archivar')).toEqual({ ok: true });
+    expect(await despachar('pj', 'item:a:archivar')).toEqual({ ok: true });
     const d = almacen.decisiones.find((x) => x.id === 'pj')!;
     expect(d.estado).toBe('pendiente');
     expect(d.items!.map((i) => i.estado)).toEqual(['archivada', 'pendiente']);
     expect(publicador.ultimo('decision.actualizada')!.decision.items![0].estado).toBe('archivada');
   });
 
-  it('al archivar la última (sin preguntas pendientes) la tarjeta queda archivada', () => {
+  it('al archivar la última (sin preguntas pendientes) la tarjeta queda archivada', async () => {
     const { almacen, publicador, despachar } = montar([tarjeta({ items: [item('a', 'archivada'), item('b')] })]);
-    expect(despachar('pj', 'item:b:archivar')).toEqual({ ok: true });
+    expect(await despachar('pj', 'item:b:archivar')).toEqual({ ok: true });
     expect(almacen.decisiones.find((x) => x.id === 'pj')).toMatchObject({ estado: 'archivada', resultado: 'Johan archivó todas las propuestas.' });
     expect(publicador.ultimo('decision.resuelta')).toMatchObject({ id: 'pj', estado: 'archivada' });
   });
 
-  it('con preguntas pendientes la tarjeta sigue aunque no queden propuestas; "Archivar todas" la cierra', () => {
+  it('con preguntas pendientes la tarjeta sigue aunque no queden propuestas; "Archivar todas" la cierra', async () => {
     const conPregunta = tarjeta({ items: [item('a', 'archivada'), item('b')], preguntas: [{ indice: 2, autorId: 'luisa', texto: '¿Sí?' }] });
     const { almacen, despachar } = montar([conPregunta]);
-    despachar('pj', 'item:b:archivar');
+    await despachar('pj', 'item:b:archivar');
     expect(almacen.decisiones.find((x) => x.id === 'pj')!.estado).toBe('pendiente');
-    expect(despachar('pj', 'archivar')).toEqual({ ok: true });
+    expect(await despachar('pj', 'archivar')).toEqual({ ok: true });
     expect(almacen.decisiones.find((x) => x.id === 'pj')!.estado).toBe('archivada');
   });
 
-  it('"A petición" de una propuesta llega en la fase 11; una propuesta ya archivada no se vuelve a archivar', () => {
+  it('"A petición" de una propuesta llega en la fase 11; una propuesta ya archivada no se vuelve a archivar', async () => {
     const { despachar } = montar([tarjeta({ items: [item('a', 'archivada'), item('b')] })]);
-    expect(despachar('pj', 'item:b:peticion')).toMatchObject({ ok: false, codigo: 'no_disponible', fase: 11 });
-    expect(despachar('pj', 'item:a:archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+    expect(await despachar('pj', 'item:b:peticion')).toMatchObject({ ok: false, codigo: 'no_disponible', fase: 11 });
+    expect(await despachar('pj', 'item:a:archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
   });
 });
 
 describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () => {
-  it('Archivar un PR: quita la tarjeta, deja de contar en Esperan a Johan y queda en el historial con su resultado', () => {
+  it('Archivar un PR: quita la tarjeta, deja de contar en Esperan a Johan y queda en el historial con su resultado', async () => {
     const { almacen, publicador, despachar } = montar();
-    expect(despachar('d-1', 'archivar')).toEqual({ ok: true });
+    expect(await despachar('d-1', 'archivar')).toEqual({ ok: true });
     const resultado = 'Archivada por Johan: vuelve si el PR recibe commits nuevos.';
     expect(almacen.decisiones.find((d) => d.id === 'd-1')).toMatchObject({ estado: 'archivada', eleccion: 'archivar', resueltaEn: AHORA, resultado });
     expect(publicador.tipos()).toEqual(['decision.resuelta', 'metricas.actualizadas']);
@@ -84,40 +84,50 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
     });
   });
 
-  it('la tarjeta archivada vuelve si el PR recibe commits nuevos', () => {
+  it('la tarjeta archivada vuelve si el PR recibe commits nuevos', async () => {
     const { almacen, despachar, procesar } = montar();
-    despachar('d-1', 'archivar');
+    await despachar('d-1', 'archivar');
     procesar({ tipo: 'pr', pr: prRemoto({ sha: 'nuevo' }) });
     expect(almacen.decisiones.filter((d) => d.estado === 'pendiente')).toHaveLength(1);
   });
 
-  it('Atender una alerta la deja resuelta, con la acción ejecutada', () => {
+  it('Atender una alerta la deja resuelta, con la acción ejecutada', async () => {
     const { almacen, publicador, despachar } = montar([alerta()]);
-    expect(despachar('a-1', 'atender')).toEqual({ ok: true });
+    expect(await despachar('a-1', 'atender')).toEqual({ ok: true });
     expect(almacen.decisiones.find((d) => d.id === 'a-1')).toMatchObject({
       estado: 'resuelta', eleccion: 'atender', resueltaEn: AHORA, resultado: 'Atendida por Johan.',
     });
     expect(publicador.mensajes[0]).toMatchObject({ tipo: 'decision.resuelta', id: 'a-1', estado: 'resuelta', accion: 'atender' });
   });
 
-  it('Archivar una alerta: vuelve solo si cambia su condición', () => {
+  it('Archivar una alerta: vuelve solo si cambia su condición', async () => {
     const { almacen, despachar } = montar([alerta()]);
-    despachar('a-1', 'archivar');
+    await despachar('a-1', 'archivar');
     expect(almacen.decisiones.find((d) => d.id === 'a-1')).toMatchObject({
       estado: 'archivada', resultado: 'Archivada por Johan: vuelve solo si cambia su condición.',
     });
   });
 
-  it('Fusionar no está disponible hasta la fase 11: el token es de solo lectura y se fusiona en GitHub', () => {
+  it('Fusionar sin los carriles conectados todavía no está disponible', async () => {
     const { almacen, publicador, despachar } = montar();
-    expect(despachar('d-1', 'fusionar')).toEqual({
-      ok: false, codigo: 'no_disponible', fase: 11, mensaje: 'Fusiónalo en GitHub: el token de esta fase es de solo lectura.',
-    });
+    expect(await despachar('d-1', 'fusionar')).toMatchObject({ ok: false, codigo: 'no_disponible' });
     expect(almacen.decisiones.find((d) => d.id === 'd-1')!.estado).toBe('pendiente');
     expect(publicador.mensajes).toEqual([]);
   });
 
-  it('las acciones de fases futuras responden con su fase y nunca tocan la decisión', () => {
+  it('si el caso falla (GitHub no dejó fusionar), la tarjeta sigue pendiente y se dice por qué', async () => {
+    const { almacen, despachar } = montar([], { aprobar_paso: async () => { throw new Error('GitHub no dejó fusionar el PR #8.'); } });
+    expect(await despachar('d-1', 'fusionar')).toEqual({ ok: false, codigo: 'fallo', mensaje: 'GitHub no dejó fusionar el PR #8.' });
+    expect(almacen.decisiones.find((d) => d.id === 'd-1')!.estado).toBe('pendiente');
+  });
+
+  it('con los carriles conectados, Fusionar resuelve la tarjeta con lo que diga el caso', async () => {
+    const { almacen, despachar } = montar([], { aprobar_paso: async () => ({ estado: 'resuelta', resultado: 'PR #8 fusionado desde la bandeja.' }) });
+    expect(await despachar('d-1', 'fusionar')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((d) => d.id === 'd-1')).toMatchObject({ estado: 'resuelta', resultado: 'PR #8 fusionado desde la bandeja.' });
+  });
+
+  it('las acciones de fases futuras responden con su fase y nunca tocan la decisión', async () => {
     const casos: [TipoDecision, AccionDecision, number][] = [
       // Sin los carriles conectados (por ejemplo, en estas pruebas), Seguir con supuestos espera su fase.
       ['preguntas_brief', 'seguir_con_supuestos', 11],
@@ -128,23 +138,23 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
     ];
     for (const [tipo, accion, fase] of casos) {
       const { almacen, despachar } = montar([decision({ id: 'x', tipo, opciones: [{ id: 'o', texto: 'O', accion }] })]);
-      expect(despachar('x', 'o'), `${tipo} · ${accion}`).toMatchObject({ ok: false, codigo: 'no_disponible', fase });
+      expect(await despachar('x', 'o'), `${tipo} · ${accion}`).toMatchObject({ ok: false, codigo: 'no_disponible', fase });
       expect(almacen.decisiones.find((d) => d.id === 'x')!.estado).toBe('pendiente');
     }
   });
 
-  it('Responder las preguntas de Juan no se despacha desde la tarjeta: se hace en el brief de la petición', () => {
+  it('Responder las preguntas de Juan no se despacha desde la tarjeta: se hace en el brief de la petición', async () => {
     const { almacen, despachar } = montar([decision({ id: 'x', tipo: 'preguntas_brief', opciones: [{ id: 'responder', texto: 'Responder', accion: 'responder_brief' }] })]);
-    expect(despachar('x', 'responder')).toMatchObject({ ok: false, codigo: 'opcion_invalida', mensaje: 'Responde desde el brief de la petición.' });
+    expect(await despachar('x', 'responder')).toMatchObject({ ok: false, codigo: 'opcion_invalida', mensaje: 'Responde desde el brief de la petición.' });
     expect(almacen.decisiones.find((d) => d.id === 'x')!.estado).toBe('pendiente');
   });
 
-  it('rechaza decisiones que no existen, ya resueltas, cerradas u opciones inválidas', () => {
+  it('rechaza decisiones que no existen, ya resueltas, cerradas u opciones inválidas', async () => {
     const { despachar } = montar([decision({ id: 'cerrada', estado: 'cerrada' })]);
-    expect(despachar('nada', 'archivar')).toMatchObject({ ok: false, codigo: 'no_existe' });
-    expect(despachar('d-1', 'inventada')).toMatchObject({ ok: false, codigo: 'opcion_invalida' });
-    expect(despachar('cerrada', 'archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
-    despachar('d-1', 'archivar');
-    expect(despachar('d-1', 'archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+    expect(await despachar('nada', 'archivar')).toMatchObject({ ok: false, codigo: 'no_existe' });
+    expect(await despachar('d-1', 'inventada')).toMatchObject({ ok: false, codigo: 'opcion_invalida' });
+    expect(await despachar('cerrada', 'archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+    await despachar('d-1', 'archivar');
+    expect(await despachar('d-1', 'archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
   });
 });

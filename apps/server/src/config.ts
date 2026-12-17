@@ -2,7 +2,7 @@
 // en el PC), sin sobrescribir lo que ya esté en el entorno, y valida cada variable con Zod. Los
 // valores nunca se imprimen. También carga de data/ los
 // umbrales, los costos, los modelos por uso, los prompts, los carriles y el elenco con IA.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -23,6 +23,8 @@ const esquema = z.object({
   ADMIN_PASSWORD_HASH: z.string().startsWith('scrypt$', 'ADMIN_PASSWORD_HASH debe ser el hash de `pnpm crear-hash` (ejecútalo desde apps/server).'),
   GITHUB_TOKEN: z.string().default(''),
   GITHUB_WEBHOOK_SECRET: z.string().default(''),
+  /** Token de escritura de los agentes (fase 11): sube la rama de la corrida, abre y fusiona su PR. */
+  GITHUB_TOKEN_AGENTES: z.string().default(''),
   /** Repositorios que se siguen (dueño/nombre, separados por coma). Sin valor, todos los que ve el token. */
   GITHUB_REPOS: z.string().default('')
     .transform((s) => s.split(',').map((r) => r.trim()).filter(Boolean))
@@ -75,6 +77,8 @@ export type Config = Entorno & {
   promptTrabajo: string;
   /** Instrucciones del paso del brief de Juan (data/prompts/pasos/brief.txt). */
   instruccionesBrief: string;
+  /** Instrucciones de los demás pasos (data/prompts/pasos/<nombre>.txt), por nombre (spec, impl-prueba…). */
+  instruccionesPasos: Record<string, string>;
   /** Los carriles con sus pasos (data/carriles.json). */
   carriles: Carril[];
   /** Carpeta vacía donde trabaja un paso sin repositorio (data/trabajo). */
@@ -121,6 +125,8 @@ export function cargarConfig(): Config {
     promptBase: texto('prompts/base-conversacion.txt'),
     promptTrabajo: texto('prompts/base-trabajo.txt'),
     instruccionesBrief: texto('prompts/pasos/brief.txt'),
+    instruccionesPasos: Object.fromEntries(readdirSync(resolve(DATA, 'prompts/pasos')).filter((n) => n.endsWith('.txt'))
+      .map((n) => [n.replace(/.txt$/, ''), texto(`prompts/pasos/${n}`)])),
     carriles: json<Carril[]>('carriles.json'),
     carpetaSinRepo: resolve(DATA, 'trabajo'),
     personajesIA,

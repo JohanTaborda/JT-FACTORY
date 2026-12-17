@@ -93,6 +93,11 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
       return (await git(['rev-parse', '--short', 'HEAD'], carpeta)).trim();
     },
 
+    async descartar(carpeta) {
+      await git(['reset', '-q', '--hard', 'HEAD'], carpeta);
+      await git(['clean', '-q', '-fd'], carpeta);
+    },
+
     async cambiados(carpeta, desde) {
       const seguidos = lineas(await git(['diff', '--name-only', desde], carpeta));
       const nuevos = lineas(await git(['ls-files', '--others', '--exclude-standard'], carpeta));

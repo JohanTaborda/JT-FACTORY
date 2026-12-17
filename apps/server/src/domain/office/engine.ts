@@ -2,6 +2,7 @@
 // Es puro: recibe el estado y un evento, y devuelve los cambios que hay que guardar y enviar.
 // Escucha GitHub (PRs y CI) y revisa las reglas de alerta; los carriles y Sentry llegan en sus fases.
 import type { Alertas, Decision, EstadoCi, LineaActividad, MensajeMundo, PullRequest } from '@jt/shared';
+import { corridaDeRama } from '../carriles/pasos';
 import { decisionAlerta, decisionDelPr, decisionRevisarPr, masUrgente, ultimaAlerta } from '../decisions';
 import { alertaRespaldo, type EstadoRespaldo } from '../respaldos';
 import { ELECCION_FUERA_DE_SEGUIMIENTO } from './seguimiento';
@@ -140,7 +141,9 @@ function aPullRequest(r: PrRemoto, previo?: PullRequest): PullRequest {
     numero: r.numero, titulo: r.titulo, repo: r.repo, url: r.url, rama: r.rama,
     estado: r.estado, ci, abierto: r.abierto, borrador: r.borrador, sha: r.sha,
   };
-  if (previo?.corridaId) pr.corridaId = previo.corridaId;
+  // El PR de una corrida se reconoce por su rama (feature/corrida-7-…).
+  const corridaId = previo?.corridaId ?? corridaDeRama(r.rama);
+  if (corridaId) pr.corridaId = corridaId;
   if (r.fusionado) pr.fusionado = r.fusionado;
   if (r.cerrado) pr.cerrado = r.cerrado;
   return pr;

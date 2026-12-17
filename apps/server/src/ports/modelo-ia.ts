@@ -3,6 +3,9 @@
 // plan; las pruebas usan un doble, así nunca gastan el plan ni necesitan el token.
 import type { ModeloUso, UsoIA } from '@jt/shared';
 
+/** La herramienta de comandos de los pasos: corre en Docker, no en el PC (nunca Bash). */
+export const HERRAMIENTA_EJECUTAR = 'mcp__fabrica__ejecutar';
+
 export interface LlamadaIA {
   uso: UsoIA;
   /** Quién habla (para el consumo por personaje); sin personaje, la llamada es de la fábrica. */
