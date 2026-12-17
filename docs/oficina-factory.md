@@ -1678,6 +1678,13 @@ Empieza cuando el diseño esté aprobado.
     3. Los otros carriles.
     4. La pantalla de proyectos en Gerencia.
     5. Adjuntos, ZIP, carpeta local y pasos opcionales de Juan. Con ella sale `v0.11.0`.
+  - Decisiones de la parte 2 (16 de diciembre de 2026):
+    - **La spec vive en la fábrica.** La spec de Tiffanni se guarda en la corrida y va en la descripción del PR, junto con el registro de los pasos; no se agrega al repositorio.
+    - **Fusionar desde la bandeja.** Con `GITHUB_TOKEN_AGENTES` (Contents y Pull requests en lectura y escritura, sin Workflows), el botón Fusionar de la tarjeta "Revisar PR" fusiona con merge commit, solo con el CI en verde. Si GitHub no deja, la tarjeta sigue pendiente con el motivo.
+    - **Los agentes no tienen Bash.** Su herramienta `ejecutar` corre cada comando en Docker (imagen `node:24-bookworm` o la que diga `fabrica.json` en la raíz del repositorio, con los comandos de instalar y probar), con solo la carpeta de la corrida montada, `node_modules` en un volumen propio y sin tokens. Los commits, el push y el PR los hace el código de la fábrica.
+    - **TDD verificado por la fábrica.** El especialista que elige la spec escribe primero la prueba, que debe fallar y queda en su commit `test:`; luego el código, sin tocar esa prueba (si la toca, el paso se deshace), hasta que pasa la suite.
+    - **Límites.** Hasta 2 vueltas a Desarrollo (revisión que pide cambios o suite en rojo), 3 intentos por paso, `maxTurnos` por paso y `maxTokensCorrida` por carril en `data/carriles.json`. Al agotarlos llega la tarjeta "La corrida se detuvo" con Reintentar o Cancelar corrida.
+    - **App de prueba.** Las primeras corridas van sobre `JohanTaborda/factory-pruebas`, una tienda mínima con Vite y Vitest.
 - **Fase 12. Versión para celular**
   - Entregable: una interfaz propia para el celular, no una versión encogida de la del computador, con su diseño definido junto con Johan antes de empezar. Debe permitir revisar la bandeja y resolver decisiones, conversar con los personajes, seguir la actividad y ver el estado de la oficina. La escena 3D, los datos y el servidor son los mismos; solo cambia la presentación.
   - Terminado cuando: abres la oficina en el celular con Tailscale y puedes revisar y resolver una decisión, conversar con un personaje y seguir la actividad cómodamente, sin hacer zoom ni desplazarte de lado; y en el computador todo sigue igual.
