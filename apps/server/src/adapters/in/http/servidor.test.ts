@@ -343,6 +343,25 @@ describe('rutas de los carriles', () => {
     expect([otro.statusCode, otro.json()]).toEqual([400, { error: 'El repositorio johan/otro no está en el seguimiento de la fábrica.' }]);
   });
 
+  it('POST /api/peticiones acepta todos los carriles que se piden desde la oficina, también Corrección', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    for (const carrilId of ['nueva_funcion', 'ajuste', 'correccion', 'investigar', 'campana']) {
+      const r = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'La taza sube al agregar café', modo: 'nuevo', carrilId, repo: 'johan/tienda' } });
+      expect([carrilId, r.statusCode]).toEqual([carrilId, 201]);
+      expect(pedidos.at(-1)).toMatchObject({ carrilId });
+    }
+  });
+
+  it('POST /api/peticiones explica qué campo está mal, no siempre el texto', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Algo', modo: 'nuevo', carrilId: 'no-existe' } });
+    expect([r.statusCode, r.json().error]).toEqual([400, 'La oficina no reconoce el carril «no-existe».']);
+    const largo = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'x'.repeat(4001), modo: 'nuevo' } });
+    expect(largo.json().error).toBe('Escribe qué necesitas (hasta 4000 caracteres).');
+  });
+
   it('POST /api/peticiones/:id/brief responde, sigue con supuestos o envía el brief revisado', async () => {
     const s = (abierto = montar({ carriles }));
     const cookie = await entrar(s);

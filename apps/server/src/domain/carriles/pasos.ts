@@ -19,7 +19,7 @@ export function rutaDeCorrida(carril: Carril, brief?: Pick<Brief, 'ruta'>): Paso
 }
 
 const TIPOS: Record<string, TipoPaso> = {
-  brief: 'brief', spec: 'spec', diseno: 'diseno', 'aprob-spec': 'aprobacion', aprob: 'aprobacion', pruebas: 'pruebas', plan: 'plan',
+  brief: 'brief', spec: 'spec', hallazgo: 'spec', diseno: 'diseno', 'aprob-spec': 'aprobacion', aprob: 'aprobacion', pruebas: 'pruebas', prueba: 'pruebas', plan: 'plan',
   impl: 'impl', datos: 'impl', backend: 'impl', frontend: 'impl', fix: 'impl',
   revision: 'revision', suite: 'suite', seguridad: 'seguridad', pr: 'pr', fusion: 'fusion',
 };

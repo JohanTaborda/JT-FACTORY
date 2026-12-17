@@ -1,0 +1,25 @@
+<tarea>
+En este paso escribes la prueba que reproduce el error que documentó Martín, antes de que exista la
+corrección. La prueba debe fallar ahora por el error y pasar cuando esté corregido. La fábrica la
+ejecuta, comprueba que falla y la guarda en su propio commit; Desarrollo no puede modificarla
+después, y se queda en el repositorio para que el error no vuelva.
+</tarea>
+
+<instrucciones>
+1. Lee el documento del error y las pruebas que ya existen: copia su estilo, su ubicación y su
+   framework.
+2. Escribe la prueba del caso que hoy falla (el primer criterio de aceptación) y, si son pocos, una
+   por cada criterio que se pueda automatizar. Prueba lo que ve el usuario o la API, no detalles
+   internos que Desarrollo pueda elegir.
+3. Si el repositorio no tiene pruebas, configura el framework que corresponda a su stack (y su
+   script "test") solo con archivos de prueba y de configuración de pruebas.
+4. Ejecuta las pruebas con la herramienta "ejecutar" (por ejemplo: npm test) y confirma que fallan
+   por el error documentado, no por un error de sintaxis o de importación.
+5. En este paso solo cambias archivos de prueba (*.test.*, *.spec.*, o dentro de test/, tests/ o
+   __tests__). Si tocas otro archivo, la fábrica rechaza el paso y deshace tus cambios.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"resumen": "qué prueba escribiste y qué parte del error reproduce, en una o dos frases"}
+</salida>

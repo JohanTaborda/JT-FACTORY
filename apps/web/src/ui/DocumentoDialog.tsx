@@ -108,12 +108,15 @@ export function DocumentoDialog() {
             </DialogHeader>
 
             <div className="flex items-center gap-1 border-b border-white/10 pb-2">
-              {disponibles.map(({ id: p, texto: t, icono: Icono }) => (
+              {disponibles.map(({ id: p, texto: t0, icono: Icono }) => {
+                const t = p === 'spec' && c.carrilId === 'correccion' ? 'Error documentado' : t0;
+                return (
                 <button key={p} onClick={() => setPestana(p)}
                   className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-semibold', actual === p ? 'bg-white text-neutral-900' : 'text-neutral-400 hover:bg-white/10 hover:text-white')}>
                   <Icono className="size-3.5" /> {t}
                 </button>
-              ))}
+                );
+              })}
               {texto.trim() && (
                 <Button size="sm" variant="ghost" className="ml-auto h-7 text-[11px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white"
                   onClick={() => descargar(`corrida-${c.id.replace(/^c-/, '')}-${actual}.md`, texto)}>
@@ -123,7 +126,7 @@ export function DocumentoDialog() {
             </div>
 
             <div className="min-h-0 overflow-y-auto pr-1" style={{ maxHeight: 'calc(88vh - 170px)' }}>
-              {!disponibles.length && <p className="text-[12px] text-neutral-400">Todavía no hay documentos: la spec llega cuando Tiffanni termina su paso.</p>}
+              {!disponibles.length && <p className="text-[12px] text-neutral-400">Todavía no hay documentos: {c.carrilId === 'correccion' ? 'el error documentado llega cuando Martín termina su paso.' : 'la spec llega cuando Tiffanni termina su paso.'}</p>}
               {actual === 'diseno' && c.pantallas && c.pantallas.length > 0 && (
                 <div className="mb-3 grid grid-cols-2 gap-2">
                   {c.pantallas.map((s) => {

@@ -95,15 +95,22 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     hito(paso.areaId, `La corrida ${num(c)} se detuvo y espera tu decisión: ${corto(motivo, 160)}`, 'IMPORTANTE');
   }
 
-  /** La tarjeta "Aprobar spec": Johan aprueba la spec y el diseño, pide cambios con una instrucción o cancela. */
+  /**
+   * La tarjeta "Aprobar spec": Johan aprueba la spec y el diseño, pide cambios con una instrucción o
+   * cancela. En Corrección es "Aprobar la corrección": el error que documentó Martín y quién lo corrige.
+   */
   function pedirAprobacion(c: Corrida, aprobacion: PasoCarril) {
     const pantallas = c.pantallas?.length ? ` y ${c.pantallas.length} pantalla${c.pantallas.length === 1 ? '' : 's'} de Stitch` : '';
     const p = c.peticionId ? almacen.leerPeticion(c.peticionId) : null;
+    const correccion = c.carrilId === 'correccion';
+    const pedido = p ? `: «${corto(p.texto)}»` : '';
     const d: Decision = {
-      id: `d-${nuevoId()}`, tipo: 'aprobar_spec', areaOrigenId: 'producto', corridaId: c.id, ...(c.peticionId ? { peticionId: c.peticionId } : {}),
+      id: `d-${nuevoId()}`, tipo: 'aprobar_spec', areaOrigenId: correccion ? 'auditoria' : 'producto', corridaId: c.id, ...(c.peticionId ? { peticionId: c.peticionId } : {}),
       prioridad: 'alta', estado: 'pendiente', creada: reloj.ahora(),
-      titulo: `Aprobar la spec de la corrida ${num(c)}${p ? `: «${corto(p.texto)}»` : ''}`,
-      contexto: `Tiffanni escribió la spec y Carolina el diseño${pantallas}. Revísalos con «Ver spec y diseño» antes de que Calidad escriba las pruebas.`,
+      titulo: correccion ? `Aprobar la corrección de la corrida ${num(c)}${pedido}` : `Aprobar la spec de la corrida ${num(c)}${pedido}`,
+      contexto: correccion
+        ? `Martín documentó el error. Lo corrige: ${nombre(c.especialista ?? 'johnatan')} (Desarrollo). Revísalo con «Ver error documentado» antes de que Calidad escriba la prueba que lo reproduce. Si debe corregirlo otra persona, usa «Pedir cambios».`
+        : `Tiffanni escribió la spec y Carolina el diseño${pantallas}. Revísalos con «Ver spec y diseño» antes de que Calidad escriba las pruebas.`,
       opciones: [
         { id: 'aprobar', texto: 'Aprobar', accion: 'aprobar_paso' },
         { id: 'cambios', texto: 'Pedir cambios', accion: 'pedir_cambios' },
@@ -112,7 +119,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     };
     guardarCorrida({ ...c, motivoEspera: undefined }, { decisiones: [d] }, 'corrida.espera_aprobacion');
     publicador.publicar({ tipo: 'decision.nueva', decision: d });
-    hito(aprobacion.areaId, `La spec de la corrida ${num(c)} espera tu aprobación.`, 'IMPORTANTE');
+    hito(aprobacion.areaId, `${correccion ? 'La corrección' : 'La spec'} de la corrida ${num(c)} espera tu aprobación.`, 'IMPORTANTE');
   }
 
   /** Cierra un paso: guarda la corrida en su siguiente estado y lleva el trabajo al área siguiente. */
@@ -335,8 +342,10 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     fusion: async () => fallo('La fusión la decide Johan con el PR.'),
 
     /** Tiffanni escribe la spec leyendo el repositorio; la spec se guarda en la fábrica. */
+    /** La spec de Tiffanni o, en Corrección, el error que documenta Martín (con quién lo corrige). */
     async spec(x) {
-      const r = await x.agenteResponde(esquemaSpecIA, { uso: 'spec', instrucciones: 'spec', permitidas: LEER, extra: cambiosPedidos(x) });
+      const correccion = x.c.carrilId === 'correccion';
+      const r = await x.agenteResponde(esquemaSpecIA, { uso: correccion ? 'hallazgo' : 'spec', instrucciones: correccion ? 'hallazgo' : 'spec', permitidas: LEER, extra: cambiosPedidos(x) });
       return ok(r.resumen, { cambios: { spec: r.spec, especialista: r.especialista } });
     },
 
@@ -393,16 +402,22 @@ export function crearTrabajo(a: AyudantesTrabajo) {
      * propio commit. Desarrollo no puede cambiarlas (la fábrica lo revisa en cada implementación).
      */
     async pruebas(x) {
+      // En Corrección es una sola prueba: la que reproduce el error. Se queda para que no vuelva.
+      const correccion = x.c.carrilId === 'correccion';
       const base = await x.copias.cabeza(x.carpeta);
-      const a = await x.agenteResponde(esquemaImplIA, { uso: 'pruebas', instrucciones: 'pruebas', permitidas: ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR] });
+      const a = await x.agenteResponde(esquemaImplIA, { uso: 'pruebas', instrucciones: correccion ? 'prueba-error' : 'pruebas', permitidas: ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR] });
       const cambiados = await x.copias.cambiados(x.carpeta, base);
       const pruebas = cambiados.filter(esArchivoDePrueba);
       const otros = cambiados.filter((f) => !esArchivoDePrueba(f));
-      if (otros.length) { await x.copias.descartar(x.carpeta); return fallo(`Cambió archivos que no son pruebas (${otros.slice(0, 5).join(', ')}): en este paso solo van las pruebas de aceptación.`); }
-      if (!pruebas.length) return fallo('No escribió ninguna prueba de aceptación (archivos *.test.* o *.spec.*).');
+      if (otros.length) { await x.copias.descartar(x.carpeta); return fallo(`Cambió archivos que no son pruebas (${otros.slice(0, 5).join(', ')}): en este paso solo van ${correccion ? 'la prueba que reproduce el error' : 'las pruebas de aceptación'}.`); }
+      if (!pruebas.length) return fallo(`No escribió ${correccion ? 'la prueba que reproduce el error' : 'ninguna prueba de aceptación'} (archivos *.test.* o *.spec.*).`);
       const r = await x.suite(await x.config());
-      if (r.codigo === 0) { await x.copias.descartar(x.carpeta); return fallo('Las pruebas de aceptación ya pasan sin el cambio: no comprueban lo que pide la spec.'); }
-      const sha = await x.copias.guardar(x.carpeta, `test: agregar las pruebas de aceptación de la corrida ${numeroDeCorrida(x.c.id)}\n\n${a.resumen}`);
+      if (r.codigo === 0) {
+        await x.copias.descartar(x.carpeta);
+        return fallo(correccion ? 'La prueba ya pasa sin la corrección: no reproduce el error.' : 'Las pruebas de aceptación ya pasan sin el cambio: no comprueban lo que pide la spec.');
+      }
+      const n = numeroDeCorrida(x.c.id);
+      const sha = await x.copias.guardar(x.carpeta, `${correccion ? `test: reproducir el error de la corrida ${n}` : `test: agregar las pruebas de aceptación de la corrida ${n}`}\n\n${a.resumen}`);
       if (!sha) return fallo('Las pruebas no quedaron en un commit.');
       return ok(a.resumen, { archivos: pruebas, commit: sha, cambios: { commitPrueba: sha, archivosPrueba: pruebas } });
     },
@@ -501,7 +516,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
           .map((g) => `- **${nombre(g.agenteId)}** ${accionDePaso(g.pasoId)}: ${g.resumen}${g.commit ? ` (\`${g.commit}\`)` : ''}`);
         const cuerpo = [
           r.resumen.trim(),
-          `## Spec\n\n${x.c.spec?.trim() || '—'}`,
+          `## ${x.c.carrilId === 'correccion' ? 'Error documentado' : 'Spec'}\n\n${x.c.spec?.trim() || '—'}`,
           ...(x.c.diseno ? [`## Diseño\n\n${x.c.diseno.trim()}${x.c.pantallas?.length ? `\n\nPantallas de Stitch (guardadas en la fábrica, no en el repositorio): ${x.c.pantallas.map((s) => s.titulo).join(', ')}.` : ''}`] : []),
           ...(x.c.plan ? [`## Plan técnico\n\n${x.c.plan.trim()}`] : []),
           `## Pasos de la corrida\n\n${pasos.join('\n') || '—'}`,

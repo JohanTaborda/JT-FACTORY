@@ -446,12 +446,14 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
       </div>
     );
   } else if (d.tipo === 'aprobar_spec' && d.corridaId) {
-    // Aprobar spec: primero se lee la spec y el diseño (con las pantallas de Stitch).
+    // Aprobar spec: primero se lee la spec y el diseño (con las pantallas de Stitch). En Corrección,
+    // el error que documentó Martín (la tarjeta viene de Auditoría).
     const corridaId = d.corridaId;
+    const correccion = d.areaOrigenId === 'auditoria';
     botones = (
       <div className="mt-2.5 space-y-1.5">
         <Button size="sm" onClick={() => useUi.getState().abrirDocumento(corridaId)} className={cn('h-8 w-full text-[11.5px] font-semibold', SECUNDARIO)}>
-          <FileCheck2 /> Ver spec y diseño
+          <FileCheck2 /> {correccion ? 'Ver error documentado' : 'Ver spec y diseño'}
         </Button>
         <div className="flex gap-1.5">{d.opciones.map((o, i) => opcion(o, claseDe(o, i)))}</div>
       </div>

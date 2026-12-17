@@ -17,6 +17,16 @@ export interface RutasCarriles {
 const PANTALLA = /^pantalla-\d{1,2}\.png$/;
 const CORRIDA = /^c-\d{1,6}$/;
 
+/** Qué está mal en la petición, dicho para Johan: el campo que falló, no siempre el texto. */
+function errorDePeticion(issues: { path: PropertyKey[]; message: string }[], cuerpo: unknown): string {
+  const campo = String(issues[0]?.path[0] ?? 'texto');
+  const valor = (cuerpo as Record<string, unknown> | null)?.[campo];
+  if (campo === 'carrilId') return `La oficina no reconoce el carril «${String(valor).slice(0, 40)}».`;
+  if (campo === 'repo') return 'El repositorio va como dueño/nombre.';
+  if (campo === 'modo') return 'El pedido no dice si es algo nuevo o un ajuste.';
+  return 'Escribe qué necesitas (hasta 4000 caracteres).';
+}
+
 export function registrarRutasCarriles(api: FastifyInstance, carriles: RutasCarriles) {
   api.get('/api/repos', async () => ({ repos: carriles.repos() }));
 
@@ -30,7 +40,7 @@ export function registrarRutasCarriles(api: FastifyInstance, carriles: RutasCarr
 
   api.post('/api/peticiones', async (req, reply) => {
     const cuerpo = esquemaPeticion.safeParse(req.body);
-    if (!cuerpo.success) return reply.code(400).send({ error: 'Escribe qué necesitas (hasta 4000 caracteres).' });
+    if (!cuerpo.success) return reply.code(400).send({ error: errorDePeticion(cuerpo.error.issues, req.body) });
     try {
       return reply.code(201).send(carriles.recibir(cuerpo.data));
     } catch (e) {

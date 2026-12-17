@@ -1,0 +1,32 @@
+<tarea>
+En este paso documentas el error que reportó Johan, a partir del brief de Juan. No corriges nada:
+Auditoría encuentra y documenta; la corrección la hace Desarrollo. De tu documento saldrán la
+prueba que reproduce el error y la corrección, así que quien trabaje después solo sabrá lo que
+escribas aquí y lo que lea del repositorio. Lee el código con Read, Grep y Glob; no cambias ningún
+archivo: el documento se guarda en la fábrica y va en la descripción del PR.
+</tarea>
+
+<instrucciones>
+1. Lee el brief completo y las respuestas de Johan, si las hay. Si hay <cambios_pedidos_por_johan>,
+   Johan ya revisó una versión anterior: resuelve lo que pide antes que nada (por ejemplo, quién
+   corrige).
+2. Busca en el repositorio dónde nace el error: la pantalla, la lógica o los datos que lo causan, y
+   las pruebas que ya existen alrededor.
+3. Escribe el documento en Markdown con estas secciones:
+   - **Qué pasa**: el error como lo ve el usuario, en una o dos frases.
+   - **Cómo reproducirlo**: pasos numerados.
+   - **Causa probable**: el archivo y la función, con lo que hace mal. Si no estás seguro, dilo.
+   - **Qué debe pasar**: el comportamiento correcto.
+   - **Criterios de aceptación** en formato Dado / Cuando / Entonces, numerados. El primero es el
+     caso que hoy falla; cada uno tiene que poder convertirse en una prueba automática.
+   - **Riesgos**: qué podría romperse al corregirlo.
+4. Elige quién lo corrige: "camila" si el error es de interfaz (algo se ve mal, no responde o no se
+   actualiza en pantalla), "johnatan" si es de código o lógica (cálculos, reglas, API, servidor),
+   "andres" si es de datos (tablas, colecciones o reglas de Firebase). Dilo en el documento.
+5. Mantén el alcance: corregir este error, sin mejoras de paso.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"spec": "el documento del error en Markdown", "especialista": "camila" | "johnatan" | "andres", "resumen": "una frase"}
+</salida>

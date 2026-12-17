@@ -45,7 +45,7 @@ const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 export const esquemaPeticion = z.object({
   texto: z.string().trim().min(1).max(4000),
   modo: z.enum(['nuevo', 'ajuste']),
-  carrilId: z.enum(['nueva_funcion', 'ajuste', 'investigar', 'campana']).optional(),
+  carrilId: z.enum(['nueva_funcion', 'ajuste', 'correccion', 'investigar', 'campana']).optional(),
   repo: z.string().regex(REPO, 'El repositorio va como dueño/nombre.').optional(),
   revisar: z.boolean().default(false),
 });

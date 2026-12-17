@@ -24,7 +24,8 @@
     "diseno": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" },
     "pruebas": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" },
     "plan": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
-    "seguridad": { "modelo": "claude-opus-5-5", "esfuerzo": "high", "respaldo": ["claude-sonnet-5-5"] }
+    "seguridad": { "modelo": "claude-opus-5-5", "esfuerzo": "high", "respaldo": ["claude-sonnet-5-5"] },
+    "hallazgo": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" }
   },
   "presupuesto": {
     "sistema": 1200,
