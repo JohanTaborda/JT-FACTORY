@@ -44,6 +44,13 @@ describe('configuración del entorno', () => {
     }
   });
 
+  it('VISTA_PREVIA_PUERTO: 5180 por defecto, distinto de PORT y de PUERTO_WEBHOOKS', () => {
+    expect(validarEntorno(MINIMO).VISTA_PREVIA_PUERTO).toBe(5180);
+    expect(validarEntorno({ ...MINIMO, VISTA_PREVIA_PUERTO: '5190' }).VISTA_PREVIA_PUERTO).toBe(5190);
+    expect(() => validarEntorno({ ...MINIMO, VISTA_PREVIA_PUERTO: '3001' })).toThrow(/VISTA_PREVIA_PUERTO/);
+    expect(() => validarEntorno({ ...MINIMO, VISTA_PREVIA_PUERTO: 'abc' })).toThrow(/VISTA_PREVIA_PUERTO/);
+  });
+
   it('CORRIDAS_DIR: opcional; con valor, la carpeta absoluta de las corridas', () => {
     expect(validarEntorno(MINIMO).CORRIDAS_DIR).toBeUndefined();
     const dir = resolve('/fabrica-corridas');

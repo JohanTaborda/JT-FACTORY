@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { argsDocker, recortar } from './docker';
+import { argsDocker, argsVista, recortar } from './docker';
 
 describe('Docker para los comandos de los agentes', () => {
   it('monta solo la carpeta de la corrida, node_modules en su volumen y nada del entorno del PC', () => {
@@ -18,5 +18,18 @@ describe('Docker para los comandos de los agentes', () => {
     const r = recortar('x'.repeat(30) + 'FIN', 10);
     expect(r.endsWith('xxxxxxxFIN')).toBe(true);
     expect(r).toMatch(/se omitieron 23 caracteres/);
+  });
+});
+
+describe('Docker para la vista previa de la pantalla de Proyectos', () => {
+  it('corre en segundo plano, solo en 127.0.0.1, con la carpeta montada y sin variables del PC', () => {
+    const args = argsVista({ nombre: 'jtf-vista', carpeta: 'C:/corridas/tienda/proyecto', imagen: 'node:24-bookworm', comando: 'npm ci && npx vite --port 5180', volumen: 'jtf-p-tienda-nm', puerto: 5180 });
+    expect(args.slice(0, 4)).toEqual(['run', '-d', '--name', 'jtf-vista']);
+    expect(args).toContain('127.0.0.1:5180:5180');
+    expect(args.join(' ')).toContain('-v C:/corridas/tienda/proyecto:/trabajo -v jtf-p-tienda-nm:/trabajo/node_modules');
+    expect(args.slice(-4)).toEqual(['node:24-bookworm', 'sh', '-c', 'npm ci && npx vite --port 5180']);
+    // Ninguna variable de entorno del PC: solo las que no son secretas.
+    const variables = args.flatMap((a, i) => (args[i - 1] === '-e' ? [a.split('=')[0]] : []));
+    expect(variables).toEqual(['NODE_ENV']);
   });
 });

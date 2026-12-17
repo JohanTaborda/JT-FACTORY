@@ -103,13 +103,15 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
   const monitor = crearMonitorClaude({ almacen, publicador, reloj, alertas: ALERTAS, ia, modelos: MODELOS, estado: github.estado, apiKey: false, tokenFecha: '2026-12-16' });
   const sincronizados: number[] = [];
   const procesados: PrRemoto[] = [];
+  const antesDeLimpiar: string[] = [];
   const carriles = crearCarriles({
     ...deps, ia, monitor, copias, contenedor, prs, stitch, archivos, carriles: [o.carril ?? AJUSTE], modelos: MODELOS, personajes: PERSONAJES,
     promptTrabajo: 'Trabajas en JT Factory. Eres {{nombre}}, {{cargo}}.', instruccionesBrief: '<tarea>Arma el brief.</tarea>', instruccionesPasos: INSTRUCCIONES,
     carpetaSinRepo: 'C:/fabrica/trabajo', sincronizar: () => sincronizados.push(1), procesarPr: (pr) => procesados.push(pr),
+    antesDeLimpiar: async (id) => { antesDeLimpiar.push(id); },
   });
   const despachar = crearDespacharDecision({ ...deps, acciones: carriles.acciones });
-  return { almacen, publicador, ia, copias, contenedor, prs, stitch, archivos, carriles, despachar, sincronizados, procesados };
+  return { almacen, publicador, ia, copias, contenedor, prs, stitch, archivos, carriles, despachar, sincronizados, procesados, antesDeLimpiar };
 }
 
 const pedido = { texto: 'Mostrar el envío gratis en el carrito', modo: 'ajuste' as const, repo: 'JohanTaborda/tienda', revisar: false };
@@ -176,6 +178,8 @@ describe('carril Ajuste de punta a punta', () => {
     expect(corrida(s)).toMatchObject({ estado: 'terminada', fin: '2026-12-16T10:00', limpia: true });
     expect(s.copias.borradas).toEqual([c.carpeta]);
     expect(s.contenedor.volumenesBorrados).toEqual(['jtf-c-1-nm']);
+    // Antes de borrar se detiene la vista previa de esa corrida, si es la que está abierta.
+    expect(s.antesDeLimpiar).toEqual(['c-1']);
     expect(s.copias.proyectos).toEqual(['JohanTaborda/tienda']);
     expect(s.prs!.ramasBorradas).toEqual([]);
   });

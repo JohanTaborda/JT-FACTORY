@@ -44,9 +44,12 @@ const esquema = z.object({
   DIR_RESPALDOS: z.string().optional(),
   /** Carpeta de las copias de trabajo de las corridas (fase 11): una por proyecto y, dentro, una por corrida. */
   CORRIDAS_DIR: z.string().refine(isAbsolute, 'CORRIDAS_DIR debe ser una ruta absoluta (por ejemplo, C:\Users\Johan\fabrica-corridas).').optional(),
+  /** Puerto del PC (solo 127.0.0.1) donde se ve la vista previa de la pantalla de Proyectos. */
+  VISTA_PREVIA_PUERTO: z.coerce.number({ error: 'VISTA_PREVIA_PUERTO debe ser un número de puerto.' }).int().min(1024).max(65535).default(5180),
   /** Carpeta de Claude Code de la fábrica en el servidor (la define el servicio de systemd). */
   CLAUDE_CONFIG_DIR: z.string().optional(),
 }).refine((c) => c.PUERTO_WEBHOOKS !== c.PORT, { path: ['PUERTO_WEBHOOKS'], message: 'PUERTO_WEBHOOKS debe ser distinto de PORT.' })
+  .refine((c) => c.VISTA_PREVIA_PUERTO !== c.PORT && c.VISTA_PREVIA_PUERTO !== c.PUERTO_WEBHOOKS, { path: ['VISTA_PREVIA_PUERTO'], message: 'VISTA_PREVIA_PUERTO debe ser distinto de PORT y de PUERTO_WEBHOOKS.' })
   .transform((c) => ({ ...c, DIR_RESPALDOS: c.DIR_RESPALDOS ?? (c.NODE_ENV === 'production' ? RESPALDOS_PRODUCCION : resolve(DATA, 'respaldos')) }));
 
 export type Entorno = z.infer<typeof esquema>;

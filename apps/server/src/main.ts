@@ -4,13 +4,14 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { crearCarriles } from './application/carriles/carriles';
+import { crearProyectos } from './application/proyectos';
 import { crearConsultas } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearAsistente } from './application/ia/asistente';
 import { crearMonitorClaude } from './application/ia/monitor-claude';
 import { crearMonitorGithub } from './application/monitor-github';
 import { crearProcesarEventoPr, type ProcesarEventoPr } from './application/procesar-evento-pr';
-import { crearContenedorDocker } from './adapters/out/docker/docker';
+import { crearContenedorDocker, crearVistaPreviaDocker } from './adapters/out/docker/docker';
 import { crearPrsGithub } from './adapters/out/github/prs';
 import { crearStitch } from './adapters/out/stitch/stitch';
 import { crearArchivosCorrida } from './adapters/out/archivos/disco';
@@ -92,9 +93,14 @@ const sincronizarGithub = config.GITHUB_TOKEN
 // Carriles (fase 11): la cola, las copias de trabajo en CORRIDAS_DIR, el brief de Juan, los pasos
 // de las áreas con Docker y el PR con el token de los agentes.
 mkdirSync(config.carpetaSinRepo, { recursive: true });
+const copias = config.CORRIDAS_DIR ? crearCopiasGit({ dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN, tokenEscritura: config.GITHUB_TOKEN_AGENTES || undefined }) : null;
+// Pantalla de Proyectos de Gerencia (fase 11, parte 4): una vista previa a la vez, en Docker, con
+// el modo de ejemplo del proyecto y sin tokens. Al arrancar se borra la que haya quedado de antes.
+const proyectos = crearProyectos({ ...deps, copias, vista: crearVistaPreviaDocker(), puerto: config.VISTA_PREVIA_PUERTO });
+void proyectos.limpiar();
 const carriles = crearCarriles({
   ...deps, ia, monitor: monitorClaude, modelos: config.modelos, personajes: config.personajesIA, carriles: config.carriles,
-  copias: config.CORRIDAS_DIR ? crearCopiasGit({ dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN, tokenEscritura: config.GITHUB_TOKEN_AGENTES || undefined }) : null,
+  copias,
   contenedor: crearContenedorDocker(),
   prs: config.GITHUB_TOKEN_AGENTES ? crearPrsGithub(config.GITHUB_TOKEN_AGENTES) : null,
   stitch: config.STITCH_API_KEY ? crearStitch({ clave: config.STITCH_API_KEY }) : null,
@@ -104,6 +110,7 @@ const carriles = crearCarriles({
   alCambiarAcceso: revisarAlertas,
   sincronizar: () => { void sincronizarGithub?.().catch(() => {}); },
   procesarPr: (pr) => procesar({ tipo: 'pr', pr }),
+  antesDeLimpiar: (corridaId) => proyectos.alLimpiarCorrida(corridaId),
 });
 alCambiarPrs = (prs) => carriles.alCambiarPrs(prs);
 carriles.retomar();
@@ -133,6 +140,7 @@ const { app } = crearServidor({
     },
   },
   carriles,
+  proyectos,
   log: true,
 });
 const detener = sincronizarGithub
@@ -178,6 +186,7 @@ const cerrar = async () => {
   clearInterval(bombeo);
   detener();
   detenerTareas();
+  await proyectos.limpiar();
   await Promise.all([app.close(), webhooks.close()]);
   almacen.cerrar();
   process.exit(0);

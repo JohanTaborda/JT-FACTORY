@@ -5,6 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { EjecucionContenedor, PuertoContenedor } from '../../../ports/contenedor';
+import type { ArranqueVista, PuertoVistaPrevia } from '../../../ports/vista-previa';
 
 const ejecutarArchivo = promisify(execFile);
 /** Lo que se guarda de la salida de un comando (el final, que es donde están los errores). */
@@ -26,18 +27,42 @@ export function argsDocker(e: EjecucionContenedor, nombre: string): string[] {
   ];
 }
 
+/**
+ * Argumentos de `docker run` para la vista previa: en segundo plano, con el puerto publicado solo en
+ * 127.0.0.1 y sin variables del PC (ningún token, ni el .env). No lleva --rm, para poder leer la
+ * salida si se detiene; detener() lo borra.
+ */
+export function argsVista(a: ArranqueVista): string[] {
+  return [
+    'run', '-d', '--name', a.nombre,
+    '--memory', '4g', '--cpus', '2', '--pids-limit', '1024',
+    '--security-opt', 'no-new-privileges',
+    '-p', `127.0.0.1:${a.puerto}:${a.puerto}`,
+    '-v', `${a.carpeta}:/trabajo`,
+    '-v', `${a.volumen}:/trabajo/node_modules`,
+    '-w', '/trabajo',
+    '-e', 'NODE_ENV=development',
+    a.imagen, 'sh', '-c', a.comando,
+  ];
+}
+
 /** Recorta una salida larga dejando el final, con un aviso. */
 export const recortar = (texto: string, max = MAX_SALIDA) =>
   texto.length > max ? `[… se omitieron ${texto.length - max} caracteres del inicio]\n${texto.slice(-max)}` : texto;
+
+/** Entorno mínimo para el cliente de Docker: nada de los tokens del .env. */
+function entornoDocker() {
+  const env = { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '', USERPROFILE: process.env.USERPROFILE ?? '', HOME: process.env.HOME ?? '', DOCKER_HOST: process.env.DOCKER_HOST ?? '' };
+  for (const k of Object.keys(env) as (keyof typeof env)[]) if (!env[k]) delete env[k];
+  return env;
+}
 
 export function crearContenedorDocker(): PuertoContenedor {
   return {
     ejecutar(e) {
       const nombre = `jtf-${randomUUID().slice(0, 12)}`;
       return new Promise((resolver) => {
-        // Entorno mínimo para el cliente de Docker: nada de los tokens del .env.
-        const env = { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '', USERPROFILE: process.env.USERPROFILE ?? '', HOME: process.env.HOME ?? '', DOCKER_HOST: process.env.DOCKER_HOST ?? '' };
-        for (const k of Object.keys(env) as (keyof typeof env)[]) if (!env[k]) delete env[k];
+        const env = entornoDocker();
         const hijo = spawn('docker', argsDocker(e, nombre), { env, windowsHide: true });
         let salida = '';
         let agotado = false;
@@ -61,6 +86,40 @@ export function crearContenedorDocker(): PuertoContenedor {
 
     async borrarVolumen(nombre) {
       await ejecutarArchivo('docker', ['volume', 'rm', '-f', nombre], { windowsHide: true }).catch(() => {});
+    },
+  };
+}
+
+/** La vista previa de la pantalla de Proyectos en Docker. */
+export function crearVistaPreviaDocker(): PuertoVistaPrevia {
+  const docker = (args: string[], timeout = 60_000) => ejecutarArchivo('docker', args, { env: entornoDocker(), windowsHide: true, timeout, maxBuffer: 5 * 1024 * 1024 });
+  return {
+    async arrancar(a) {
+      await docker(['rm', '-f', a.nombre]).catch(() => {});
+      try {
+        await docker(argsVista(a), 300_000);
+      } catch (e) {
+        throw new Error((e as { stderr?: string }).stderr?.toString().trim() || (e instanceof Error ? e.message : String(e)));
+      }
+    },
+    async detener(nombre) {
+      await docker(['rm', '-f', nombre]).catch(() => {});
+    },
+    async corriendo(nombre) {
+      const r = await docker(['inspect', '-f', '{{.State.Running}}', nombre]).catch(() => null);
+      return r?.stdout.toString().trim() === 'true';
+    },
+    async salida(nombre) {
+      const r = await docker(['logs', '--tail', '40', nombre]).catch(() => null);
+      return r ? recortar(`${r.stdout.toString()}${r.stderr.toString()}`, 4000) : '';
+    },
+    async responde(puerto) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${puerto}/`, { signal: AbortSignal.timeout(2000), redirect: 'manual' });
+        return r.status > 0 && r.status < 500;
+      } catch {
+        return false;
+      }
     },
   };
 }

@@ -13,6 +13,8 @@ Grep y Glob); no cambias archivos.
    comentarios, pero no bloquean.
 4. Si no lo apruebas, escribe en "comentarios" qué hay que cambiar, en una lista concreta con
    archivo y motivo: la corrida vuelve a Desarrollo con ese texto.
+5. Si el proyecto tiene fabrica.json con "vistaPrevia", revisa que el cambio no la rompa y que el
+   modo de ejemplo siga sin credenciales ni servicios reales.
 </instrucciones>
 
 <salida>
