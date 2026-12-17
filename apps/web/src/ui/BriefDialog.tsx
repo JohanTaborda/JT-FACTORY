@@ -2,7 +2,7 @@
 // supuestos, preguntas y el brief completo con sus etiquetas XML. Si Johan activó "Revisar
 // brief antes de enviar", el brief se puede editar antes de que llegue al área.
 import { useEffect, useState, type ReactNode } from 'react';
-import { CheckCircle2, FileCode2, ListChecks, MessageCircleQuestion, Route, Send } from 'lucide-react';
+import { CheckCircle2, FileCode2, ListChecks, Loader2, MessageCircleQuestion, Route, Send } from 'lucide-react';
 import type { Brief } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,6 +13,7 @@ import { accionDePaso, carrilPorId, pasoPorId } from '@/carriles';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { enviarBriefRevisado, responderPreguntas, seguirConSupuestos } from '@/net/api';
+import { DEMOSTRACION } from '@/net/modo';
 import { EtiquetaArea } from './DecisionCards';
 
 const ESTADO: Record<Brief['estado'], { texto: string; clase: string }> = {
@@ -45,13 +46,25 @@ export function BriefDialog() {
   const areaNombre = useMundo((s) => s.areas.find((a) => a.id === peticion?.areaDestinoId)?.nombre ?? '');
   const [respuestas, setRespuestas] = useState<string[]>([]);
   const [prompt, setPrompt] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const corrida = useMundo((s) => s.corridas.find((c) => c.peticionId === id));
 
+  // Al abrir otra petición, o cuando llega el brief que Juan estaba armando.
   useEffect(() => {
     setRespuestas(brief?.preguntas.map(() => '') ?? []);
     setPrompt(brief?.prompt ?? '');
-    // Solo al abrir otra petición.
+    setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, !!brief, brief?.version]);
+
+  /** Una acción del brief: el cambio llega por WebSocket; si falla, se muestra el motivo. */
+  const accion = async (hacer: () => Promise<string | null>) => {
+    setEnviando(true);
+    setError(null);
+    setError(await hacer());
+    setEnviando(false);
+  };
 
   const cerrar = () => useUi.getState().abrirBrief(null);
 
@@ -59,6 +72,25 @@ export function BriefDialog() {
     <Dialog open={!!peticion} onOpenChange={(v) => !v && cerrar()}>
       <DialogContent onEscapeKeyDown={(e) => e.stopPropagation()}
         className="dark max-w-[760px] border-white/10 bg-neutral-900/95 text-neutral-100 backdrop-blur-md sm:max-w-[760px]">
+        {peticion && !brief && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="text-[16px]">Brief de Juan: «{peticion.texto}»</DialogTitle>
+              <DialogDescription className="text-neutral-400">
+                {corrida?.estado === 'fallida' ? `No se pudo armar el brief: ${corrida.error ?? 'Juan no respondió.'}`
+                  : corrida?.estado === 'en_curso' ? 'Juan está leyendo la petición y el repositorio para armar el brief.'
+                  : corrida?.motivoEspera ?? 'La petición espera en la cola para que Juan arme el brief.'}
+              </DialogDescription>
+            </DialogHeader>
+            {corrida?.estado === 'en_curso' && (
+              <div className="flex items-center gap-2 text-[12px] text-neutral-300"><Loader2 className="size-4 animate-spin" /> Armando el brief… puedes cerrar esta ventana: te avisa en la bandeja si tiene preguntas.</div>
+            )}
+            {corrida?.error && corrida.estado !== 'fallida' && <p className="text-[11.5px] text-amber-200">Último intento: {corrida.error}</p>}
+            <div className="flex justify-end border-t border-white/10 pt-3">
+              <Button variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cerrar</Button>
+            </div>
+          </>
+        )}
         {peticion && brief && (
           <>
             <DialogHeader>
@@ -75,10 +107,12 @@ export function BriefDialog() {
             </DialogHeader>
 
             <div className="max-h-[62vh] space-y-4 overflow-y-auto pr-1">
-              <p className="rounded-md bg-amber-400/10 px-2.5 py-1.5 text-[11.5px] text-amber-100 ring-1 ring-amber-300/25">
-                Brief de ejemplo (Delta Airlines) para ver cómo se ve el panel. Tu petición va por el carril{' '}
-                <b>{carrilPorId[peticion.carrilId].nombre}</b> a <b>{areaNombre}</b>; en la fase 11 Juan arma el brief real con ella.
-              </p>
+              {DEMOSTRACION && (
+                <p className="rounded-md bg-amber-400/10 px-2.5 py-1.5 text-[11.5px] text-amber-100 ring-1 ring-amber-300/25">
+                  Brief de ejemplo (Delta Airlines) del modo Demostración. Tu petición va por el carril{' '}
+                  <b>{carrilPorId[peticion.carrilId].nombre}</b> a <b>{areaNombre}</b>.
+                </p>
+              )}
               {(peticion.repo || peticion.archivos.length > 0) && (
                 <p className="text-[11.5px] text-neutral-400">
                   Material: {[peticion.repo && `repositorio ${peticion.repo}`, ...peticion.archivos.map((a) => a.nombre)].filter(Boolean).join(' · ')}
@@ -141,26 +175,27 @@ export function BriefDialog() {
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
+              {error && <span className="mr-auto text-[11.5px] text-red-300" role="alert">{error}</span>}
               {brief.estado === 'esperando_respuestas' && (
                 <>
                   <Button variant="ghost" className="text-neutral-300 ring-1 ring-white/15 hover:bg-white/10 hover:text-white"
-                    onClick={() => seguirConSupuestos(peticion.id)}>
+                    disabled={enviando} onClick={() => void accion(() => seguirConSupuestos(peticion.id))}>
                     Seguir con los supuestos
                   </Button>
-                  <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={!respuestas.some((r) => r.trim())}
-                    onClick={() => responderPreguntas(peticion.id, respuestas)}>
+                  <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={enviando || !respuestas.some((r) => r.trim())}
+                    onClick={() => void accion(() => responderPreguntas(peticion.id, respuestas))}>
                     <Send /> Responder y enviar
                   </Button>
                 </>
               )}
               {brief.estado === 'en_revision' && (
-                <Button className="bg-emerald-500 text-white hover:bg-emerald-400" onClick={() => enviarBriefRevisado(peticion.id, prompt)}>
+                <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={enviando || !prompt.trim()} onClick={() => void accion(() => enviarBriefRevisado(peticion.id, prompt))}>
                   <Send /> Enviar al área
                 </Button>
               )}
               {brief.estado === 'enviado' && (
                 <span className="flex items-center gap-1.5 text-[12px] text-emerald-300">
-                  <CheckCircle2 className="size-4" /> Juan lo entregó al área. Sigue su avance en la actividad.
+                  <CheckCircle2 className="size-4" /> Juan lo entregó al área.{!DEMOSTRACION && ' El paso siguiente llega en la parte 2 de la fase 11.'}
                 </span>
               )}
               <Button variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cerrar</Button>

@@ -1,6 +1,6 @@
 // Puerto de almacenamiento: guardar y leer el estado de la fábrica. Es síncrono, como SQLite:
 // cada evento se procesa entero (leer, decidir y guardar) sin mezclarse con otro.
-import type { Conversacion, Decision, Junta, LineaActividad, Memoria, PullRequest } from '@jt/shared';
+import type { Conversacion, Corrida, Decision, Junta, LineaActividad, Memoria, Peticion, PullRequest } from '@jt/shared';
 import type { RegistroConsumo } from '../domain/ia/consumo';
 
 export interface EventoGuardado {
@@ -28,6 +28,8 @@ export interface CambiosAlmacen {
   memorias?: Memoria[];
   juntas?: Junta[];
   consumo?: RegistroConsumo[];
+  peticiones?: Peticion[];
+  corridas?: Corrida[];
   /** Ajustes del servidor por clave (por ejemplo, la última verificación de Claude). */
   ajustes?: Record<string, unknown>;
   /**
@@ -59,6 +61,11 @@ export interface Almacen {
   /** Las llamadas a Claude desde una fecha (Bogotá). */
   leerConsumo(desde: string): RegistroConsumo[];
   leerAjuste<T>(clave: string): T | null;
+  /** Peticiones a la oficina, la más reciente primero. */
+  leerPeticiones(limite: number): Peticion[];
+  leerPeticion(id: string): Peticion | null;
+  /** Corridas abiertas (en cola, en curso o esperando a Johan) y las últimas cerradas. */
+  leerCorridas(limiteCerradas: number): Corrida[];
   /** Hace una consulta mínima; lanza un error si la base no contesta (para /salud). */
   comprobar(): void;
   /** Guarda todo en una sola transacción: o entra completo o no entra. */

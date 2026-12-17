@@ -4,7 +4,7 @@
 import type { AccionDecision, TipoDecision } from './modelo';
 
 /** Acciones que ya ejecutan su caso de uso en el servidor. */
-export const ACCIONES_CONECTADAS: readonly AccionDecision[] = ['archivar', 'atender'];
+export const ACCIONES_CONECTADAS: readonly AccionDecision[] = ['archivar', 'atender', 'responder_brief', 'seguir_con_supuestos'];
 
 /** Una acción que todavía no se puede ejecutar: la fase en que llega y por qué. */
 export interface AccionPendiente {

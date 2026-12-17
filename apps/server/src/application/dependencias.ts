@@ -21,4 +21,6 @@ export interface DepsConsultas {
   costos: Costos;
   /** Estado de las conexiones del servidor, para la insignia. */
   servidor: () => EstadoServidor;
+  /** Lo que hace cada persona ahora en su corrida (la burbuja), por id. */
+  ahora?: () => Record<string, string>;
 }

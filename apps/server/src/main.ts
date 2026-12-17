@@ -2,7 +2,8 @@
 // webhooks, los respaldos, Healthchecks y las tareas periódicas) con los casos de uso. Es el único
 // lugar que conoce a todos.
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { crearCarriles } from './application/carriles/carriles';
 import { crearConsultas } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearAsistente } from './application/ia/asistente';
@@ -25,6 +26,7 @@ import { crearAvisoHealthchecks } from './adapters/out/healthchecks/healthchecks
 import { relojReal } from './adapters/out/reloj';
 import { crearRespaldosEnCarpeta } from './adapters/out/respaldos/carpeta';
 import { crearAlmacenSqlite } from './adapters/out/sqlite/almacen';
+import { crearCopiasGit } from './adapters/out/copias/git';
 import { TiempoRealWs } from './adapters/out/ws/tiempo-real';
 import { cargarConfig } from './config';
 
@@ -67,13 +69,25 @@ const asistente = crearAsistente({
   monitor: monitorClaude, alCambiarAcceso: revisarAlertas,
 });
 asistente.alArrancar();
+
+// Carriles (fase 11): la cola, las copias de trabajo en CORRIDAS_DIR y el brief de Juan.
+mkdirSync(config.carpetaSinRepo, { recursive: true });
+const carriles = crearCarriles({
+  ...deps, ia, monitor: monitorClaude, modelos: config.modelos, personajes: config.personajesIA, carriles: config.carriles,
+  copias: config.CORRIDAS_DIR ? crearCopiasGit({ dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN }) : null,
+  promptTrabajo: config.promptTrabajo, instruccionesBrief: config.instruccionesBrief, carpetaSinRepo: config.carpetaSinRepo,
+  alCambiarAcceso: revisarAlertas,
+});
+carriles.retomar();
+// Cada minuto se revisa la cola: el plan se renueva el lunes, vuelve el token o termina una corrida.
+const bombeo = setInterval(() => carriles.bombear(), 60_000);
 const adminHash = config.ADMIN_PASSWORD_HASH;
 const salud = crearSalud({ almacen, version: config.version });
 const carpetaWeb = config.carpetaWeb && existsSync(config.carpetaWeb) ? config.carpetaWeb : undefined;
 
 const { app } = crearServidor({
-  consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos, servidor: monitor.servidor }),
-  despacharDecision: crearDespacharDecision(deps),
+  consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos, servidor: monitor.servidor, ahora: carriles.ahora }),
+  despacharDecision: crearDespacharDecision({ ...deps, acciones: carriles.acciones }),
   iniciarSesion: crearIniciarSesion({ reloj: relojReal, verificar: (c) => verificarHash(c, adminHash) }),
   procesarEventoGithub: recibirAviso,
   secretoSesion: config.SESSION_SECRET,
@@ -90,6 +104,7 @@ const { app } = crearServidor({
       return servidor;
     },
   },
+  carriles,
   log: true,
 });
 const detener = config.GITHUB_TOKEN
@@ -124,6 +139,7 @@ const detenerTareas = iniciarTareasServidor({
   avisar: (m) => app.log.warn(m),
 });
 if (!config.HEALTHCHECK_URL) app.log.info('Aviso de vida desactivado (falta HEALTHCHECK_URL).');
+if (!config.CORRIDAS_DIR) app.log.warn('Falta CORRIDAS_DIR en el .env: los pedidos con repositorio no se aceptan.');
 
 // La conexión con Claude se comprueba al arrancar solo si la última verificación tiene más de
 // 12 horas (tsx watch reinicia con cada cambio y cada verificación es una llamada).
@@ -132,6 +148,7 @@ void monitorClaude.alArrancar()
   .catch((e) => app.log.warn(`Claude: no se pudo verificar la conexión (${e instanceof Error ? e.message : String(e)}).`));
 
 const cerrar = async () => {
+  clearInterval(bombeo);
   detener();
   detenerTareas();
   await Promise.all([app.close(), webhooks.close()]);

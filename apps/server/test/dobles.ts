@@ -1,5 +1,5 @@
 // Dobles de los puertos para probar los casos de uso en memoria, sin red ni base de datos.
-import type { Decision, Junta, LineaActividad, Memoria, MensajeMundo, PullRequest } from '@jt/shared';
+import type { Corrida, Decision, Junta, LineaActividad, Memoria, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
 import { msDe } from '@jt/shared';
 import type { PrRemoto } from '../src/domain/office/engine';
 import type { Almacen, CambiosAlmacen, ConversacionGuardada, EventoGuardado } from '../src/ports/almacen';
@@ -9,6 +9,7 @@ import { ErrorAccesoGit, type PuertoGit } from '../src/ports/git';
 import type { Publicador } from '../src/ports/publicador';
 import type { Reloj } from '../src/ports/reloj';
 import type { PuertoRespaldos } from '../src/ports/respaldos';
+import type { PuertoCopias } from '../src/ports/copias';
 import { AHORA } from './datos';
 
 export class AlmacenMemoria implements Almacen {
@@ -21,6 +22,8 @@ export class AlmacenMemoria implements Almacen {
   juntas: Junta[] = [];
   consumo: RegistroConsumo[] = [];
   ajustes: Record<string, unknown> = {};
+  peticiones: Peticion[] = [];
+  corridas: Corrida[] = [];
   guardados = 0;
   /** La base deja de contestar (para probar /salud). */
   roto = false;
@@ -45,6 +48,15 @@ export class AlmacenMemoria implements Almacen {
   }
   leerConsumo(desde: string) { return structuredClone(this.consumo.filter((r) => r.fecha >= desde)); }
   leerAjuste<T>(clave: string) { return (structuredClone(this.ajustes[clave]) as T | undefined) ?? null; }
+  leerPeticiones(limite: number) { return structuredClone([...this.peticiones].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, limite)); }
+  leerPeticion(id: string) { return structuredClone(this.peticiones.find((p) => p.id === id) ?? null); }
+  leerCorridas(limiteCerradas: number) {
+    const abierta = (c: Corrida) => c.estado === 'en_cola' || c.estado === 'en_curso' || c.estado === 'esperando_aprobacion';
+    return structuredClone([
+      ...this.corridas.filter(abierta).sort((a, b) => a.inicio.localeCompare(b.inicio)),
+      ...this.corridas.filter((c) => !abierta(c)).sort((a, b) => b.inicio.localeCompare(a.inicio)).slice(0, limiteCerradas),
+    ]);
+  }
   comprobar() { if (this.roto) throw new Error('base rota'); }
   guardar(c: CambiosAlmacen) {
     this.guardados++;
@@ -57,6 +69,8 @@ export class AlmacenMemoria implements Almacen {
     for (const x of c.juntas ?? []) this.juntas = [...this.juntas.filter((y) => y.id !== x.id), structuredClone(x)];
     this.consumo.push(...structuredClone(c.consumo ?? []));
     Object.assign(this.ajustes, structuredClone(c.ajustes ?? {}));
+    for (const x of c.peticiones ?? []) this.peticiones = [...this.peticiones.filter((y) => y.id !== x.id), structuredClone(x)];
+    for (const x of c.corridas ?? []) this.corridas = [...this.corridas.filter((y) => y.id !== x.id), structuredClone(x)];
     this.juntas = this.juntas.filter((j) => !c.borrar?.juntas?.includes(j.id));
     this.memorias = this.memorias.filter((m) => !c.borrar?.memorias?.includes(m.id));
     this.prs = this.prs.filter((p) => !c.borrar?.prs?.some((b) => b.repo === p.repo && b.numero === p.numero));
@@ -146,5 +160,17 @@ export class RespaldosFalsos implements PuertoRespaldos {
   async borrar(nombre: string) {
     if (this.fallaBorrar) throw this.fallaBorrar;
     this.archivos = this.archivos.filter((a) => a !== nombre);
+  }
+}
+
+/** Doble del puerto de copias: no clona nada; anota qué se pidió y puede fallar. */
+export class CopiasFalsas implements PuertoCopias {
+  preparadas: { repo: string; carpeta: string }[] = [];
+  falla: Error | null = null;
+  carpetaDe(repo: string, corridaId: string, resumen: string) { return `C:/corridas/${repo.split('/')[1]}/${corridaId}-${resumen.slice(0, 10)}`; }
+  async preparar(repo: string, carpeta: string) {
+    if (this.falla) throw this.falla;
+    this.preparadas.push({ repo, carpeta });
+    return carpeta;
   }
 }

@@ -14,6 +14,7 @@ import type { ResultadoDecision } from '../../../application/despachar-decision'
 import type { Salud } from '../../../application/salud';
 import type { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { registrarWebhookGithub, type ResultadoAviso } from '../webhooks/github';
+import { registrarRutasCarriles, type RutasCarriles } from './carriles';
 import { registrarRutasIA, type RutasIA } from './ia';
 
 export const COOKIE = 'jt_sesion';
@@ -38,6 +39,8 @@ export interface DepsServidor {
   carpetaWeb?: string;
   /** Chat, opinión y juntas con IA (fase 9). */
   ia?: RutasIA;
+  /** Peticiones, repositorios y brief de Juan (fase 11). */
+  carriles?: RutasCarriles;
   ahoraMs?: () => number;
   log?: boolean;
 }
@@ -130,6 +133,7 @@ export function crearServidor(deps: DepsServidor) {
     });
 
     if (deps.ia) registrarRutasIA(api, deps.ia, (m) => app.log.warn(m));
+    if (deps.carriles) registrarRutasCarriles(api, deps.carriles);
 
     api.get('/api/ws', { websocket: true }, (socket) => deps.tiempoReal.conectar(socket));
   });

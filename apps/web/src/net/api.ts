@@ -67,6 +67,15 @@ export async function cerrarSesion() {
  * WebSocket; devuelve el motivo si no se pudo (por ejemplo, una acción de una fase posterior).
  */
 export async function resolverDecision(id: string, opcionId: string, instruccion?: string): Promise<string | null> {
+  // Responder las preguntas de Juan (o revisar su brief) abre el brief de la petición: la tarjeta
+  // se resuelve cuando Johan lo envía desde ahí.
+  const d = s().decisiones.find((x) => x.id === id);
+  if (d?.opciones.find((o) => o.id === opcionId)?.accion === 'responder_brief') {
+    const peticionId = s().corridas.find((c) => c.id === d.corridaId)?.peticionId;
+    if (!peticionId) return 'No se encontró la petición de esta tarjeta.';
+    useUi.getState().abrirBrief(peticionId);
+    return null;
+  }
   if (DEMOSTRACION) {
     resolverDecisionEjemplo(id, opcionId, instruccion);
     return null;
@@ -386,6 +395,8 @@ export function carrilParaTexto(texto: string, modo: Peticion['modo']): CarrilId
 export interface PedidoNuevo {
   texto: string;
   carrilId: CarrilId;
+  /** Johan eligió el carril con un botón (si no, Juan decide). */
+  elegido: boolean;
   modo: Peticion['modo'];
   repo?: string;
   zip?: ArchivoAdjunto;
@@ -400,7 +411,25 @@ export interface PedidoNuevo {
  * De los adjuntos y del ZIP solo se guardan nombre, tipo y tamaño: no se sube ningún archivo.
  * Devuelve el id de la petición para mostrar su brief.
  */
-export function enviarPedido({ texto, carrilId, modo, repo, zip, archivos, revisar }: PedidoNuevo): string | null {
+export async function enviarPedido(pedido: PedidoNuevo): Promise<{ id: string } | { error: string }> {
+  if (!pedido.texto.trim()) return { error: 'Escribe qué necesitas.' };
+  if (DEMOSTRACION) {
+    const id = enviarPedidoEjemplo(pedido);
+    return id ? { id } : { error: 'No se pudo enviar.' };
+  }
+  // Juan arma el brief en el servidor; la petición, la corrida y la tarjeta llegan por WebSocket.
+  const r = await enviarJson<{ peticion: Peticion; corrida: Corrida }>('/api/peticiones', {
+    texto: pedido.texto.trim(), modo: pedido.modo, revisar: pedido.revisar,
+    ...(pedido.elegido ? { carrilId: pedido.carrilId } : {}), ...(pedido.repo ? { repo: pedido.repo } : {}),
+  });
+  if (!r.ok) return { error: r.error };
+  emitir({ tipo: 'peticion.actualizada', peticion: r.datos.peticion });
+  emitir({ tipo: 'corrida.actualizada', corrida: r.datos.corrida });
+  return { id: r.datos.peticion.id };
+}
+
+/** Modo Demostración: Juan arma el brief de ejemplo de Delta en el navegador. */
+function enviarPedidoEjemplo({ texto, carrilId, modo, repo, zip, archivos, revisar }: PedidoNuevo): string | null {
   const limpio = texto.trim();
   if (!limpio || faseDe('peticiones')) return null;
   const id = `pet-${Date.now().toString(36).slice(-4)}`;
@@ -461,28 +490,42 @@ function cerrarDecisionDelBrief(peticionId: string, accion: 'responder_brief' | 
   liberarEspera(d.id, emitir);
 }
 
+/** Acción del brief en el servidor (POST /api/peticiones/:id/brief); el cambio vuelve por WebSocket. */
+async function accionBriefReal(id: string, cuerpo: Record<string, unknown>): Promise<string | null> {
+  const r = await enviarJson<{ peticion: Peticion }>(`/api/peticiones/${encodeURIComponent(id)}/brief`, cuerpo);
+  if (!r.ok) return r.error;
+  emitir({ tipo: 'peticion.actualizada', peticion: r.datos.peticion });
+  return null;
+}
+
 /** Johan responde las preguntas de Juan: el brief sube de versión y sale hacia el área. */
-export function responderPreguntas(id: string, respuestas: string[]) {
+export async function responderPreguntas(id: string, respuestas: string[]): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'responder', respuestas: respuestas.map((r) => r.trim()) });
   const p = s().peticiones.find((x) => x.id === id);
-  if (!p?.brief) return;
+  if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'responder_brief');
   enviarBrief(p, { respuestas, version: p.brief.version + 1 });
+  return null;
 }
 
 /** "Seguir con los supuestos": el brief sale tal como está. */
-export function seguirConSupuestos(id: string) {
+export async function seguirConSupuestos(id: string): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'supuestos' });
   const p = s().peticiones.find((x) => x.id === id);
-  if (!p?.brief) return;
+  if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'seguir_con_supuestos');
   enviarBrief(p, {});
+  return null;
 }
 
 /** "Revisar brief antes de enviar": Johan edita el prompt y lo envía. */
-export function enviarBriefRevisado(id: string, prompt: string) {
+export async function enviarBriefRevisado(id: string, prompt: string): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'enviar', prompt });
   const p = s().peticiones.find((x) => x.id === id);
-  if (!p?.brief) return;
+  if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'responder_brief');
   enviarBrief(p, { prompt, version: p.brief.version + (prompt !== p.brief.prompt ? 1 : 0) });
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------

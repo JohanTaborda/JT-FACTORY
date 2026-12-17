@@ -2,8 +2,9 @@
 // repositorio de GitHub o ZIP del proyecto, archivos de apoyo (con botón o arrastrando) y
 // carril. Juan recibe la petición, arma el brief y lo lleva al área que corresponde.
 //
-// En la Etapa A la lista de repositorios es de ejemplo y de los archivos solo se leen nombre,
-// tipo y tamaño para mostrar las fichas: nada se sube ni se modifica.
+// Los repositorios son los que sigue la fábrica (GITHUB_REPOS). De los archivos solo se leen nombre,
+// tipo y tamaño para mostrar las fichas: nada se sube ni se modifica. Con el servidor, los adjuntos y
+// el ZIP llegan al final de la fase 11; en el modo Demostración se muestran con los datos de ejemplo.
 import { useRef, useState, type DragEvent } from 'react';
 import { FileArchive, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
 import type { ArchivoAdjunto, CarrilId, Peticion } from '@jt/shared';
@@ -71,6 +72,10 @@ export function RequestBox() {
   const [archivos, setArchivos] = useState<Ficha[]>([]);
   const [revisar, setRevisar] = useState(false);
   const [arrastrando, setArrastrando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const faseAdjuntos = faseDe('adjuntos');
+  const avisoAdjuntos = faseAdjuntos ? `Los adjuntos y el ZIP del proyecto se conectan al final de la fase ${faseAdjuntos}` : undefined;
   const inputArchivos = useRef<HTMLInputElement>(null);
   const inputZip = useRef<HTMLInputElement>(null);
 
@@ -86,21 +91,29 @@ export function RequestBox() {
   const alSoltar = (e: DragEvent) => {
     e.preventDefault();
     setArrastrando(false);
+    if (faseAdjuntos) return;
     const sueltos = Array.from(e.dataTransfer.files);
     const zipSuelto = sueltos.find((f) => f.name.toLowerCase().endsWith('.zip'));
     if (zipSuelto) { setZip(aFicha(zipSuelto)); setModo('ajuste'); }
     agregarArchivos(sueltos.filter((f) => f !== zipSuelto));
   };
 
-  const enviar = () => {
-    if (!texto.trim()) return;
-    const id = enviarPedido({
-      texto, carrilId: carrilFinal, modo, revisar,
+  // Ajustar necesita saber qué aplicación: un repositorio (o, en Demostración, el ZIP).
+  const faltaRepo = modo === 'ajuste' && !repo && !zip;
+
+  const enviar = async () => {
+    if (!texto.trim() || faltaRepo || enviando) return;
+    setEnviando(true);
+    setError(null);
+    const r = await enviarPedido({
+      texto, carrilId: carrilFinal, elegido: !!carril, modo, revisar,
       repo: modo === 'ajuste' && repo ? repo : undefined,
       zip: modo === 'ajuste' && zip ? { nombre: zip.nombre, tipo: zip.tipo, tamano: zip.tamano } : undefined,
       archivos: archivos.map(({ id: _id, ...a }) => a),
     });
-    if (id) useUi.getState().abrirBrief(id);
+    setEnviando(false);
+    if ('error' in r) { setError(r.error); return; }
+    useUi.getState().abrirBrief(r.id);
     setTexto('');
     setCarril(null);
     setArchivos([]);
@@ -112,7 +125,7 @@ export function RequestBox() {
     <Panel titulo="Pedirle algo a la oficina" className="relative shrink-0">
       <div
         className="px-3 pb-3"
-        onDragOver={(e) => { e.preventDefault(); setArrastrando(true); }}
+        onDragOver={(e) => { e.preventDefault(); if (!faseAdjuntos) setArrastrando(true); }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastrando(false); }}
         onDrop={alSoltar}
       >
@@ -135,10 +148,14 @@ export function RequestBox() {
                 {repos.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </label>
+            {repos.length === 0 && !faseDe('peticiones') && (
+              <div className="text-[10.5px] text-amber-200/80">La fábrica no sigue ningún repositorio todavía: revisa GITHUB_TOKEN y GITHUB_REPOS.</div>
+            )}
             {zip ? (
               <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
             ) : (
-              <button onClick={() => inputZip.current?.click()} className="text-[10.5px] text-neutral-400 underline-offset-2 hover:text-white hover:underline">
+              <button onClick={() => inputZip.current?.click()} disabled={!!faseAdjuntos} title={avisoAdjuntos}
+                className="text-[10.5px] text-neutral-400 underline-offset-2 hover:text-white hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:no-underline">
                 ¿No está en GitHub? Sube un ZIP del proyecto
               </button>
             )}
@@ -150,16 +167,16 @@ export function RequestBox() {
         <Textarea
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } e.stopPropagation(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(); } e.stopPropagation(); }}
           placeholder={modo === 'ajuste' ? 'Ej.: El botón de pagar no se ve en móviles' : 'Ej.: Necesito una página para Delta Airlines…'}
           className="min-h-[48px] resize-none border-white/10 bg-white/5 text-[12.5px] text-neutral-100 placeholder:text-neutral-500"
         />
 
         <div className="mt-1.5 flex items-center gap-1.5">
-          <Button size="xs" variant="ghost" className="h-6 text-[11px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white" onClick={() => inputArchivos.current?.click()}>
+          <Button size="xs" variant="ghost" className="h-6 text-[11px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white" disabled={!!faseAdjuntos} title={avisoAdjuntos} onClick={() => inputArchivos.current?.click()}>
             <Paperclip /> Adjuntar
           </Button>
-          <span className="text-[10px] text-neutral-500">capturas, documentos o ejemplos; o arrástralos aquí</span>
+          <span className="text-[10px] text-neutral-500">{faseAdjuntos ? `llegan al final de la fase ${faseAdjuntos}` : 'capturas, documentos o ejemplos; o arrástralos aquí'}</span>
           <input ref={inputArchivos} type="file" multiple hidden onChange={(e) => { if (e.target.files) agregarArchivos(e.target.files); e.target.value = ''; }} />
         </div>
         {archivos.length > 0 && (
@@ -208,12 +225,14 @@ export function RequestBox() {
             <Checkbox checked={revisar} onCheckedChange={(v) => setRevisar(v === true)} />
             Revisar brief antes de enviar
           </label>
-          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || !!faseDe('peticiones') || sinServidor}
-            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : undefined} onClick={enviar}>
-            <Send /> Enviar a la oficina
+          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || faltaRepo || enviando || !!faseDe('peticiones') || sinServidor}
+            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? 'Elige el repositorio que hay que ajustar' : undefined} onClick={() => void enviar()}>
+            <Send /> {enviando ? 'Enviando…' : 'Enviar a la oficina'}
           </Button>
         </div>
       </div>
+
+      {error && <div className="px-3 pb-2 text-[11px] text-red-300" role="alert">{error}</div>}
 
       {arrastrando && (
         <div className="pointer-events-none absolute inset-1 grid place-items-center rounded-xl border-2 border-dashed border-white/40 bg-neutral-900/85 text-[12px] font-semibold text-neutral-100">

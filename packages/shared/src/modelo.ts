@@ -230,6 +230,10 @@ export interface Peticion {
   areaDestinoId: AreaId;
   estado: 'recibida' | 'en_curso' | 'terminada';
   fecha: string;
+  /** Johan eligió el carril con un botón: Juan lo respeta. Sin elegir, Juan decide. */
+  carrilElegido?: boolean;
+  /** "Revisar brief antes de enviar": el brief espera a que Johan lo revise. */
+  revisar?: boolean;
 }
 
 export interface Brief {
@@ -281,6 +285,14 @@ export interface Corrida {
   tokens: number;                 // consumo acumulado de la corrida
   inicio: string;
   fin?: string;
+  /** Cuándo salió de la cola por primera vez: cuenta para el tope semanal de esa semana. */
+  arranque?: string;
+  /** Por qué espera en la cola (dos en curso, tope semanal, plan al 100 %…), en una frase. */
+  motivoEspera?: string;
+  /** Carpeta de la copia del repositorio en el PC (CORRIDAS_DIR). */
+  carpeta?: string;
+  /** El último paso falló: qué pasó, en una frase (se reintenta o llega una decisión). */
+  error?: string;
 }
 
 export interface Hallazgo {

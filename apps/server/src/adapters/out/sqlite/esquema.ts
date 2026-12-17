@@ -1,6 +1,6 @@
 // Esquema de SQLite (Drizzle). Cada entidad se guarda completa en JSON, con las columnas que
 // sirven para buscar u ordenar aparte. Las migraciones se generan con `pnpm --filter server db:generar`.
-import type { Decision, Junta, LineaActividad, Memoria, PullRequest } from '@jt/shared';
+import type { Corrida, Decision, Junta, LineaActividad, Memoria, Peticion, PullRequest } from '@jt/shared';
 import type { ConversacionGuardada } from '../../../ports/almacen';
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
@@ -71,6 +71,21 @@ export const consumo = sqliteTable('consumo', {
   cacheEscritura: integer('cache_escritura').notNull(),
   cacheLectura: integer('cache_lectura').notNull(),
 }, (t) => [index('consumo_fecha').on(t.fecha)]);
+
+/** Peticiones a la oficina ("Pedirle algo"), con el brief de Juan dentro. */
+export const peticiones = sqliteTable('peticiones', {
+  id: text('id').primaryKey(),
+  fecha: text('fecha').notNull(),
+  datos: text('datos', { mode: 'json' }).$type<Peticion>().notNull(),
+}, (t) => [index('peticiones_fecha').on(t.fecha)]);
+
+/** Corridas de los carriles: su paso, su estado y su copia del repositorio. */
+export const corridas = sqliteTable('corridas', {
+  id: text('id').primaryKey(),
+  estado: text('estado').notNull(),
+  inicio: text('inicio').notNull(),
+  datos: text('datos', { mode: 'json' }).$type<Corrida>().notNull(),
+}, (t) => [index('corridas_estado').on(t.estado)]);
 
 /** Ajustes del servidor por clave (por ejemplo, la última verificación del token de Claude). */
 export const ajustes = sqliteTable('ajustes', {

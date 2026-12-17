@@ -1,5 +1,5 @@
 // Puerto de IA: una llamada a Claude con un prompt de sistema propio, sin herramientas y en un solo
-// turno (chat, juntas, opinión, memoria). El adaptador usa el Claude Agent SDK con el token del
+// turno (chat, juntas, opinión, memoria), o un paso de carril con herramientas limitadas a su carpeta. El adaptador usa el Claude Agent SDK con el token del
 // plan; las pruebas usan un doble, así nunca gastan el plan ni necesitan el token.
 import type { ModeloUso, UsoIA } from '@jt/shared';
 
@@ -11,6 +11,12 @@ export interface LlamadaIA {
   modelo: ModeloUso;
   sistema: string;
   mensaje: string;
+  /**
+   * Un paso de carril con herramientas (por ejemplo, Juan leyendo el repositorio): solo las
+   * permitidas, solo dentro de `carpeta` y hasta `maxTurnos`. Sin esto, la llamada es un chat de un
+   * turno sin herramientas.
+   */
+  herramientas?: { permitidas: string[]; carpeta: string; maxTurnos: number };
 }
 
 /** Tokens que reportó el SDK para un modelo en una llamada. */

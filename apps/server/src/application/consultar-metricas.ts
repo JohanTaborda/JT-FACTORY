@@ -11,6 +11,11 @@ import type { DepsConsultas } from './dependencias';
 const MAX_ACTIVIDAD = 80;
 /** Decisiones del historial que van en la foto y en GET /api/historial. */
 const MAX_HISTORIAL = 200;
+/** Corridas cerradas y peticiones que van en la foto. */
+const MAX_CORRIDAS_CERRADAS = 30;
+const MAX_PETICIONES = 50;
+/** Repositorios que sigue la fábrica (el mismo ajuste que guarda la consulta a GitHub). */
+export const AJUSTE_SEGUIDOS = 'github.seguidos';
 
 /** Consumo de la fábrica desde el lunes frente al tope semanal (Uso del plan). */
 export const consumoDeLaSemana = (almacen: Almacen, ahora: string, alertas: Alertas): ConsumoPlan =>
@@ -20,9 +25,10 @@ export const consumoDeLaSemana = (almacen: Almacen, ahora: string, alertas: Aler
 export function estadoContadores(almacen: Almacen, ahora: string, alertas: Alertas): { metricas: Metricas; niveles: Niveles; consumo: ConsumoPlan } {
   const prs = almacen.leerPrs();
   const decisiones = almacen.leerDecisiones();
+  const corridas = almacen.leerCorridas(0);
   const consumo = consumoDeLaSemana(almacen, ahora, alertas);
-  const metricas = calcularMetricas({ prs, decisiones, usoPlan: consumo.porcentaje }, ahora);
-  const niveles = calcularNiveles({ metricas, prs, decisiones, corridas: [] }, ahora, alertas, FUENTES_PENDIENTES);
+  const metricas = calcularMetricas({ prs, decisiones, usoPlan: consumo.porcentaje, corridas }, ahora);
+  const niveles = calcularNiveles({ metricas, prs, decisiones, corridas }, ahora, alertas, FUENTES_PENDIENTES);
   return { metricas, niveles, consumo };
 }
 
@@ -32,7 +38,7 @@ export function contadores(almacen: Almacen, ahora: string, alertas: Alertas): {
   return { metricas, niveles };
 }
 
-export function crearConsultas({ almacen, reloj, alertas, costos, servidor }: DepsConsultas) {
+export function crearConsultas({ almacen, reloj, alertas, costos, servidor, ahora: ocupados = () => ({}) }: DepsConsultas) {
   return {
     metricas: () => ({ ...estadoContadores(almacen, reloj.ahora(), alertas), pendientes: FUENTES_PENDIENTES }),
 
@@ -55,11 +61,11 @@ export function crearConsultas({ almacen, reloj, alertas, costos, servidor }: De
         actividad: almacen.leerActividad(MAX_ACTIVIDAD),
         conversaciones: almacen.leerConversacionesAbiertas().map(({ id, coordinadorId, mensajes, resumida }) => ({ id, coordinadorId, mensajes, resumida })),
         junta: almacen.leerJuntaActiva(),
-        corridas: [],
+        corridas: almacen.leerCorridas(MAX_CORRIDAS_CERRADAS),
         hallazgos: [],
-        peticiones: [],
-        repos: [],
-        ahora: {},
+        peticiones: almacen.leerPeticiones(MAX_PETICIONES),
+        repos: almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? [],
+        ahora: ocupados(),
       };
     },
   };

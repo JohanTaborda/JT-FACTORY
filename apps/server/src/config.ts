@@ -1,12 +1,12 @@
 // Configuración del servidor: lee el .env (el de FABRICA_ENV_FILE en el servidor, o apps/server/.env
 // en el PC), sin sobrescribir lo que ya esté en el entorno, y valida cada variable con Zod. Los
 // valores nunca se imprimen. También carga de data/ los
-// umbrales, los costos, los modelos por uso, los prompts y el elenco con IA.
+// umbrales, los costos, los modelos por uso, los prompts, los carriles y el elenco con IA.
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import type { Alertas, AreaId, ConfigModelos, Costos } from '@jt/shared';
+import type { Alertas, AreaId, Carril, ConfigModelos, Costos } from '@jt/shared';
 import type { PersonajeIA } from './application/ia/asistente';
 
 const RAIZ_SERVIDOR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,6 +38,8 @@ const esquema = z.object({
   /** Aviso de vida a Healthchecks.io cada 5 minutos; sin la variable no se envía nada. */
   HEALTHCHECK_URL: z.url({ protocol: /^https$/, error: 'HEALTHCHECK_URL debe ser la URL https que da Healthchecks.io.' }).optional(),
   DIR_RESPALDOS: z.string().optional(),
+  /** Carpeta de las copias de trabajo de las corridas (fase 11): una por proyecto y, dentro, una por corrida. */
+  CORRIDAS_DIR: z.string().refine(isAbsolute, 'CORRIDAS_DIR debe ser una ruta absoluta (por ejemplo, C:\Users\Johan\fabrica-corridas).').optional(),
   /** Carpeta de Claude Code de la fábrica en el servidor (la define el servicio de systemd). */
   CLAUDE_CONFIG_DIR: z.string().optional(),
 }).refine((c) => c.PUERTO_WEBHOOKS !== c.PORT, { path: ['PUERTO_WEBHOOKS'], message: 'PUERTO_WEBHOOKS debe ser distinto de PORT.' })
@@ -69,6 +71,14 @@ export type Config = Entorno & {
   modelos: ConfigModelos;
   /** Prompt base de conversación (data/prompts/base-conversacion.txt). */
   promptBase: string;
+  /** Prompt base de trabajo de los carriles (data/prompts/base-trabajo.txt). */
+  promptTrabajo: string;
+  /** Instrucciones del paso del brief de Juan (data/prompts/pasos/brief.txt). */
+  instruccionesBrief: string;
+  /** Los carriles con sus pasos (data/carriles.json). */
+  carriles: Carril[];
+  /** Carpeta vacía donde trabaja un paso sin repositorio (data/trabajo). */
+  carpetaSinRepo: string;
   /** Juan, los coordinadores y los especialistas, con su perfil (data/prompts/perfiles/). */
   personajesIA: Record<string, PersonajeIA>;
   /** Coordinador de cada área (data/areas.json); Gerencia no tiene, así que va Juan. */
@@ -109,6 +119,10 @@ export function cargarConfig(): Config {
     costos: json<Costos>('costos.json'),
     modelos: json<ConfigModelos>('modelos.json'),
     promptBase: texto('prompts/base-conversacion.txt'),
+    promptTrabajo: texto('prompts/base-trabajo.txt'),
+    instruccionesBrief: texto('prompts/pasos/brief.txt'),
+    carriles: json<Carril[]>('carriles.json'),
+    carpetaSinRepo: resolve(DATA, 'trabajo'),
     personajesIA,
     coordinadores,
     apiKeyAnthropic: !!process.env.ANTHROPIC_API_KEY,

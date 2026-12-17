@@ -12,7 +12,7 @@ export type ResultadoDecision =
   | { ok: false; codigo: 'no_disponible'; mensaje: string; fase: number };
 
 /** Lo que deja un caso de uso: cómo queda la decisión y qué pasó, para el historial. */
-interface Efecto {
+export interface Efecto {
   estado: 'resuelta' | 'archivada';
   resultado: string;
 }
@@ -31,8 +31,14 @@ const CASOS: Partial<Record<AccionDecision, (d: Decision) => Efecto>> = {
   atender: () => ({ estado: 'resuelta', resultado: 'Atendida por Johan.' }),
 };
 
-export function crearDespacharDecision(deps: DepsOficina) {
+export interface DepsDespachar extends DepsOficina {
+  /** Casos de uso de otras partes (por ejemplo, los carriles mueven el brief con "Seguir con supuestos"). */
+  acciones?: Partial<Record<AccionDecision, (d: Decision) => Efecto>>;
+}
+
+export function crearDespacharDecision(deps: DepsDespachar) {
   const { almacen, publicador, reloj, alertas } = deps;
+  const casos = { ...CASOS, ...deps.acciones };
   return (id: string, opcionId: string): ResultadoDecision => {
     const d = almacen.leerDecisiones().find((x) => x.id === id);
     if (!d) return { ok: false, codigo: 'no_existe', mensaje: 'La decisión no existe.' };
@@ -45,8 +51,10 @@ export function crearDespacharDecision(deps: DepsOficina) {
     if (opcionId.startsWith('item:') && !item) return { ok: false, codigo: 'opcion_invalida', mensaje: 'Esa propuesta no está en la tarjeta.' };
     if (item && item.estado !== 'pendiente') return { ok: false, codigo: 'ya_resuelta', mensaje: 'Esa propuesta ya está archivada.' };
 
+    // Responder las preguntas de Juan se hace en el brief de la petición (POST /api/peticiones/:id/brief).
+    if (opcion.accion === 'responder_brief') return { ok: false, codigo: 'opcion_invalida', mensaje: 'Responde desde el brief de la petición.' };
     const pendiente = accionPendiente(d.tipo, opcion.accion);
-    const caso = CASOS[opcion.accion];
+    const caso = casos[opcion.accion];
     if (pendiente || !caso) {
       const { fase, motivo } = pendiente ?? { fase: 11, motivo: 'Esta acción todavía no está conectada.' };
       return { ok: false, codigo: 'no_disponible', fase, mensaje: motivo };
