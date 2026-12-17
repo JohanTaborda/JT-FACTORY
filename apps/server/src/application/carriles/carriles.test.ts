@@ -155,7 +155,7 @@ describe('las preguntas de Juan', () => {
     const d = s.almacen.decisiones[0];
     expect(d).toMatchObject({ tipo: 'preguntas_brief', corridaId: 'c-1', estado: 'pendiente', areaOrigenId: 'gerencia' });
     expect(d.titulo).toBe('Juan tiene 2 preguntas sobre «El botón de pagar no se ve en móviles»');
-    expect(d.opciones.map((o) => o.accion)).toEqual(['responder_brief', 'seguir_con_supuestos']);
+    expect(d.opciones.map((o) => o.accion)).toEqual(['responder_brief', 'seguir_con_supuestos', 'cancelar_corrida']);
 
     s.carriles.accionBrief(peticion.id, { accion: 'responder', respuestas: ['Chrome en Android', 'Desde ayer'] });
     const p = s.almacen.leerPeticion(peticion.id)!;
@@ -176,6 +176,19 @@ describe('las preguntas de Juan', () => {
     expect(s.almacen.corridas[0].pasoActual).toBe(1);
   });
 
+  it('"Cancelar corrida" desde la tarjeta del brief descarta la petición sin seguir', async () => {
+    const s = montar();
+    s.ia.respuestas = [brief({ preguntas: ['¿Es el repositorio correcto?'] })];
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const d = s.almacen.decisiones[0];
+    expect(d.opciones.map((o) => o.accion)).toEqual(['responder_brief', 'seguir_con_supuestos', 'cancelar_corrida']);
+    expect(await s.despachar(d.id, 'cancelar')).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.almacen.corridas[0]).toMatchObject({ estado: 'cancelada' });
+    expect(s.almacen.decisiones[0]).toMatchObject({ estado: 'resuelta', eleccion: 'cancelar' });
+  });
+
   it('"Revisar brief antes de enviar": espera la revisión y sale con el prompt que editó Johan', async () => {
     const s = montar();
     s.ia.respuestas = [brief()];
@@ -183,7 +196,7 @@ describe('las preguntas de Juan', () => {
     await s.carriles.esperar();
     expect(s.almacen.leerPeticion(peticion.id)!.brief!.estado).toBe('en_revision');
     expect(s.almacen.decisiones[0].titulo).toBe('Revisa el brief de Juan: «El botón de pagar no se ve en móviles»');
-    expect(s.almacen.decisiones[0].opciones.map((o) => o.accion)).toEqual(['responder_brief']);
+    expect(s.almacen.decisiones[0].opciones.map((o) => o.accion)).toEqual(['responder_brief', 'cancelar_corrida']);
     s.carriles.accionBrief(peticion.id, { accion: 'enviar', prompt: '<brief>editado por Johan</brief>' });
     expect(s.almacen.leerPeticion(peticion.id)!.brief).toMatchObject({ estado: 'enviado', version: 2, prompt: '<brief>editado por Johan</brief>' });
   });

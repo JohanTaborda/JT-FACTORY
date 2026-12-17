@@ -167,9 +167,11 @@ export function crearCarriles(deps: DepsCarriles) {
   function decisionDelBrief(p: Peticion, c: Corrida, brief: Brief): Decision {
     const enRevision = brief.estado === 'en_revision';
     const n = brief.preguntas.length;
+    // Cancelar corrida descarta la petición si el brief no sirve (otro repositorio, pedido equivocado).
+    const cancelar = { id: 'cancelar', texto: 'Cancelar corrida', accion: 'cancelar_corrida' as const };
     const opciones: Decision['opciones'] = enRevision
-      ? [{ id: 'responder', texto: 'Revisar brief', accion: 'responder_brief' }]
-      : [{ id: 'responder', texto: 'Responder', accion: 'responder_brief' }, { id: 'supuestos', texto: 'Seguir con supuestos', accion: 'seguir_con_supuestos' }];
+      ? [{ id: 'responder', texto: 'Revisar brief', accion: 'responder_brief' }, cancelar]
+      : [{ id: 'responder', texto: 'Responder', accion: 'responder_brief' }, { id: 'supuestos', texto: 'Seguir con supuestos', accion: 'seguir_con_supuestos' }, cancelar];
     return {
       id: `d-${nuevoId()}`, tipo: 'preguntas_brief', areaOrigenId: 'gerencia', corridaId: c.id, prioridad: 'media', estado: 'pendiente', creada: reloj.ahora(),
       titulo: enRevision ? `Revisa el brief de Juan: «${corto(p.texto)}»` : `Juan tiene ${n} ${n === 1 ? 'pregunta' : 'preguntas'} sobre «${corto(p.texto)}»`,
