@@ -16,7 +16,16 @@ export interface LlamadaIA {
    * permitidas, solo dentro de `carpeta` y hasta `maxTurnos`. Sin esto, la llamada es un chat de un
    * turno sin herramientas.
    */
-  herramientas?: { permitidas: string[]; carpeta: string; maxTurnos: number };
+  herramientas?: {
+    permitidas: string[];
+    carpeta: string;
+    maxTurnos: number;
+    /**
+     * Ejecuta un comando en el contenedor de la corrida (Docker) y devuelve su salida. Con esto el
+     * paso tiene la herramienta "ejecutar" (`mcp__fabrica__ejecutar`) en lugar de Bash.
+     */
+    ejecutar?: (comando: string) => Promise<string>;
+  };
 }
 
 /** Tokens que reportó el SDK para un modelo en una llamada. */

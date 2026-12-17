@@ -60,3 +60,50 @@ describe('copias de trabajo con git', () => {
     await expect(copias.preparar('JohanTaborda/no-existe', carpeta)).rejects.not.toThrow(/secreto/);
   });
 });
+
+describe('el trabajo de la corrida con git', () => {
+  it('rama desde develop, commits por paso, cambios, diff, push de la rama y la carpeta proyecto', async () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', tokenEscritura: 'escritura', origen });
+    const repo = 'JohanTaborda/tienda';
+    const carpeta = await copias.preparar(repo, copias.carpetaDe(repo, 'c-3', 'trabajo'));
+    await copias.rama(carpeta, 'feature/corrida-3-trabajo');
+    expect(git(carpeta, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feature/corrida-3-trabajo');
+    const base = await copias.cabeza(carpeta);
+
+    expect(await copias.guardar(carpeta, 'test: nada')).toBeNull();
+    mkdirSync(join(carpeta, 'src'));
+    writeFileSync(join(carpeta, 'src', 'total.test.ts'), 'prueba\n');
+    expect(await copias.cambiados(carpeta, base)).toEqual(['src/total.test.ts']);
+    const commit = await copias.guardar(carpeta, 'test: agregar la prueba del total');
+    expect(commit).toMatch(/^[0-9a-f]{7,}$/);
+    expect(git(carpeta, 'log', '-1', '--format=%an <%ae> %s')).toBe('JT Factory <fabrica@jt-factory.local> test: agregar la prueba del total');
+
+    writeFileSync(join(carpeta, 'src', 'total.ts'), 'codigo\n');
+    expect(await copias.cambiados(carpeta, commit!)).toEqual(['src/total.ts']);
+    await copias.guardar(carpeta, 'feat: calcular el total');
+    expect(await copias.diff(carpeta)).toMatch(/src\/total\.ts[\s\S]*\+codigo/);
+
+    await copias.subir(carpeta, 'feature/corrida-3-trabajo');
+    expect(git(join(origen, 'JohanTaborda', 'tienda.git'), 'branch', '--list', 'feature/corrida-3-trabajo')).toContain('feature/corrida-3-trabajo');
+    await expect(copias.subir(carpeta, 'develop')).rejects.toThrow(/nunca suben a develop/);
+
+    expect(await copias.actualizarProyecto(repo)).toBe('clonado');
+    const proyecto = join(raiz, 'corridas', 'tienda', 'proyecto');
+    expect(git(proyecto, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('develop');
+    expect(await copias.actualizarProyecto(repo)).toBe('actualizado');
+    writeFileSync(join(proyecto, 'mio.txt'), 'de Johan');
+    expect(await copias.actualizarProyecto(repo)).toBe('sucio');
+
+    writeFileSync(join(carpeta, 'package.json'), '{"scripts":{"test":"vitest run"}}');
+    writeFileSync(join(carpeta, 'package-lock.json'), '{}');
+    expect(await copias.archivosProyecto(carpeta)).toEqual({ fabrica: undefined, packageJson: '{"scripts":{"test":"vitest run"}}', bloqueos: ['package-lock.json'] });
+
+    await copias.borrar(carpeta);
+    expect(existsSync(carpeta)).toBe(false);
+  });
+
+  it('sin GITHUB_TOKEN_AGENTES no se sube nada', async () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen });
+    await expect(copias.subir(raiz, 'feature/x')).rejects.toThrow(/GITHUB_TOKEN_AGENTES/);
+  });
+});

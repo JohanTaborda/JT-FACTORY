@@ -7,7 +7,8 @@ import { z } from 'zod';
 export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
-export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief';
+export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief'
+  | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */

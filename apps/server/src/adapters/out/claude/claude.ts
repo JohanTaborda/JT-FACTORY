@@ -6,7 +6,8 @@
 import { createHmac } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { query, type HookCallback, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, query, tool, type HookCallback, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
 import { ErrorAccesoIA, type ConsumoModelo, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../../ports/modelo-ia';
 
 /** Errores del SDK que dicen que el token no sirve (no la red ni un límite de uso). */
@@ -35,6 +36,9 @@ export function entornoAislado(base: NodeJS.ProcessEnv, token: string, carpetaCo
   env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
   return env;
 }
+
+/** La herramienta de comandos de los pasos: corre en Docker, no en el PC (nunca Bash). */
+export const HERRAMIENTA_EJECUTAR = 'mcp__fabrica__ejecutar';
 
 /** Herramientas de archivos y el campo donde llevan su ruta. */
 const CAMPO_RUTA: Record<string, string> = { Read: 'file_path', Write: 'file_path', Edit: 'file_path', NotebookEdit: 'notebook_path', Grep: 'path', Glob: 'path' };
@@ -77,7 +81,20 @@ export function opcionesDe(llamada: LlamadaIA, { env, cwd, streaming }: { env: R
   if (h) {
     // Nada queda aprobado de antemano: cada uso pasa por el hook, que solo deja las herramientas del
     // paso dentro de su carpeta, y lo que pediría permiso se niega.
-    opciones.tools = [...h.permitidas];
+    // Las herramientas propias de Claude Code van en tools; "ejecutar" llega por un servidor MCP en
+    // el mismo proceso, que manda cada comando al contenedor de la corrida.
+    opciones.tools = h.permitidas.filter((p) => !p.startsWith('mcp__'));
+    const ejecutar = h.ejecutar;
+    if (ejecutar && h.permitidas.includes(HERRAMIENTA_EJECUTAR)) {
+      opciones.mcpServers = {
+        fabrica: createSdkMcpServer({
+          name: 'fabrica',
+          tools: [tool('ejecutar', 'Ejecuta un comando de shell (sh) en el contenedor Docker de la corrida, con la copia del repositorio en /trabajo como carpeta actual: instalar dependencias, correr las pruebas, compilar, git status o git diff. Devuelve el código de salida y la salida.',
+            { comando: z.string().min(1).describe('El comando, por ejemplo: npm test') },
+            async ({ comando }) => ({ content: [{ type: 'text' as const, text: await ejecutar(comando) }] }))],
+        }),
+      };
+    }
     opciones.maxTurns = h.maxTurnos;
     opciones.cwd = h.carpeta;
     const revisar: HookCallback = async (input) => {

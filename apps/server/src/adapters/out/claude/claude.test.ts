@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import { consumoDe, entornoAislado, fragmentoDe, huellaTokenClaude, opcionesDe, rutaDeHerramienta } from './claude';
+import { consumoDe, entornoAislado, fragmentoDe, huellaTokenClaude, opcionesDe, rutaDeHerramienta, HERRAMIENTA_EJECUTAR } from './claude';
 
 const llamada = {
   uso: 'conversacion' as const, personajeId: 'mariana', sistema: 'Eres Mariana.', mensaje: 'Hola',
@@ -69,6 +69,18 @@ describe('Claude con el Agent SDK: un chat aislado', () => {
     expect(rutaDeHerramienta('Grep', { pattern: 'x', path: resolve('/corridas/tienda/corrida-30') }, c)).toMatch(/fuera de la carpeta/);
     expect(rutaDeHerramienta('Glob', { pattern: `${resolve('/Users')}/**/*.env` }, c)).toMatch(/fuera de la carpeta/);
     expect(rutaDeHerramienta('Bash', { command: 'ls' }, c)).toMatch(/no está permitida/);
+  });
+
+  it('un paso con comandos tiene "ejecutar" (Docker) en lugar de Bash', () => {
+    const permitidas = ['Read', 'Write', HERRAMIENTA_EJECUTAR];
+    const o = opcionesDe({ ...llamada, herramientas: { permitidas, carpeta: resolve('/corridas/c-3'), maxTurnos: 40, ejecutar: async () => 'ok' } },
+      { env: {}, cwd: 'x', streaming: false });
+    expect(o.tools).toEqual(['Read', 'Write']);
+    expect(Object.keys(o.mcpServers ?? {})).toEqual(['fabrica']);
+    expect(rutaDeHerramienta(HERRAMIENTA_EJECUTAR, { comando: 'npm test' }, resolve('/corridas/c-3'), permitidas)).toBeNull();
+    expect(rutaDeHerramienta('Bash', { command: 'npm test' }, resolve('/corridas/c-3'), permitidas)).toMatch(/no está permitida/);
+    // Sin la función, no hay servidor de comandos aunque el paso la nombre.
+    expect(opcionesDe({ ...llamada, herramientas: { permitidas, carpeta: 'c', maxTurnos: 1 } }, { env: {}, cwd: 'x', streaming: false }).mcpServers).toBeUndefined();
   });
 
   it('la huella identifica el token sin mostrarlo', () => {
