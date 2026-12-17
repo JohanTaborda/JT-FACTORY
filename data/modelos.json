@@ -12,7 +12,8 @@
     "opinion": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
     "memoria": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
     "bandeja": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
-    "verificacion": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" }
+    "verificacion": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
+    "brief": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" }
   },
   "presupuesto": {
     "sistema": 1200,

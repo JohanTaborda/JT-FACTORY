@@ -44,6 +44,13 @@ describe('configuración del entorno', () => {
     }
   });
 
+  it('CORRIDAS_DIR: opcional; con valor, la carpeta absoluta de las corridas', () => {
+    expect(validarEntorno(MINIMO).CORRIDAS_DIR).toBeUndefined();
+    const dir = resolve('/fabrica-corridas');
+    expect(validarEntorno({ ...MINIMO, CORRIDAS_DIR: dir }).CORRIDAS_DIR).toBe(dir);
+    expect(() => validarEntorno({ ...MINIMO, CORRIDAS_DIR: 'corridas' })).toThrow(/CORRIDAS_DIR/);
+  });
+
   it('GITHUB_REPOS: sin valor, lista vacía (se siguen todos); con valores, dueño/nombre separados por coma', () => {
     expect(validarEntorno(MINIMO).GITHUB_REPOS).toEqual([]);
     expect(validarEntorno({ ...MINIMO, GITHUB_REPOS: ' JohanTaborda/factory-pruebas , JohanTaborda/Iush-Mentor,, ' }).GITHUB_REPOS)

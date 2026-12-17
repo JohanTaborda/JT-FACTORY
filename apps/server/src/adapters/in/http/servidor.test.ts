@@ -9,11 +9,13 @@ import type { Salud } from '../../../application/salud';
 import { ErrorAsistente } from '../../../application/ia/asistente';
 import { TiempoRealWs } from '../../out/ws/tiempo-real';
 import type { RutasIA } from './ia';
+import type { RutasCarriles } from './carriles';
+import { ErrorCarriles } from '../../../application/carriles/carriles';
 import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
 
-function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string } = {}) {
+function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles } = {}) {
   const resueltas: [string, string][] = [];
   const eventos: unknown[] = [];
   const tiempoReal = new TiempoRealWs();
@@ -32,6 +34,7 @@ function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpet
     salud: opciones.salud ?? (() => ({ estado: 'ok', version: '0.10.0', base: 'ok' })),
     carpetaWeb: opciones.carpetaWeb,
     ahoraMs: opciones.ahoraMs,
+    carriles: opciones.carriles,
   });
   return { ...servidor, resueltas, tiempoReal, eventos };
 }
@@ -285,6 +288,57 @@ function web() {
   writeFileSync(join(dir, 'assets', 'app-abc123.js'), 'console.log(1)');
   return dir;
 }
+
+describe('rutas de los carriles', () => {
+  const pedidos: unknown[] = [];
+  const carriles: RutasCarriles = {
+    repos: () => ['johan/tienda'],
+    recibir: (p) => {
+      pedidos.push(p);
+      if (p.repo === 'johan/otro') throw new ErrorCarriles('El repositorio johan/otro no está en el seguimiento de la fábrica.');
+      return { peticion: { id: 'p-1' }, corrida: { id: 'c-1' } } as ReturnType<RutasCarriles['recibir']>;
+    },
+    accionBrief: (id, accion) => {
+      if (id === 'vieja') throw new ErrorCarriles('El brief de esta petición ya salió hacia el área.', 409);
+      return { id, brief: { estado: 'enviado', accion: accion.accion } } as unknown as ReturnType<RutasCarriles['accionBrief']>;
+    },
+  };
+
+  it('todas exigen la sesión', async () => {
+    const s = (abierto = montar({ carriles }));
+    for (const [method, url] of [['GET', '/api/repos'], ['POST', '/api/peticiones'], ['POST', '/api/peticiones/p-1/brief']] as const) {
+      expect((await s.app.inject({ method, url, payload: method === 'POST' ? {} : undefined })).statusCode, url).toBe(401);
+    }
+  });
+
+  it('GET /api/repos devuelve los repositorios para elegir', async () => {
+    const s = (abierto = montar({ carriles }));
+    const r = await s.app.inject({ method: 'GET', url: '/api/repos', headers: { cookie: await entrar(s) } });
+    expect(r.json()).toEqual({ repos: ['johan/tienda'] });
+  });
+
+  it('POST /api/peticiones valida el cuerpo, crea la petición (201) y explica los rechazos', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: ' Arreglar el pago ', modo: 'ajuste', repo: 'johan/tienda' } });
+    expect([ok.statusCode, ok.json()]).toEqual([201, { peticion: { id: 'p-1' }, corrida: { id: 'c-1' } }]);
+    expect(pedidos.at(-1)).toEqual({ texto: 'Arreglar el pago', modo: 'ajuste', repo: 'johan/tienda', revisar: false });
+    const vacio = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: '  ', modo: 'nuevo' } });
+    expect(vacio.statusCode).toBe(400);
+    const otro = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'x', modo: 'ajuste', repo: 'johan/otro' } });
+    expect([otro.statusCode, otro.json()]).toEqual([400, { error: 'El repositorio johan/otro no está en el seguimiento de la fábrica.' }]);
+  });
+
+  it('POST /api/peticiones/:id/brief responde, sigue con supuestos o envía el brief revisado', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'POST', url: '/api/peticiones/p-1/brief', headers: { cookie }, payload: { accion: 'responder', respuestas: ['Chrome'] } });
+    expect([r.statusCode, r.json()]).toEqual([200, { peticion: { id: 'p-1', brief: { estado: 'enviado', accion: 'responder' } } }]);
+    expect((await s.app.inject({ method: 'POST', url: '/api/peticiones/p-1/brief', headers: { cookie }, payload: { accion: 'otra' } })).statusCode).toBe(400);
+    const vieja = await s.app.inject({ method: 'POST', url: '/api/peticiones/vieja/brief', headers: { cookie }, payload: { accion: 'supuestos' } });
+    expect([vieja.statusCode, vieja.json()]).toEqual([409, { error: 'El brief de esta petición ya salió hacia el área.' }]);
+  });
+});
 
 describe('producción: un solo origen para la web, la API y el WebSocket', () => {
   it('en producción la cookie de sesión lleva Secure (Tailscale da HTTPS)', async () => {

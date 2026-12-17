@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import { consumoDe, entornoAislado, fragmentoDe, huellaTokenClaude, opcionesDe } from './claude';
+import { consumoDe, entornoAislado, fragmentoDe, huellaTokenClaude, opcionesDe, rutaDeHerramienta } from './claude';
 
 const llamada = {
   uso: 'conversacion' as const, personajeId: 'mariana', sistema: 'Eres Mariana.', mensaje: 'Hola',
@@ -45,6 +45,28 @@ describe('Claude con el Agent SDK: un chat aislado', () => {
       { modelo: 'claude-sonnet-5-5', entrada: 900, salida: 300, cacheEscritura: 50, cacheLectura: 4000 },
       { modelo: 'claude-haiku-5-5', entrada: 10, salida: 5, cacheEscritura: 0, cacheLectura: 0 },
     ]);
+  });
+
+  it('un paso de carril: solo sus herramientas, en su carpeta y con su límite de turnos', () => {
+    const o = opcionesDe({ ...llamada, herramientas: { permitidas: ['Read', 'Grep', 'Glob'], carpeta: 'C:/corridas/tienda/corrida-3', maxTurnos: 30 } },
+      { env: {}, cwd: '/vacia', streaming: false });
+    expect(o).toMatchObject({ tools: ['Read', 'Grep', 'Glob'], maxTurns: 30, cwd: 'C:/corridas/tienda/corrida-3', settingSources: [], persistSession: false });
+    expect(o.allowedTools).toBeUndefined();
+    expect(o.hooks?.PreToolUse).toHaveLength(1);
+    expect(o.canUseTool).toBeTypeOf('function');
+  });
+
+  it('el paso no puede leer fuera de su carpeta', () => {
+    const c = 'C:/corridas/tienda/corrida-3';
+    expect(rutaDeHerramienta('Read', { file_path: 'C:/corridas/tienda/corrida-3/src/app.ts' }, c)).toBeNull();
+    expect(rutaDeHerramienta('Read', { file_path: 'src/app.ts' }, c)).toBeNull();
+    expect(rutaDeHerramienta('Grep', { pattern: 'pagar' }, c)).toBeNull();
+    expect(rutaDeHerramienta('Glob', { pattern: '**/*.ts', path: 'C:/corridas/tienda/corrida-3/src' }, c)).toBeNull();
+    expect(rutaDeHerramienta('Read', { file_path: 'C:/Users/Johan/proyecto/apps/server/.env' }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Read', { file_path: 'C:/corridas/tienda/corrida-3/../../otra/.env' }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Grep', { pattern: 'x', path: 'C:/corridas/tienda/corrida-30' }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Glob', { pattern: 'C:/Users/**/*.env' }, c)).toMatch(/fuera de la carpeta/);
+    expect(rutaDeHerramienta('Bash', { command: 'ls' }, c)).toMatch(/no está permitida/);
   });
 
   it('la huella identifica el token sin mostrarlo', () => {

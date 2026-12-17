@@ -35,5 +35,32 @@ export const esquemaConvocarJunta = z.object({
   tema: z.string().trim().max(300).optional(),
 });
 
+/** Un repositorio de GitHub como dueño/nombre. */
+const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+
+/**
+ * "Pedirle algo a la oficina" (POST /api/peticiones). Sin `carrilId`, Juan elige el carril. Los
+ * adjuntos y el ZIP todavía no se suben (llegan en la parte 4 de la fase 11).
+ */
+export const esquemaPeticion = z.object({
+  texto: z.string().trim().min(1).max(4000),
+  modo: z.enum(['nuevo', 'ajuste']),
+  carrilId: z.enum(['nueva_funcion', 'ajuste', 'investigar', 'campana']).optional(),
+  repo: z.string().regex(REPO, 'El repositorio va como dueño/nombre.').optional(),
+  revisar: z.boolean().default(false),
+});
+
+/**
+ * Lo que hace Johan con el brief de Juan (POST /api/peticiones/:id/brief): responder sus preguntas,
+ * seguir con los supuestos o enviar el brief que revisó.
+ */
+export const esquemaAccionBrief = z.discriminatedUnion('accion', [
+  z.object({ accion: z.literal('responder'), respuestas: z.array(z.string().trim().max(2000)).min(1).max(3) }),
+  z.object({ accion: z.literal('supuestos') }),
+  z.object({ accion: z.literal('enviar'), prompt: z.string().trim().min(1).max(30_000) }),
+]);
+
+export type CuerpoPeticion = z.infer<typeof esquemaPeticion>;
+export type CuerpoAccionBrief = z.infer<typeof esquemaAccionBrief>;
 export type CuerpoLogin = z.infer<typeof esquemaLogin>;
 export type CuerpoResolverDecision = z.infer<typeof esquemaResolverDecision>;

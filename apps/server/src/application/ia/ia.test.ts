@@ -20,6 +20,7 @@ const MODELOS: ConfigModelos = {
     memoria: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
     bandeja: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
     verificacion: { modelo: 'claude-haiku-5-5', esfuerzo: 'low' },
+    brief: { modelo: 'claude-sonnet-5-5', esfuerzo: 'high' },
   },
   presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
 };

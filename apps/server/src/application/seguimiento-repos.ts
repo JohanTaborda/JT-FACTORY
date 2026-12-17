@@ -3,10 +3,11 @@
 // webhook se procesa. La consulta a GitHub es la única que cambia la lista.
 import type { EventoGithub } from '../domain/office/engine';
 import { avisarNoVistos, entrarRepositorios, mismosRepositorios, retirarRepositorios } from '../domain/office/seguimiento';
+import { AJUSTE_SEGUIDOS } from './consultar-metricas';
 import type { DepsOficina } from './dependencias';
 import { aplicarCambios, type ProcesarEventoPr } from './procesar-evento-pr';
 
-export const AJUSTE_SEGUIDOS = 'github.seguidos';
+export { AJUSTE_SEGUIDOS };
 /** Los repositorios de GITHUB_REPOS que el token no ve y ya se avisaron en Actividad. */
 export const AJUSTE_NO_VISTOS = 'github.no_vistos';
 

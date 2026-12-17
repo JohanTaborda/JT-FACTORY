@@ -7,7 +7,7 @@ import { z } from 'zod';
 export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
-export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion';
+export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */
@@ -144,3 +144,23 @@ export const esquemaRevisionPropuestas = z.object({
     motivo: z.string().trim().min(1).max(300).optional(),
   }).refine((p) => (p.cambia === false ? !!p.motivo : !!p.texto), 'si cambia, "texto" completo; si no, "motivo" en una frase')).min(1),
 });
+
+/**
+ * Lo que devuelve Juan al armar el brief (sección "El brief de Juan"): el carril y el área con su
+ * motivo, la ruta, los supuestos, hasta 3 preguntas para Johan y el brief completo con sus etiquetas.
+ */
+export const esquemaBriefIA = z.object({
+  carrilId: z.enum(['nueva_funcion', 'ajuste', 'correccion', 'investigar', 'campana']),
+  areaId: z.enum(['gerencia', 'producto', 'desarrollo', 'qa', 'auditoria', 'devsecops', 'revops', 'administracion']),
+  motivo: z.string().trim().min(1).max(400),
+  ruta: z.array(z.object({
+    pasoId: z.string().min(1),
+    origen: z.enum(['base', 'agregado', 'quitado']),
+    motivo: z.string().trim().max(400).nullish(),
+  })).default([]),
+  supuestos: z.array(z.string().trim().min(1).max(600)).max(10).default([]),
+  preguntas: z.array(z.string().trim().min(1).max(600)).max(3).default([]),
+  prompt: z.string().trim().min(40).max(30_000),
+});
+
+export type BriefIA = z.infer<typeof esquemaBriefIA>;

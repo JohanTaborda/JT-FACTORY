@@ -1,0 +1,358 @@
+// Caso de uso: los carriles (fase 11, parte 1). Johan le pide algo a la oficina, nace la petición
+// y su corrida, la cola decide cuándo trabaja, la fábrica prepara la copia del repositorio y Juan
+// arma el brief. Si Juan tiene preguntas (o Johan pidió revisar el brief), la corrida espera a
+// Johan; cuando el brief sale, la corrida queda lista para su segundo paso, que llega en la parte 2.
+import type { AccionDecision, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion } from '@jt/shared';
+import { AREA_CARRIL, esquemaBriefIA, numeroDeCorrida } from '@jt/shared';
+import { briefDeJuan, pedidoBrief, perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
+import { planificarCola, retomarCorridas, siguienteIdCorrida } from '../../domain/carriles/cola';
+import { tokensQueCuentan } from '../../domain/ia/consumo';
+import { extraerJson } from '../../domain/ia/json';
+import { seleccionarMemorias } from '../../domain/ia/memorias';
+import type { PuertoCopias } from '../../ports/copias';
+import { ErrorAccesoIA, type LlamadaIA, type PuertoIA } from '../../ports/modelo-ia';
+import { contadores, estadoContadores } from '../consultar-metricas';
+import type { DepsOficina } from '../dependencias';
+import { crearRegistrarConsumo } from '../ia/consumo';
+import type { MonitorClaude } from '../ia/monitor-claude';
+import { AJUSTE_SEGUIDOS } from '../seguimiento-repos';
+
+/** Corridas trabajando a la vez (sección "Carriles y agentes"). */
+const MAX_EN_CURSO = 2;
+/** Turnos de Juan leyendo el repositorio antes de responder con el brief. */
+const MAX_TURNOS_BRIEF = 30;
+/** Cuántas corridas cerradas se leen para el id siguiente y la cola. */
+const CERRADAS = 50;
+export const PASO_EN_PARTE_2 = 'Este paso llega en la parte 2 de la fase 11: la corrida espera aquí.';
+export const ESPERA_TOKEN = 'Claude rechaza el token del plan: la corrida sigue cuando vuelva a funcionar (revisa la alerta y usa Verificar conexión).';
+
+/** Un error que se le puede mostrar a Johan, con su código HTTP. */
+export class ErrorCarriles extends Error {
+  constructor(mensaje: string, public status = 400) {
+    super(mensaje);
+    this.name = 'ErrorCarriles';
+  }
+}
+
+export interface PersonajeTrabajo { nombre: string; cargo: string; perfil: string }
+
+export interface DepsCarriles extends DepsOficina {
+  /** null sin CLAUDE_CODE_OAUTH_TOKEN. */
+  ia: PuertoIA | null;
+  monitor: Pick<MonitorClaude, 'disponible' | 'acceso' | 'marcarOk' | 'marcarInvalido'>;
+  /** null sin CORRIDAS_DIR: no se aceptan pedidos con repositorio. */
+  copias: PuertoCopias | null;
+  carriles: Carril[];
+  modelos: ConfigModelos;
+  personajes: Record<string, PersonajeTrabajo>;
+  /** Prompt base de trabajo (data/prompts/base-trabajo.txt). */
+  promptTrabajo: string;
+  /** Instrucciones del paso del brief (data/prompts/pasos/brief.txt). */
+  instruccionesBrief: string;
+  /** Carpeta vacía donde Juan trabaja cuando no hay repositorio (o no se pudo clonar). */
+  carpetaSinRepo: string;
+  /** Cambió lo que se sabe del token (Claude lo rechazó o volvió a responder). */
+  alCambiarAcceso?: () => void;
+}
+
+export interface PedidoOficina {
+  texto: string;
+  modo: Peticion['modo'];
+  carrilId?: CarrilId;
+  repo?: string;
+  revisar: boolean;
+}
+
+const TITULO_CORTO = 60;
+const corto = (t: string) => (t.length > TITULO_CORTO ? `${t.slice(0, TITULO_CORTO - 1).trimEnd()}…` : t);
+
+export function crearCarriles(deps: DepsCarriles) {
+  const { almacen, publicador, reloj, alertas, nuevoId, ia, monitor, copias, carriles, modelos, personajes } = deps;
+  const registrar = crearRegistrarConsumo(deps);
+  /** Trabajos en marcha (para esperar en las pruebas y no lanzar dos veces la misma corrida). */
+  const enMarcha = new Map<string, Promise<void>>();
+  /** Lo que hace cada persona ahora, por id: la burbuja de la escena. */
+  const ocupados = new Map<string, { texto: string; corridaId: string }>();
+
+  const nombres = Object.fromEntries(Object.entries(personajes).map(([id, p]) => [id, p.nombre]));
+  const carrilDe = (id: CarrilId) => carriles.find((c) => c.id === id);
+  const seguidos = () => almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? [];
+  const num = (c: Pick<Corrida, 'id'>) => `#${numeroDeCorrida(c.id)}`;
+
+  const publicarMetricas = () => publicador.publicar({ tipo: 'metricas.actualizadas', ...contadores(almacen, reloj.ahora(), alertas) });
+  const guardarCorrida = (c: Corrida, extra: { peticiones?: Peticion[]; decisiones?: Decision[] } = {}, evento?: string) => {
+    almacen.guardar({ corridas: [c], ...extra, eventos: evento ? [{ tipo: evento, payload: { id: c.id, estado: c.estado, pasoActual: c.pasoActual }, fecha: reloj.ahora() }] : [] });
+    publicador.publicar({ tipo: 'corrida.actualizada', corrida: c });
+    for (const p of extra.peticiones ?? []) publicador.publicar({ tipo: 'peticion.actualizada', peticion: p });
+  };
+  /** Un hito de la Actividad (y su notificación en la escena). */
+  const hito = (areaId: 'gerencia', texto: string, etiqueta?: 'IMPORTANTE') => {
+    almacen.guardar({ actividad: [{ id: `a-${nuevoId()}`, fecha: reloj.ahora(), areaId, texto, ...(etiqueta ? { etiqueta } : {}) }] });
+    const m: MensajeMundo = etiqueta ? { tipo: 'notificacion', areaId, texto, etiqueta } : { tipo: 'notificacion', areaId, texto };
+    publicador.publicar(m);
+  };
+  const ponerOcupado = (id: string, texto: string | null, corridaId: string | null) => {
+    if (texto && corridaId) ocupados.set(id, { texto, corridaId }); else ocupados.delete(id);
+    publicador.publicar({ tipo: 'personaje.estado', id, estado: texto ? 'trabajando' : 'inactivo' });
+    publicador.publicar({ tipo: 'personaje.ahora', id, ahora: texto, corridaId });
+  };
+
+  /** Por qué el paso actual todavía no se puede ejecutar; null si se puede. */
+  const pasoPendiente = (c: Corrida): string | null => {
+    if (c.pasoActual >= 1) return PASO_EN_PARTE_2;
+    const d = monitor.disponible();
+    if (!d.ok) return d.motivo;
+    return monitor.acceso()?.estado === 'invalido' ? ESPERA_TOKEN : null;
+  };
+
+  /** Una llamada a Claude: registra el consumo y vigila el token. */
+  async function llamar(llamada: LlamadaIA) {
+    if (!ia) throw new Error('La IA no está conectada.');
+    try {
+      const r = await ia.responder(llamada);
+      registrar(llamada, r.consumo);
+      if (monitor.acceso()?.estado !== 'ok') { monitor.marcarOk(); deps.alCambiarAcceso?.(); }
+      return { texto: r.texto, tokens: r.consumo.reduce((s, x) => s + tokensQueCuentan(x), 0) };
+    } catch (e) {
+      if (e instanceof ErrorAccesoIA) { monitor.marcarInvalido(e.message); deps.alCambiarAcceso?.(); }
+      throw e;
+    }
+  }
+
+  /** El brief sale hacia el área: la corrida queda lista para su segundo paso. */
+  const briefEnviado = (c: Corrida): Corrida => ({ ...c, estado: 'en_cola', pasoActual: 1, intentosPaso: 0, error: undefined, motivoEspera: undefined });
+
+  /** La tarjeta de la bandeja cuando el brief espera a Johan (preguntas o revisión). */
+  function decisionDelBrief(p: Peticion, c: Corrida, brief: Brief): Decision {
+    const enRevision = brief.estado === 'en_revision';
+    const n = brief.preguntas.length;
+    const opciones: Decision['opciones'] = enRevision
+      ? [{ id: 'responder', texto: 'Revisar brief', accion: 'responder_brief' }]
+      : [{ id: 'responder', texto: 'Responder', accion: 'responder_brief' }, { id: 'supuestos', texto: 'Seguir con supuestos', accion: 'seguir_con_supuestos' }];
+    return {
+      id: `d-${nuevoId()}`, tipo: 'preguntas_brief', areaOrigenId: 'gerencia', corridaId: c.id, prioridad: 'media', estado: 'pendiente', creada: reloj.ahora(),
+      titulo: enRevision ? `Revisa el brief de Juan: «${corto(p.texto)}»` : `Juan tiene ${n} ${n === 1 ? 'pregunta' : 'preguntas'} sobre «${corto(p.texto)}»`,
+      contexto: enRevision
+        ? `Pediste revisar el brief antes de enviarlo. La corrida ${num(c)} espera.`
+        : `La corrida ${num(c)} espera tus respuestas antes del segundo paso.`,
+      opciones,
+    };
+  }
+
+  /** Paso 0: la fábrica prepara la copia y Juan arma el brief. */
+  async function armarBrief(inicial: Corrida) {
+    let c = inicial;
+    const p = c.peticionId ? almacen.leerPeticion(c.peticionId) : null;
+    if (!p) {
+      guardarCorrida({ ...c, estado: 'fallida', fin: reloj.ahora(), error: 'La petición de esta corrida no existe.' }, {}, 'corrida.fallida');
+      return;
+    }
+    ponerOcupado('juan', `Arma el brief de «${corto(p.texto)}»`, c.id);
+    try {
+      // La copia del repositorio: si no se puede clonar, Juan trabaja solo con la petición.
+      let carpeta = deps.carpetaSinRepo;
+      let repositorio: { nombre: string; clonado: boolean } | undefined;
+      const repo = c.repo;
+      if (repo && copias) {
+        try {
+          carpeta = await copias.preparar(repo, c.carpeta ?? copias.carpetaDe(repo, c.id, p.texto));
+          repositorio = { nombre: repo, clonado: true };
+          if (c.carpeta !== carpeta) { c = { ...c, carpeta }; guardarCorrida(c); }
+        } catch (e) {
+          carpeta = deps.carpetaSinRepo;
+          repositorio = { nombre: repo, clonado: false };
+          hito('gerencia', `Corrida ${num(c)}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+
+      const juan = personajes.juan;
+      const paso = carrilDe(c.carrilId)?.pasos[0];
+      const memorias = seleccionarMemorias(almacen.leerMemorias('juan'), 'juan', modelos.presupuesto.maxMemorias).map((m) => m.contenido);
+      const llamada: LlamadaIA = {
+        uso: 'brief', personajeId: 'juan', modelo: modelos.usos.brief,
+        sistema: sistemaDePaso({ base: deps.promptTrabajo, nombre: juan.nombre, cargo: juan.cargo, trabajo: perfilDeTrabajo(juan.perfil), instrucciones: deps.instruccionesBrief }),
+        mensaje: pedidoBrief({ peticion: p, carriles, repositorio, memorias, nombres }),
+        herramientas: { permitidas: paso?.herramientas ?? ['Read', 'Grep', 'Glob'], carpeta, maxTurnos: MAX_TURNOS_BRIEF },
+      };
+
+      // La respuesta debe ser el JSON del brief; si no, se le pide una vez más con el error.
+      let tokens = 0;
+      let r = await llamar(llamada);
+      tokens += r.tokens;
+      let v = esquemaBriefIA.safeParse(extraerJson(r.texto));
+      if (!v.success) {
+        const problema = v.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'respuesta'}: ${i.message}`).join('; ');
+        r = await llamar({ ...llamada, mensaje: `${llamada.mensaje}\n\nTu respuesta anterior no cumplía el formato (${problema}). Responde solo con el JSON que pide <salida>, sin texto antes ni después.` });
+        tokens += r.tokens;
+        v = esquemaBriefIA.safeParse(extraerJson(r.texto));
+      }
+      c = { ...c, tokens: c.tokens + tokens };
+      if (!v.success) throw new Error('Juan no respondió con el formato del brief dos veces seguidas.');
+
+      const brief = briefDeJuan(v.data, { peticion: p, carriles });
+      const peticion: Peticion = { ...p, carrilId: brief.carrilId, areaDestinoId: brief.areaId, brief, estado: 'en_curso' };
+      c = { ...c, carrilId: brief.carrilId };
+      const nombreCarril = carrilDe(brief.carrilId)?.nombre ?? brief.carrilId;
+      if (brief.estado === 'enviado') {
+        guardarCorrida(briefEnviado(c), { peticiones: [peticion] }, 'corrida.brief_enviado');
+        hito('gerencia', `Juan armó el brief de la corrida ${num(c)} (${nombreCarril}) y lo envió: «${corto(p.texto)}».`);
+      } else {
+        const d = decisionDelBrief(peticion, c, brief);
+        guardarCorrida({ ...c, estado: 'esperando_aprobacion', intentosPaso: 0, error: undefined, motivoEspera: undefined }, { peticiones: [peticion], decisiones: [d] }, 'corrida.brief_espera');
+        publicador.publicar({ tipo: 'decision.nueva', decision: d });
+        hito('gerencia', `Juan armó el brief de la corrida ${num(c)} (${nombreCarril}): ${brief.estado === 'en_revision' ? 'espera tu revisión' : 'tiene preguntas para ti'}.`);
+      }
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      if (e instanceof ErrorAccesoIA) {
+        // El token no sirve: la corrida espera en la cola (sin gastar intentos) hasta que vuelva.
+        guardarCorrida({ ...c, estado: 'en_cola', error, motivoEspera: ESPERA_TOKEN }, {}, 'corrida.sin_acceso');
+      } else {
+        const intentosPaso = c.intentosPaso + 1;
+        if (intentosPaso >= alertas.reintentosMax) {
+          guardarCorrida({ ...c, estado: 'fallida', intentosPaso, error, fin: reloj.ahora() }, {}, 'corrida.fallida');
+          hito('gerencia', `Corrida ${num(c)} fallida en el brief de Juan tras ${intentosPaso} intentos: ${error}`, 'IMPORTANTE');
+        } else {
+          guardarCorrida({ ...c, estado: 'en_cola', intentosPaso, error }, {}, 'corrida.reintento');
+        }
+      }
+    } finally {
+      ponerOcupado('juan', null, null);
+      publicarMetricas();
+    }
+  }
+
+  /** Revisa la cola: arranca lo que puede y anota por qué esperan las demás. */
+  function bombear() {
+    const ahora = reloj.ahora();
+    const corridas = almacen.leerCorridas(CERRADAS);
+    const enPausa = estadoContadores(almacen, ahora, alertas).consumo.carrilesEnPausa;
+    const plan = planificarCola(corridas, ahora, { maxEnCurso: MAX_EN_CURSO, carriles, enPausa, pasoPendiente });
+    for (const [id, motivo] of Object.entries(plan.esperas)) {
+      const c = corridas.find((x) => x.id === id)!;
+      guardarCorrida({ ...c, motivoEspera: motivo });
+    }
+    for (const id of plan.iniciar) {
+      const c0 = corridas.find((x) => x.id === id)!;
+      if (enMarcha.has(id)) continue;
+      const c: Corrida = { ...c0, estado: 'en_curso', arranque: c0.arranque ?? ahora, motivoEspera: undefined };
+      guardarCorrida(c, {}, 'corrida.en_curso');
+      const trabajo = armarBrief(c).finally(() => { enMarcha.delete(id); bombear(); });
+      enMarcha.set(id, trabajo);
+    }
+    if (plan.iniciar.length) publicarMetricas();
+  }
+
+  /** El brief sale con los cambios de Johan (respuestas o prompt editado). */
+  function enviarBrief(p: Peticion, c: Corrida, cambios: Partial<Brief>) {
+    const brief: Brief = { ...p.brief!, ...cambios, estado: 'enviado' };
+    guardarCorrida(briefEnviado(c), { peticiones: [{ ...p, brief, estado: 'en_curso' }] }, 'corrida.brief_enviado');
+    hito('gerencia', `El brief v${brief.version} de la corrida ${num(c)} salió hacia el área: «${corto(p.texto)}».`);
+  }
+
+  /** La petición con su corrida, si el brief espera a Johan. */
+  function briefPendiente(peticionId: string, esperado?: Brief['estado']) {
+    const p = almacen.leerPeticion(peticionId);
+    if (!p) throw new ErrorCarriles('La petición no existe.', 404);
+    const c = almacen.leerCorridas(CERRADAS).find((x) => x.peticionId === p.id);
+    if (!p.brief || !c || p.brief.estado === 'enviado' || c.estado !== 'esperando_aprobacion') {
+      throw new ErrorCarriles('El brief de esta petición ya salió hacia el área.', 409);
+    }
+    if (esperado && p.brief.estado !== esperado) {
+      throw new ErrorCarriles(esperado === 'en_revision' ? 'Este brief no está en revisión: responde las preguntas de Juan.' : 'Este brief no tiene preguntas: revísalo y envíalo.', 409);
+    }
+    return { p, c };
+  }
+
+  return {
+    /** Los repositorios para elegir en "Pedirle algo": los que sigue la fábrica. */
+    repos: seguidos,
+
+    /** Johan le pide algo a la oficina: nacen la petición y su corrida, y la cola decide. */
+    recibir(pedido: PedidoOficina): { peticion: Peticion; corrida: Corrida } {
+      const texto = pedido.texto.trim();
+      if (!texto) throw new ErrorCarriles('Escribe qué necesitas.');
+      let repo = pedido.repo;
+      if (repo) {
+        repo = seguidos().find((r) => r.toLowerCase() === repo!.toLowerCase());
+        if (!repo) throw new ErrorCarriles(`El repositorio ${pedido.repo} no está en el seguimiento de la fábrica.`);
+        if (!copias) throw new ErrorCarriles('Falta CORRIDAS_DIR en el .env: la fábrica no tiene dónde clonar el repositorio.', 503);
+      } else if (pedido.modo === 'ajuste') {
+        throw new ErrorCarriles('Elige el repositorio que hay que ajustar.');
+      }
+      const ahora = reloj.ahora();
+      const carrilId = pedido.carrilId ?? (pedido.modo === 'ajuste' ? 'ajuste' : 'nueva_funcion');
+      const peticion: Peticion = {
+        id: `p-${nuevoId()}`, texto, modo: pedido.modo, archivos: [], ...(repo ? { repo } : {}), carrilId, areaDestinoId: AREA_CARRIL[carrilId],
+        estado: 'recibida', fecha: ahora, carrilElegido: !!pedido.carrilId, revisar: pedido.revisar,
+      };
+      const corrida: Corrida = {
+        id: siguienteIdCorrida(almacen.leerCorridas(CERRADAS)), carrilId, peticionId: peticion.id, ...(repo ? { repo } : {}),
+        pasoActual: 0, intentosPaso: 0, estado: 'en_cola', tokens: 0, inicio: ahora,
+      };
+      guardarCorrida(corrida, { peticiones: [peticion] }, 'peticion.recibida');
+      hito('gerencia', `Petición recibida: «${corto(texto)}». Corrida ${num(corrida)} en cola para el brief de Juan.`);
+      bombear();
+      // Lo último guardado: si ya arrancó, la oficina no debe ver un estado anterior al del WebSocket.
+      return { peticion: almacen.leerPeticion(peticion.id) ?? peticion, corrida: almacen.leerCorridas(CERRADAS).find((x) => x.id === corrida.id) ?? corrida };
+    },
+
+    /** Johan responde las preguntas de Juan, sigue con los supuestos o envía el brief que revisó. */
+    accionBrief(peticionId: string, accion: CuerpoAccionBrief) {
+      const { p, c } = briefPendiente(peticionId, accion.accion === 'enviar' ? 'en_revision' : 'esperando_respuestas');
+      const brief = p.brief!;
+      const cambios: Partial<Brief> = accion.accion === 'responder'
+        ? { respuestas: accion.respuestas, version: brief.version + 1 }
+        : accion.accion === 'enviar'
+          ? { prompt: accion.prompt, version: brief.version + (accion.prompt !== brief.prompt ? 1 : 0) }
+          : {};
+      enviarBrief(p, c, cambios);
+      // La tarjeta de la bandeja queda resuelta con la opción equivalente.
+      const d = almacen.leerDecisiones().find((x) => x.estado === 'pendiente' && x.tipo === 'preguntas_brief' && x.corridaId === c.id);
+      if (d) {
+        const eleccion = accion.accion === 'supuestos' ? 'supuestos' : 'responder';
+        const opcion = d.opciones.find((o) => o.id === eleccion);
+        const resultado = accion.accion === 'responder' ? 'Preguntas respondidas: el brief sale hacia el área.'
+          : accion.accion === 'enviar' ? 'Brief revisado por Johan: sale hacia el área.' : 'El brief sale con los supuestos de Juan.';
+        const ahora = reloj.ahora();
+        almacen.guardar({ decisiones: [{ ...d, estado: 'resuelta', eleccion, resueltaEn: ahora, resultado }] });
+        publicador.publicar({ tipo: 'decision.resuelta', id: d.id, estado: 'resuelta', eleccion, accion: opcion?.accion ?? 'responder_brief', resultado, resueltaEn: ahora });
+      }
+      publicarMetricas();
+      bombear();
+      return almacen.leerPeticion(peticionId)!;
+    },
+
+    /** Acciones de la bandeja que mueven el brief (el despachador resuelve la tarjeta). */
+    acciones: {
+      seguir_con_supuestos: (d: Decision) => {
+        const c = d.corridaId ? almacen.leerCorridas(CERRADAS).find((x) => x.id === d.corridaId) : undefined;
+        const p = c?.peticionId ? almacen.leerPeticion(c.peticionId) : null;
+        if (c && p?.brief && p.brief.estado === 'esperando_respuestas' && c.estado === 'esperando_aprobacion') {
+          enviarBrief(p, c, {});
+          queueMicrotask(bombear);
+        }
+        return { estado: 'resuelta' as const, resultado: 'El brief sale con los supuestos de Juan.' };
+      },
+    } satisfies Partial<Record<AccionDecision, (d: Decision) => { estado: 'resuelta' | 'archivada'; resultado: string }>>,
+
+    /** Al arrancar la fábrica: lo que estaba trabajando vuelve a la cola y se retoma. */
+    retomar() {
+      for (const c of retomarCorridas(almacen.leerCorridas(CERRADAS))) guardarCorrida(c, {}, 'corrida.retomada');
+      bombear();
+    },
+
+    /** Revisa la cola (cada minuto: el plan se renueva, cambia la semana o vuelve el token). */
+    bombear,
+
+    /** Lo que hace cada persona ahora (la burbuja), para la foto de la oficina. */
+    ahora: (): Record<string, string> => Object.fromEntries([...ocupados].map(([id, o]) => [id, o.texto])),
+
+    /** Espera a que termine el trabajo en marcha (pruebas y apagado ordenado). */
+    async esperar() {
+      while (enMarcha.size) await Promise.allSettled([...enMarcha.values()]);
+    },
+  };
+}
+
+export type Carriles = ReturnType<typeof crearCarriles>;

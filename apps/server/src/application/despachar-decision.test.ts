@@ -119,7 +119,8 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
 
   it('las acciones de fases futuras responden con su fase y nunca tocan la decisión', () => {
     const casos: [TipoDecision, AccionDecision, number][] = [
-      ['preguntas_brief', 'responder_brief', 11], ['preguntas_brief', 'seguir_con_supuestos', 11],
+      // Sin los carriles conectados (por ejemplo, en estas pruebas), Seguir con supuestos espera su fase.
+      ['preguntas_brief', 'seguir_con_supuestos', 11],
       ['aprobar_spec', 'aprobar_paso', 11], ['aprobar_spec', 'pedir_cambios', 11],
       ['revisar_pr', 'pedir_cambios', 11], ['revisar_pr', 'cancelar_corrida', 11],
       ['reintentos_agotados', 'cancelar_corrida', 11], ['propuesta', 'crear_peticion', 11],
@@ -130,6 +131,12 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
       expect(despachar('x', 'o'), `${tipo} · ${accion}`).toMatchObject({ ok: false, codigo: 'no_disponible', fase });
       expect(almacen.decisiones.find((d) => d.id === 'x')!.estado).toBe('pendiente');
     }
+  });
+
+  it('Responder las preguntas de Juan no se despacha desde la tarjeta: se hace en el brief de la petición', () => {
+    const { almacen, despachar } = montar([decision({ id: 'x', tipo: 'preguntas_brief', opciones: [{ id: 'responder', texto: 'Responder', accion: 'responder_brief' }] })]);
+    expect(despachar('x', 'responder')).toMatchObject({ ok: false, codigo: 'opcion_invalida', mensaje: 'Responde desde el brief de la petición.' });
+    expect(almacen.decisiones.find((d) => d.id === 'x')!.estado).toBe('pendiente');
   });
 
   it('rechaza decisiones que no existen, ya resueltas, cerradas u opciones inválidas', () => {

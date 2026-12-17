@@ -5,8 +5,8 @@
 // data/modelos.json; de cada llamada se devuelven los tokens que reporta el SDK por modelo.
 import { createHmac } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { query, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { query, type HookCallback, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { ErrorAccesoIA, type ConsumoModelo, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../../ports/modelo-ia';
 
 /** Errores del SDK que dicen que el token no sirve (no la red ni un límite de uso). */
@@ -36,7 +36,29 @@ export function entornoAislado(base: NodeJS.ProcessEnv, token: string, carpetaCo
   return env;
 }
 
-/** Opciones del SDK para una llamada: el chat aislado que pide la fase 9. */
+/** Herramientas de archivos y el campo donde llevan su ruta. */
+const CAMPO_RUTA: Record<string, string> = { Read: 'file_path', Write: 'file_path', Edit: 'file_path', NotebookEdit: 'notebook_path', Grep: 'path', Glob: 'path' };
+
+/**
+ * Si un paso puede usar una herramienta con esa entrada: null si puede, o el motivo si no. Solo las
+ * herramientas del paso, y las de archivos solo dentro de su carpeta (la copia del repositorio).
+ */
+export function rutaDeHerramienta(herramienta: string, entrada: Record<string, unknown>, carpeta: string, permitidas: string[] = ['Read', 'Grep', 'Glob']): string | null {
+  if (!permitidas.includes(herramienta)) return `La herramienta ${herramienta} no está permitida en este paso.`;
+  const rutas: string[] = [];
+  const campo = CAMPO_RUTA[herramienta];
+  if (campo && typeof entrada[campo] === 'string') rutas.push(entrada[campo]);
+  // Un patrón de Glob con ruta absoluta también puede salir de la carpeta.
+  if (herramienta === 'Glob' && typeof entrada.pattern === 'string' && isAbsolute(entrada.pattern)) rutas.push(entrada.pattern.replace(/[*?[{].*$/, ''));
+  const base = resolve(carpeta);
+  for (const r of rutas) {
+    const rel = relative(base, resolve(base, r));
+    if (rel.startsWith('..') || isAbsolute(rel)) return `No puedes usar ${herramienta} fuera de la carpeta de la corrida.`;
+  }
+  return null;
+}
+
+/** Opciones del SDK para una llamada: el chat aislado que pide la fase 9, o un paso de carril. */
 export function opcionesDe(llamada: LlamadaIA, { env, cwd, streaming }: { env: Record<string, string>; cwd: string; streaming: boolean }): Options {
   const { modelo, esfuerzo, respaldo } = llamada.modelo;
   const opciones: Options = {
@@ -51,6 +73,24 @@ export function opcionesDe(llamada: LlamadaIA, { env, cwd, streaming }: { env: R
     cwd,
     env,
   };
+  const h = llamada.herramientas;
+  if (h) {
+    // Nada queda aprobado de antemano: cada uso pasa por el hook, que solo deja las herramientas del
+    // paso dentro de su carpeta, y lo que pediría permiso se niega.
+    opciones.tools = [...h.permitidas];
+    opciones.maxTurns = h.maxTurnos;
+    opciones.cwd = h.carpeta;
+    const revisar: HookCallback = async (input) => {
+      if (input.hook_event_name !== 'PreToolUse') return {};
+      const motivo = rutaDeHerramienta(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, h.carpeta, h.permitidas);
+      return motivo ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motivo } } : {};
+    };
+    opciones.hooks = { PreToolUse: [{ hooks: [revisar] }] };
+    opciones.canUseTool = async (herramienta, entrada) => {
+      const motivo = rutaDeHerramienta(herramienta, entrada, h.carpeta, h.permitidas);
+      return motivo ? { behavior: 'deny', message: motivo } : { behavior: 'allow', updatedInput: entrada };
+    };
+  }
   const siguiente = respaldo?.find((m) => m !== modelo);
   if (siguiente) opciones.fallbackModel = siguiente;
   return opciones;

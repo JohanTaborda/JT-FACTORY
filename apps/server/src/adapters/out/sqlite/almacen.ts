@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import type { RegistroConsumo } from '../../../domain/ia/consumo';
@@ -50,6 +50,14 @@ export function crearAlmacenSqlite(ruta: string): AlmacenSqlite {
       .map(({ fecha, uso, personajeId, modelo, entrada, salida, cacheEscritura, cacheLectura }): RegistroConsumo => ({
         fecha, uso: uso as RegistroConsumo['uso'], ...(personajeId ? { personajeId } : {}), modelo, entrada, salida, cacheEscritura, cacheLectura,
       })),
+    leerPeticiones: (limite) => db.select({ datos: t.peticiones.datos }).from(t.peticiones).orderBy(desc(t.peticiones.fecha)).limit(limite).all().map((r) => r.datos),
+    leerPeticion: (id) => db.select({ datos: t.peticiones.datos }).from(t.peticiones).where(eq(t.peticiones.id, id)).all()[0]?.datos ?? null,
+    leerCorridas: (limiteCerradas) => [
+      ...db.select({ datos: t.corridas.datos }).from(t.corridas).where(inArray(t.corridas.estado, ['en_cola', 'en_curso', 'esperando_aprobacion']))
+        .orderBy(asc(t.corridas.inicio)).all().map((r) => r.datos),
+      ...db.select({ datos: t.corridas.datos }).from(t.corridas).where(notInArray(t.corridas.estado, ['en_cola', 'en_curso', 'esperando_aprobacion']))
+        .orderBy(desc(t.corridas.inicio)).limit(limiteCerradas).all().map((r) => r.datos),
+    ],
     leerAjuste: <T>(clave: string) => (db.select({ valor: t.ajustes.valor }).from(t.ajustes).where(eq(t.ajustes.clave, clave)).all()[0]?.valor as T | undefined) ?? null,
 
     guardar: (c: CambiosAlmacen) => {
@@ -78,6 +86,14 @@ export function crearAlmacenSqlite(ruta: string): AlmacenSqlite {
           tx.insert(t.juntas).values({ id: j.id, ...fila }).onConflictDoUpdate({ target: t.juntas.id, set: fila }).run();
         }
         for (const r of c.consumo ?? []) tx.insert(t.consumo).values({ ...r, personajeId: r.personajeId ?? null }).run();
+        for (const p of c.peticiones ?? []) {
+          tx.insert(t.peticiones).values({ id: p.id, fecha: p.fecha, datos: p })
+            .onConflictDoUpdate({ target: t.peticiones.id, set: { fecha: p.fecha, datos: p } }).run();
+        }
+        for (const x of c.corridas ?? []) {
+          const fila = { estado: x.estado, inicio: x.inicio, datos: x };
+          tx.insert(t.corridas).values({ id: x.id, ...fila }).onConflictDoUpdate({ target: t.corridas.id, set: fila }).run();
+        }
         if (c.borrar?.juntas?.length) tx.delete(t.juntas).where(inArray(t.juntas.id, c.borrar.juntas)).run();
         if (c.borrar?.memorias?.length) tx.delete(t.memorias).where(inArray(t.memorias.id, c.borrar.memorias)).run();
         for (const p of c.borrar?.prs ?? []) tx.delete(t.prs).where(and(eq(t.prs.repo, p.repo), eq(t.prs.numero, p.numero))).run();
