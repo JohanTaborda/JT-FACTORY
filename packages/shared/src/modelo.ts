@@ -341,6 +341,8 @@ export interface Corrida {
   pantallas?: PantallaDiseno[];
   /** El proyecto de Stitch de la corrida (projects/<id>). */
   stitchProyecto?: string;
+  /** La versión del diseño que la fábrica ya guardó en docs/diseno/ de la rama (su firma). */
+  disenoEnRepo?: string;
   /** El plan técnico de Asley (Markdown) y los especialistas que eligió, en orden. */
   plan?: string;
   especialistas?: string[];

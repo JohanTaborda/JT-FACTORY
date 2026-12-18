@@ -4,10 +4,11 @@
 // pruebas, corre la suite, sube la rama y abre el PR. Después de cada paso, la corrida sigue, vuelve
 // a Desarrollo o se reintenta; al agotar intentos, vueltas o tokens, llega una decisión a Johan.
 import type { Carril, Corrida, Decision, PasoCarril, Peticion, RegistroPaso, UsoIA } from '@jt/shared';
-import { accionDePaso, esRepoLocal, esquemaAporteIA, esquemaDisenoIA, esquemaImplIA, esquemaPlanIA, esquemaPrIA, esquemaRevisionIA, esquemaSeguridadIA, esquemaSpecIA, esquemaSuiteIA, MAX_PANTALLAS, numeroDeCorrida } from '@jt/shared';
+import { accionDePaso, esRepoLocal, esquemaAporteIA, esquemaDisenoIA, esquemaImplIA, esquemaPlanIA, esquemaPrIA, esquemaRevisionIA, esquemaSeguridadIA, esquemaSpecIA, esquemaSuiteIA, numeroDeCorrida } from '@jt/shared';
 import { perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { mensajeDePaso } from '../../domain/carriles/mensajes';
 import { agenteDelPaso, esUltimaImplementacion, nombreRama, pasoOmitido, rutaDeCorrida, tipoDePaso, transicion, type ResultadoPaso, type TipoPaso } from '../../domain/carriles/pasos';
+import { carpetaDiseno, documentoDiseno, firmaDiseno } from '../../domain/carriles/diseno';
 import { configProyecto, type ConfigProyecto } from '../../domain/carriles/proyecto';
 import { extraerJson } from '../../domain/ia/json';
 import type { PuertoContenedor, ResultadoContenedor } from '../../ports/contenedor';
@@ -217,6 +218,9 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       ctx = new ContextoPaso(c, p, carril, paso, agente, carpeta);
       // Los adjuntos de Johan en la copia (si la copia se rehízo, se vuelven a copiar).
       if (p.archivos.length && c.carpeta && deps.adjuntos) ctx.carpetaAdjuntos = await deps.adjuntos.copiarALaCopia(p.archivos, carpeta).catch(() => null);
+      // El diseño (ya aprobado, si el carril lo pide) entra al repositorio antes del primer paso que
+      // trabaja en la copia después de Carolina: nunca un borrador.
+      if (!ANTES_DEL_DISENO.has(tipo)) await guardarDisenoEnRepo(ctx);
       const hecho = await PASOS[tipo](ctx);
       // El paso pudo guardar avances en la corrida (por ejemplo, el commit de la prueba).
       c = ctx.c;
@@ -322,6 +326,35 @@ export function crearTrabajo(a: AyudantesTrabajo) {
   const fallo = (error: string): Hecho => ({ resultado: { tipo: 'fallo', error }, resumen: error });
   const volver = (motivo: string, resumen: string): Hecho => ({ resultado: { tipo: 'volver', motivo }, resumen });
 
+  /** Pasos que van antes del diseño o son el diseño mismo: ahí todavía no se guarda en el repositorio. */
+  const ANTES_DEL_DISENO = new Set<TipoPaso>(['brief', 'spec', 'diseno', 'aprobacion']);
+
+  /**
+   * Guarda el diseño de Carolina en la rama de la corrida, en docs/diseno/<rama>/: diseno.md (con el
+   * pedido y la spec) y las pantallas de Stitch en PNG, en su propio commit. Lo hace la fábrica, no
+   * Carolina; si el diseño ya está guardado tal cual, no hace nada.
+   */
+  async function guardarDisenoEnRepo(x: ContextoPaso) {
+    const c = x.c;
+    const { archivos } = deps;
+    if (!c.diseno || !c.repo || !archivos) return;
+    const firma = firmaDiseno({ diseno: c.diseno, pantallas: c.pantallas });
+    if (c.disenoEnRepo === firma) return;
+    const carpeta = carpetaDiseno(c.rama, c.id);
+    await archivos.escribirEnLaCopia(x.carpeta, `${carpeta}/diseno.md`, new TextEncoder().encode(documentoDiseno({ ...c, diseno: c.diseno }, x.p.texto)));
+    let pantallas = 0;
+    for (const s of c.pantallas ?? []) {
+      const datos = await archivos.leer(c.id, s.archivo);
+      if (!datos) continue;
+      await archivos.escribirEnLaCopia(x.carpeta, `${carpeta}/${s.archivo}`, datos);
+      pantallas++;
+    }
+    const detalle = `${c.spec ? 'Spec de Tiffanni y diseño' : 'Diseño'} de Carolina${pantallas ? `, con ${pantallas} pantalla${pantallas === 1 ? '' : 's'} de Stitch` : ''}.`;
+    await x.copias.guardar(x.carpeta, `docs(diseno): guardar el diseño de la corrida ${numeroDeCorrida(c.id)}\n\n${detalle}`);
+    x.c = { ...c, disenoEnRepo: firma };
+    guardarCorrida(x.c);
+  }
+
   /** Lo que pidió Johan con "Pedir cambios" (lo leen la spec y el diseño cuando se repiten). */
   const cambiosPedidos = (x: ContextoPaso): Record<string, string> => (x.c.cambiosPedidos ? { cambios_pedidos_por_johan: x.c.cambiosPedidos } : {});
 
@@ -404,9 +437,9 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     },
 
     /**
-     * Carolina describe el diseño y, si Stitch está disponible, genera hasta 4 pantallas en un proyecto
-     * privado de la corrida; la fábrica descarga las imágenes y las guarda fuera del repositorio. Si
-     * Stitch falla, la corrida sigue solo con la descripción.
+     * Carolina describe el diseño y, si Stitch está disponible, genera en un proyecto privado de la
+     * corrida las pantallas que pida la spec (sin tope); la fábrica descarga las imágenes. Entran al
+     * repositorio después, con el diseño aprobado. Si Stitch falla, sigue solo la descripción.
      */
     async diseno(x) {
       const avisos: string[] = [];
@@ -429,13 +462,13 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         extra: {
           ...cambiosPedidos(x),
           stitch: conStitch
-            ? `Proyecto de Stitch de esta corrida: ${proyecto} (projectId: ${proyecto!.replace('projects/', '')}). Genera como máximo ${MAX_PANTALLAS} pantallas, en español y para computador (deviceType DESKTOP).`
+            ? `Proyecto de Stitch de esta corrida: ${proyecto} (projectId: ${proyecto!.replace('projects/', '')}). Genera una pantalla por cada vista distinta de la spec, las que hagan falta (sin variantes repetidas de la misma vista), en español y para computador (deviceType DESKTOP).`
             : 'Stitch no está disponible en esta corrida: entrega solo la descripción y deja "pantallas" vacío.',
         },
       });
       const pantallas: NonNullable<Corrida['pantallas']> = [];
       if (conStitch) {
-        for (const [i, s] of r.pantallas.filter((s) => s.pantalla.startsWith(`${proyecto}/`)).slice(0, MAX_PANTALLAS).entries()) {
+        for (const [i, s] of r.pantallas.filter((s) => s.pantalla.startsWith(`${proyecto}/`)).entries()) {
           try {
             const archivo = `pantalla-${i + 1}.png`;
             await archivos!.guardar(x.c.id, archivo, await stitch!.imagenDePantalla(s.pantalla));
