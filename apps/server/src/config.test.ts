@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { archivoEnv, carpetaClaudeDe, validarEntorno } from './config';
+import { archivoEnv, carpetaClaudeDe, carpetaWebDe, validarEntorno } from './config';
 
 const MINIMO = {
   SESSION_SECRET: 'un-secreto-de-sesion-de-prueba-de-32-caracteres',
@@ -8,6 +8,13 @@ const MINIMO = {
 };
 
 describe('configuración del entorno', () => {
+  it('sirve la web compilada en producción o con --servir-web; en desarrollo la sirve Vite', () => {
+    const dist = resolve(import.meta.dirname, '../../web/dist');
+    expect(carpetaWebDe('production', [])).toBe(dist);
+    expect(carpetaWebDe('development', ['node', 'main.ts', '--servir-web'])).toBe(dist);
+    expect(carpetaWebDe('development', ['node', 'main.ts'])).toBeUndefined();
+  });
+
   it('lee el .env de FABRICA_ENV_FILE si está definido; si no, el de apps/server', () => {
     expect(archivoEnv({ FABRICA_ENV_FILE: '/opt/fabrica/config/.env' })).toBe('/opt/fabrica/config/.env');
     expect(archivoEnv({})).toBe(resolve(import.meta.dirname, '..', '.env'));
