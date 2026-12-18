@@ -1,6 +1,7 @@
 // Contexto real de cada llamada (plantilla de contexto del documento): métricas de la barra, lo
-// del área, memorias y decisiones recientes de Johan. Lo que la fábrica no sabe se dice como "sin
-// dato", con la fase en que llega; nunca se inventa. Respeta los presupuestos de tokens.
+// del área, lo que el personaje hizo en las corridas, memorias y decisiones recientes de Johan. Lo
+// que la fábrica no sabe se dice como "sin dato"; nunca se inventa ni se habla de fases del
+// proyecto. Respeta los presupuestos de tokens.
 import type { AreaId, Decision, FuentesPendientes, Memoria, Metricas, PresupuestoTokens, PullRequest } from '@jt/shared';
 import { horasEntre } from '@jt/shared';
 import { porRevisar } from '../office/metrics';
@@ -14,6 +15,8 @@ export interface DatosContexto {
   areaId: AreaId;
   /** Lo del área, una línea por elemento (ver lineasDelArea). */
   lineasArea: string[];
+  /** <tu_trabajo>: las corridas del personaje y su área (ver lineasTrabajo). */
+  trabajo?: string[];
   /** Memorias ya seleccionadas (ver seleccionarMemorias). */
   memorias: Memoria[];
   /** Todas las decisiones: aquí se eligen las 3 últimas de Johan que afectan al área. */
@@ -36,10 +39,10 @@ const sinDato = (motivo: string) => `sin dato (${motivo})`;
 
 /** Las líneas de <fabrica>: lo que tiene fuente con su valor; lo que no, "sin dato". */
 function lineasFabrica({ ahora, metricas: m, pendientes: p }: DatosContexto): string[] {
-  const curso = p.curso ? sinDato(`los carriles llegan en la fase ${p.curso}`) : `${m.corridasEnCurso} (${m.corridasEnCola} en cola)`;
-  const errores = p.errores ? sinDato(`Sentry se conecta en la fase ${p.errores}`) : `${m.erroresProduccion} (${m.usuariosAfectados24h} usuarios en 24 h)`;
-  const hallazgos = p.hallazgos ? sinDato(`Auditoría se conecta en la fase ${p.hallazgos}`) : `${m.hallazgosAbiertos} (${m.hallazgosCriticos} críticos)`;
-  const uso = p.uso ? sinDato(`se conecta en la fase ${p.uso}`) : `${Math.round(m.usoPlanSemana)} % del tope semanal de la fábrica`;
+  const curso = p.curso ? sinDato('los carriles no están conectados') : `${m.corridasEnCurso} (${m.corridasEnCola} en cola)`;
+  const errores = p.errores ? sinDato('Sentry todavía no está conectado') : `${m.erroresProduccion} (${m.usuariosAfectados24h} usuarios en 24 h)`;
+  const hallazgos = p.hallazgos ? sinDato('Auditoría todavía no está conectada') : `${m.hallazgosAbiertos} (${m.hallazgosCriticos} críticos)`;
+  const uso = p.uso ? sinDato('el consumo no está conectado') : `${Math.round(m.usoPlanSemana)} % del tope semanal de la fábrica`;
   return [
     `Hora: ${fechaLarga(ahora)}. En curso: ${curso}.`,
     `PRs por revisar: ${m.prsPorRevisar}. Entregado esta semana: ${m.entregadoSemana}.`,
@@ -100,20 +103,23 @@ export function armarContexto(datos: DatosContexto, p: PresupuestoTokens): strin
     caracteres += recortada.length + 1;
   }
 
+  const trabajo = recortar(datos.trabajo?.length ? datos.trabajo : ['- Tu área no ha trabajado en corridas todavía.'], caracteresDe(p.trabajo ?? 1500) - 30);
+
   return [
     bloque('fabrica', fabrica),
     bloque('tu_area', area),
+    bloque('tu_trabajo', trabajo),
     bloque('memorias', memorias.length ? memorias : ['- Sin memorias todavía.']),
     bloque('decisiones_recientes', decisiones),
   ].join('\n');
 }
 
 /**
- * Lo del área en el contexto, con datos reales. Hasta la fase 11 no hay corridas. DevSecOps ve
- * los PRs abiertos (ellos abren y despliegan los PRs) y Gerencia, la bandeja de Johan.
+ * Lo del área en el contexto, con datos reales: las corridas de ahora (ver lineasCorridasActivas),
+ * los PRs abiertos para DevSecOps (ellos abren y despliegan los PRs) y la bandeja para Gerencia.
  */
-export function lineasDelArea(areaId: AreaId, { prs, decisiones, ahora }: { prs: PullRequest[]; decisiones: Decision[]; ahora: string }): string[] {
-  const lineas = ['- Sin corridas: los carriles llegan en la fase 11.'];
+export function lineasDelArea(areaId: AreaId, { prs, decisiones, ahora, corridas = [] }: { prs: PullRequest[]; decisiones: Decision[]; ahora: string; corridas?: string[] }): string[] {
+  const lineas = [...corridas];
   if (areaId === 'devsecops') {
     const abiertos = porRevisar(prs).sort((a, b) => a.abierto.localeCompare(b.abierto));
     if (!abiertos.length) lineas.push('- No hay PRs abiertos.');

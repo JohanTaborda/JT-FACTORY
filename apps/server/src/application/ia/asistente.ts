@@ -8,6 +8,7 @@ import { decisionesDePropuestas } from '../../domain/ia/propuestas';
 import { ideaDeTarjeta } from '../../domain/ia/opinion';
 import { filtrarAclaraciones, pedidoRevision, type Aclaracion } from '../../domain/ia/aclaraciones';
 import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
+import { detalleCorrida, lineasCorridasActivas, lineasTrabajo, PARTES_CORRIDA, type ParteCorrida } from '../../domain/ia/trabajo';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
 import { historialJunta } from '../../domain/ia/juntas';
 import { armarResumenJunta, consolidarJunta, contextoPreguntasJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
@@ -81,6 +82,9 @@ export interface OpcionesMensajeJunta {
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const fechaCorta = (f: string) => `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1]}`;
 
+/** Corridas que entran al contexto: las abiertas y las últimas cerradas (de ahí salen 10 por área). */
+const CORRIDAS_EN_CONTEXTO = 40;
+
 export function crearAsistente(deps: DepsAsistente) {
   const { almacen, publicador, reloj, alertas, nuevoId, ia, modelos, promptBase, personajes, monitor } = deps;
   const registrar = crearRegistrarConsumo(deps);
@@ -114,15 +118,32 @@ export function crearAsistente(deps: DepsAsistente) {
     const ahora = reloj.ahora();
     const prs = almacen.leerPrs();
     const decisiones = almacen.leerDecisiones();
+    const trabajo = {
+      areaId: x.areaId,
+      corridas: almacen.leerCorridas(CORRIDAS_EN_CONTEXTO),
+      peticiones: Object.fromEntries(almacen.leerPeticiones(CORRIDAS_EN_CONTEXTO * 2).map((q) => [q.id, q])),
+      areaDe: (id: string) => personajes[id]?.areaId,
+      nombreDe: (id: string) => nombreDe(id),
+    };
     return armarContexto({
       ahora,
       metricas: metricas ?? contadores(almacen, ahora, alertas).metricas,
       pendientes: FUENTES_PENDIENTES,
       areaId: x.areaId,
-      lineasArea: lineasDelArea(x.areaId, { prs, decisiones, ahora }),
+      lineasArea: lineasDelArea(x.areaId, { prs, decisiones, ahora, corridas: lineasCorridasActivas(trabajo) }),
+      trabajo: lineasTrabajo(trabajo),
       memorias: seleccionarMemorias(almacen.leerMemorias(x.id), x.id, p.maxMemorias),
       decisiones,
     }, p);
+  }
+
+  /** La herramienta consultar_corrida: el detalle real de una corrida, solo lectura. */
+  async function consultarCorrida(corridaId: string, parte: string): Promise<string> {
+    const corridas = almacen.leerCorridas(200);
+    const c = corridas.find((x) => x.id === corridaId.trim());
+    if (!c) return `No existe la corrida ${corridaId}. Usa un id de <tu_trabajo>${corridas[0] ? `, por ejemplo ${corridas[0].id}` : ''}.`;
+    const que = (PARTES_CORRIDA as string[]).includes(parte) ? parte as ParteCorrida : 'resumen';
+    return detalleCorrida(c, c.peticionId ? almacen.leerPeticion(c.peticionId) ?? undefined : undefined, que, (id) => nombreDe(id));
   }
 
   const lineas = (mensajes: Mensaje[]) => mensajes
@@ -190,7 +211,7 @@ export function crearAsistente(deps: DepsAsistente) {
 
     const historial = formatearHistorial(c.resumenAnterior, recientes.slice(0, -1), x.nombre);
     const mensaje = [contextoDe(x), historial, `Johan: ${pregunta.texto}`].filter(Boolean).join('\n');
-    const r = await llamar({ uso: 'conversacion', personajeId: x.id, modelo: modelos.usos.conversacion, sistema: sistemaDe(x), mensaje }, alFragmento);
+    const r = await llamar({ uso: 'conversacion', personajeId: x.id, modelo: modelos.usos.conversacion, sistema: sistemaDe(x), mensaje, consultarCorrida }, alFragmento);
 
     const respuesta: Mensaje = { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() };
     c.mensajes.push(respuesta);
@@ -415,7 +436,7 @@ export function crearAsistente(deps: DepsAsistente) {
         + `Responde como ${x.nombre}, desde tu área, en un párrafo corto; no repitas lo que ya dijeron. `
         + 'Si te falta un dato, sigue con un SUPUESTO. Solo si la respuesta cambia la decisión y no se puede seguir con un supuesto, '
         + 'termina con una línea PREGUNTA PARA JOHAN: <una pregunta> (como máximo una). Es distinto de una propuesta, que sigue con PROPUESTA:.';
-      const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x), mensaje }, (t) => alFragmento?.(x.id, t));
+      const r = await llamar({ uso: 'junta', personajeId: x.id, modelo: modelos.usos.junta, sistema: sistemaDe(x), mensaje, consultarCorrida }, (t) => alFragmento?.(x.id, t));
       // Las propuestas de una junta no van a la bandeja mientras dura: se juntan al terminar.
       j = { ...j, mensajes: [...j.mensajes, { rol: 'coordinador', autorId: x.id, texto: r.texto.trim(), fecha: reloj.ahora() }] };
       almacen.guardar({ juntas: [j] });

@@ -28,6 +28,8 @@ export interface PresupuestoTokens {
   historial: number;
   maxMensajes: number;
   respuesta: number;
+  /** <tu_trabajo>: las corridas del personaje y su área (por defecto 1.500). */
+  trabajo?: number;
 }
 
 /** Aclaraciones entre áreas en una junta (entrada `junta` de data/modelos.json). */

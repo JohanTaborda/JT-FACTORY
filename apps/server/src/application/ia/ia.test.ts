@@ -41,6 +41,7 @@ const PERSONAJES = {
   mariana: { id: 'mariana', nombre: 'Mariana', cargo: 'Coordinadora de RevOps', areaId: 'revops' as const, perfil: '<trabajo>\nCargo: RevOps.\n</trabajo>\n<conversacion>\nTono: enérgica.\n</conversacion>' },
   luisa: { id: 'luisa', nombre: 'Luisa', cargo: 'Coordinadora de DevSecOps', areaId: 'devsecops' as const, perfil: '<trabajo>\nCargo: DevSecOps.\n</trabajo>\n<conversacion>\nTono: calmada.\n</conversacion>' },
   brayan: { id: 'brayan', nombre: 'Brayan', cargo: 'Coordinador de Calidad', areaId: 'qa' as const, perfil: '<trabajo>\nCargo: QA.\n</trabajo>\n<conversacion>\nTono: exigente.\n</conversacion>' },
+  carolina: { id: 'carolina', nombre: 'Carolina', cargo: 'Especialista en diseño', areaId: 'producto' as const, perfil: '<trabajo>\nCargo: Diseño.\n</trabajo>\n<conversacion>\nTono: visual.\n</conversacion>' },
   juan: { id: 'juan', nombre: 'Juan', cargo: 'Asistente de Gerencia', areaId: 'gerencia' as const, perfil: '<trabajo>\nCargo: Asistente.\n</trabajo>\n<conversacion>\nTono: ordenado.\n</conversacion>' },
 };
 const BASE = 'Trabajas en JT Factory. Eres {{nombre}}, {{cargo}}.\nReglas: 1 o 2 párrafos.';
@@ -69,6 +70,38 @@ const fragmentos = () => {
   return { partes, alFragmento: (t: string) => partes.push(t) };
 };
 
+describe('los personajes recuerdan su trabajo en las corridas', () => {
+  const sembrar = (s: ReturnType<typeof montar>) => s.almacen.guardar({
+    peticiones: [{ id: 'p-6', texto: 'Agregar un botón para vaciar el carrito.', modo: 'ajuste', archivos: [], carrilId: 'nueva_funcion', areaDestinoId: 'producto', estado: 'terminada', fecha: '2026-10-19T09:00' }],
+    corridas: [{
+      id: 'c-6', carrilId: 'nueva_funcion', peticionId: 'p-6', repo: 'johan/prueba', pasoActual: 9, intentosPaso: 0, estado: 'terminada', tokens: 365000,
+      inicio: '2026-10-19T09:00', fin: '2026-10-19T11:00', prNumero: 9, spec: '# Vaciar carrito\n- Confirmar antes de vaciar.',
+      registro: [{ pasoId: 'nf-diseno', agenteId: 'carolina', inicio: '2026-10-19T09:30', fin: '2026-10-19T09:40', resultado: 'ok', resumen: 'Diseñó 3 pantallas en Stitch.', archivos: [], tokens: 9000 }],
+    }],
+  });
+
+  it('Carolina recibe en <tu_trabajo> la corrida con su diseño, y en <tu_area> nada de fases', async () => {
+    const s = montar();
+    sembrar(s);
+    await s.asistente.conversar('carolina', '¿Qué hiciste en la corrida del carrito?');
+    const m = s.ia.llamadas[0].mensaje;
+    expect(m).toContain('- c-6 · Nueva función · johan/prueba · terminada (PR #9) · 19 oct: «Agregar un botón para vaciar el carrito.»');
+    expect(m).toContain('  · Carolina, diseño (listo): Diseñó 3 pantallas en Stitch.');
+    expect(m).toContain('- Corridas en la fábrica ahora: ninguna en curso ni en cola.');
+    expect(m).not.toMatch(/fase \d/i);
+  });
+
+  it('el chat lleva la herramienta consultar_corrida, que lee el detalle real de la corrida', async () => {
+    const s = montar();
+    sembrar(s);
+    await s.asistente.conversar('carolina', 'Muéstrame la spec de c-6');
+    const consultar = s.ia.originales[0].consultarCorrida!;
+    expect(s.ia.llamadas[0]).toMatchObject({ conConsulta: true });
+    expect(await consultar('c-6', 'spec')).toContain('- Confirmar antes de vaciar.');
+    expect(await consultar('c-99', 'spec')).toBe('No existe la corrida c-99. Usa un id de <tu_trabajo>, por ejemplo c-6.');
+  });
+});
+
 describe('chat con un personaje', () => {
   it('responde con streaming, con su prompt de sistema (base + perfil) y el modelo de data/modelos.json', async () => {
     const s = montar();
@@ -95,7 +128,7 @@ describe('chat con un personaje', () => {
     await s.asistente.conversar('luisa', '¿Cuántos PRs tengo por revisar?');
     const m = s.ia.llamadas[0].mensaje;
     expect(m).toContain('PRs por revisar: 2.');
-    expect(m).toContain('Errores en producción: sin dato (Sentry se conecta en la fase 13).');
+    expect(m).toContain('Errores en producción: sin dato (Sentry todavía no está conectado).');
     expect(m).toContain('- PR #7 en johan/prueba');
   });
 
