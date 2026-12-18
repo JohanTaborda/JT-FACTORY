@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Hallazgo, IssueSentry } from '@jt/shared';
 import { ALERTAS, AHORA, decision, ids, prGuardado, prRemoto } from '../../../../test/datos';
 import { PublicadorMemoria, RelojFijo } from '../../../../test/dobles';
 import { crearProcesarEventoPr } from '../../../application/procesar-evento-pr';
@@ -157,6 +158,18 @@ describe('almacén SQLite', () => {
     a.guardar({ ajustes: { x: { fecha: AHORA, estado: 'ok' } } });
     a.guardar({ ajustes: { x: { fecha: AHORA, estado: 'invalido' } } });
     expect(a.leerAjuste('x')).toEqual({ fecha: AHORA, estado: 'invalido' });
+  });
+
+  it('guarda hallazgos e issues de Sentry por id, y los actualiza', () => {
+    const a = abrir();
+    expect(a.leerHallazgos()).toEqual([]);
+    expect(a.leerIssues()).toEqual([]);
+    const h: Hallazgo = { id: 'h-1', origen: 'auditoria', severidad: 'media', titulo: 'Total sin envío', detalle: 'El total ignora el envío.', repo: 'JohanTaborda/factory-pruebas', archivo: 'src/carrito.ts', linea: 42, estado: 'nuevo', fecha: '2026-12-18T09:00' };
+    const i: IssueSentry = { id: 's-9', titulo: 'TypeError: x is undefined', repo: 'JohanTaborda/factory-pruebas', usuarios24h: 12, eventos24h: 40, sobreUmbral: true, estado: 'abierto', visto: '2026-12-18T09:05' };
+    a.guardar({ hallazgos: [h], issues: [i] });
+    a.guardar({ hallazgos: [{ ...h, estado: 'descartado', motivoCierre: 'No aplica.' }], issues: [{ ...i, estado: 'resuelto', hallazgoId: 'h-1' }] });
+    expect(a.leerHallazgos()).toEqual([{ ...h, estado: 'descartado', motivoCierre: 'No aplica.' }]);
+    expect(a.leerIssues()).toEqual([{ ...i, estado: 'resuelto', hallazgoId: 'h-1' }]);
   });
 
   it('los datos sobreviven a un reinicio y el motor funciona sobre SQLite', () => {
