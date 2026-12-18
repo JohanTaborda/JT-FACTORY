@@ -47,7 +47,7 @@ export function crearProyectos(deps: DepsProyectos) {
   const { almacen, publicador, copias, vista, puerto } = deps;
   const esperar = deps.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const limiteMs = deps.limiteMs ?? 300_000;
-  const intervaloMs = deps.intervaloMs ?? 1500;
+  const intervaloMs = deps.intervaloMs ?? 750;
 
   let actual: EstadoVistaPrevia = { estado: 'apagada' };
   /** Cada apertura tiene su número: una espera vieja nunca pisa el estado de la nueva. */
@@ -153,8 +153,9 @@ export function crearProyectos(deps: DepsProyectos) {
       // La carpeta proyecto solo se actualiza sola al fusionar una corrida: antes de arrancar se trae
       // develop, para que cuente también lo fusionado a mano. Sin red, sigue con lo que hay.
       if (repo) await copias!.actualizarProyecto(repo).catch(() => {});
-      const config = configProyecto(await copias!.archivosProyecto(carpeta));
-      const comando = comandoVistaPrevia(config, puerto);
+      const archivos = await copias!.archivosProyecto(carpeta);
+      const config = configProyecto(archivos);
+      const comando = comandoVistaPrevia(config, puerto, archivos.bloqueos);
       if (!comando) return poner({ estado: 'sin_modo', proyectoId: id });
       try {
         await vista.arrancar({ nombre: NOMBRE_VISTA, carpeta, imagen: config.imagen, comando, volumen, puerto });
