@@ -8,6 +8,7 @@ import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useMundo } from '@/store/mundo';
 import { CLAUDE, GITHUB } from '@/ui/Hud';
 import { useMovil } from './estado';
+import { PISTAS, useMusica } from '@/musica';
 
 function Fila({ icono, texto, detalle, onClick, deshabilitada }: { icono: ReactNode; texto: string; detalle?: string; onClick?: () => void; deshabilitada?: boolean }) {
   return (
@@ -41,6 +42,26 @@ function Conexion({ nombre, estado, mal }: { nombre: string; estado: string; mal
   );
 }
 
+function FilaMusica() {
+  const sonando = useMusica((s) => s.sonando);
+  const prendida = useMusica((s) => s.prendida);
+  const pista = useMusica((s) => s.pista);
+  const detalle = sonando && pista !== null ? PISTAS[pista].titulo : prendida ? 'Toca para reanudarla' : 'Piano tranquilo, de dominio público';
+  return (
+    <button data-musica role="switch" aria-checked={sonando} onClick={() => useMusica.getState().alternar()}
+      className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/8 text-neutral-200"><Music className="size-5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15.5px] font-semibold">Música tranquila</span>
+        <span className="block truncate text-[13px] text-neutral-400">{detalle}</span>
+      </span>
+      <span className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors', sonando ? 'bg-emerald-500' : 'bg-white/15')}>
+        <span className={cn('absolute top-0.5 size-6 rounded-full bg-white transition-all', sonando ? 'left-[22px]' : 'left-0.5')} />
+      </span>
+    </button>
+  );
+}
+
 export function Mas() {
   const conexion = useMundo((s) => s.conexion);
   const servidor = useMundo((s) => s.servidor);
@@ -60,7 +81,7 @@ export function Mas() {
       )}
       <Grupo titulo="Este celular">
         <Fila icono={<Bell className="size-5" />} texto="Recibir avisos" detalle="Llega en la parte c de la fase 12" deshabilitada />
-        <Fila icono={<Music className="size-5" />} texto="Música tranquila" detalle="Llega en la parte c de la fase 12" deshabilitada />
+        <FilaMusica />
         {DEMOSTRACION
           ? <Fila icono={<X className="size-5" />} texto="Salir de la demostración" onClick={() => cambiarDemostracion(false)} />
           : <Fila icono={<LogOut className="size-5" />} texto="Cerrar sesión" onClick={() => void cerrarSesion()} />}

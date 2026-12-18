@@ -3,13 +3,14 @@
 // no está conectada muestra "—" y, al pasar el mouse, la fase en que se conecta.
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X } from 'lucide-react';
+import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X, Music } from 'lucide-react';
 import type { EstadoServidor } from '@jt/shared';
 import { haceCuanto, hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { cerrarSesion, verificarClaude } from '@/net/api';
+import { PISTAS, useMusica } from '@/musica';
 import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useUi, type Contador as IdContador } from '@/store/ui';
 import { Panel } from './Panel';
@@ -159,6 +160,22 @@ export function EstadoServidorInsignia({ grande }: { grande?: boolean } = {}) {
   );
 }
 
+/** Música tranquila: se prende y se apaga aquí; resaltado mientras suena. */
+function BotonMusicaPc() {
+  const sonando = useMusica((s) => s.sonando);
+  const prendida = useMusica((s) => s.prendida);
+  const pista = useMusica((s) => s.pista);
+  const titulo = sonando && pista !== null ? `Música tranquila: ${PISTAS[pista].titulo}. Toca para apagarla.`
+    : prendida ? 'Música tranquila: toca para reanudarla' : 'Música tranquila: toca para prenderla';
+  return (
+    <Button size="sm" variant="secondary" data-musica aria-pressed={sonando} aria-label={titulo} title={titulo}
+      className={cn('h-9 w-9 px-0 ring-1 backdrop-blur-md', sonando ? 'bg-white text-neutral-900 ring-white hover:bg-white/90' : 'bg-neutral-900/82 text-neutral-100 ring-white/10 hover:bg-neutral-800')}
+      onClick={() => useMusica.getState().alternar()}>
+      <Music />
+    </Button>
+  );
+}
+
 export function Hud() {
   const cargado = useMundo((s) => s.cargado);
   const metricas = useMundo((s) => s.metricas);
@@ -219,6 +236,7 @@ export function Hud() {
           onClick={() => setContemplar(!contemplar)}>
           <Eye /> Contemplar
         </Button>
+        <BotonMusicaPc />
       </div>
     </div>
   );
