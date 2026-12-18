@@ -149,8 +149,9 @@ describe('al terminar: propuestas y preguntas de la junta en una sola tarjeta', 
     expect(d.opciones).toEqual([
       { id: 'archivar', texto: 'Archivar todas', accion: 'archivar' },
       ...c.items.flatMap((i) => [
-        { id: `item:${i.id}:peticion`, texto: 'A petición', accion: 'crear_peticion' },
-        { id: `item:${i.id}:archivar`, texto: 'Archivar', accion: 'archivar' },
+        { id: `item:${i.id}:aprobar`, texto: 'Aprobar', accion: 'aprobar_propuesta' },
+        { id: `item:${i.id}:rechazar`, texto: 'Rechazar', accion: 'rechazar_propuesta' },
+        { id: `item:${i.id}:peticion`, texto: 'Pedir a la oficina', accion: 'crear_peticion' },
       ]),
     ]);
   });

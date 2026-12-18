@@ -45,8 +45,9 @@ describe('propuestas: la decisión de la bandeja', () => {
       titulo: 'Propuesta de Mariana: Lanzar la campaña de Delta el 3 de noviembre.',
       contexto: 'Mariana lo propuso en el chat. Necesita tu aprobación.',
       opciones: [
-        { id: 'crear_peticion', texto: 'A petición', accion: 'crear_peticion' },
-        { id: 'archivar', texto: 'Archivar', accion: 'archivar' },
+        { id: 'aprobar', texto: 'Aprobar', accion: 'aprobar_propuesta' },
+        { id: 'rechazar', texto: 'Rechazar', accion: 'rechazar_propuesta' },
+        { id: 'crear_peticion', texto: 'Pedir a la oficina', accion: 'crear_peticion' },
       ],
       propuesta: { clave: clavePropuesta('mariana', 'Lanzar la campaña de Delta el 3 de noviembre.'), autorId: 'mariana', texto: 'Lanzar la campaña de Delta el 3 de noviembre.' },
       origen: ORIGEN,
