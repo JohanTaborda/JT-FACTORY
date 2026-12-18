@@ -317,7 +317,7 @@ function Esperan() {
 function Fecha() {
   const fecha = useReloj();
   const PROGRAMADO = [
-    ['02:00', 'Revisión de cambios de Auditoría (Martín), todas las noches'],
+    ['Cada hora', 'Revisión de Auditoría (Martín), si pasaron 7 días desde la última'],
     ['03:00', 'Respaldo nocturno de la base de datos'],
     ['Lunes 07:00', 'Resumen de costos de la fábrica (Emanuel)'],
   ];

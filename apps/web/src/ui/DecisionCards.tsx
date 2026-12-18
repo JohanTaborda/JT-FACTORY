@@ -419,7 +419,10 @@ export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta
   const opciones = opcionesDecision(d);
   /** Rechazar (una propuesta) o Pedir cambios: abre el campo de texto de abajo. */
   const pedirTexto = (opcionId: string) => { setOpcionInstruccion(opcionId); setInstruccion(''); };
-  const esRechazo = opciones.find((o) => o.id === opcionInstruccion)?.accion === 'rechazar_propuesta';
+  const accionTexto = opciones.find((o) => o.id === opcionInstruccion)?.accion;
+  // Rechazar una propuesta o descartar un hallazgo: el motivo es opcional.
+  const esRechazo = accionTexto === 'rechazar_propuesta' || accionTexto === 'descartar_hallazgo';
+  const esDescarte = accionTexto === 'descartar_hallazgo';
 
   // Un clic en la tarjeta (fuera de botones, enlaces y campos) despliega o pliega su detalle.
   const alHacerClic = (e: MouseEvent) => {
@@ -435,7 +438,7 @@ export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta
       <Button key={o.id} size="sm" disabled={deshabilitada || !!pendiente || sinServidor}
         title={pendiente ? `${pendiente.fase ? `Llega en la fase ${pendiente.fase}. ` : ''}${pendiente.motivo}` : sinServidor ? SIN_SERVIDOR : titulo}
         onClick={() => {
-          if (((d.tipo === 'reintentos_agotados' || d.tipo === 'aprobar_spec') && o.accion === 'pedir_cambios') || o.accion === 'rechazar_propuesta') pedirTexto(o.id); else resolver(o.id);
+          if (((d.tipo === 'reintentos_agotados' || d.tipo === 'aprobar_spec') && o.accion === 'pedir_cambios') || o.accion === 'rechazar_propuesta' || o.accion === 'descartar_hallazgo') pedirTexto(o.id); else resolver(o.id);
         }}
         className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
         <span className="truncate">{o.texto}</span>
@@ -557,12 +560,12 @@ export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta
       {instruccion !== null ? (
         <div className="mt-2.5 space-y-1.5">
           <Textarea autoFocus value={instruccion} onChange={(e) => setInstruccion(e.target.value)} rows={2}
-            placeholder={esRechazo ? '¿Por qué? (opcional) Ej.: no es prioridad este mes.' : d.tipo === 'aprobar_spec' ? 'Ej.: agrega la talla del producto y quita el carrusel de fotos.' : 'Ej.: guarda el historial en una tabla aparte y no toques la existente.'}
+            placeholder={esDescarte ? '¿Por qué? (opcional) Ej.: es intencional, no es un error.' : esRechazo ? '¿Por qué? (opcional) Ej.: no es prioridad este mes.' : d.tipo === 'aprobar_spec' ? 'Ej.: agrega la talla del producto y quita el carrusel de fotos.' : 'Ej.: guarda el historial en una tabla aparte y no toques la existente.'}
             className="min-h-0 resize-none border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
           <div className="flex gap-1.5">
             <Button size="sm" disabled={(!esRechazo && !instruccion.trim()) || sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
               onClick={() => { resolver(opcionInstruccion, instruccion.trim() || undefined); if (esRechazo) setInstruccion(null); }}
-              className={cn('h-8 flex-1 text-[11.5px] font-semibold', esRechazo ? PELIGRO : PRINCIPAL)}>{esRechazo ? <X /> : <Send />} {esRechazo ? 'Rechazar' : 'Enviar instrucción'}</Button>
+              className={cn('h-8 flex-1 text-[11.5px] font-semibold', esRechazo ? PELIGRO : PRINCIPAL)}>{esRechazo ? <X /> : <Send />} {esDescarte ? 'Descartar' : esRechazo ? 'Rechazar' : 'Enviar instrucción'}</Button>
             <Button size="sm" onClick={() => setInstruccion(null)} className={cn('h-8 text-[11.5px]', SECUNDARIO)}>Volver</Button>
           </div>
         </div>
