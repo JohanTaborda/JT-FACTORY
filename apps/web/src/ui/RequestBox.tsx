@@ -2,9 +2,10 @@
 // repositorio de GitHub o ZIP del proyecto y archivos de apoyo (con botón o arrastrando). Sin carril
 // elegido, se muestra el sugerido y Juan decide al armar el brief.
 //
-// Los repositorios son los que sigue la fábrica (GITHUB_REPOS). De los archivos solo se leen nombre,
-// tipo y tamaño para mostrar las fichas: nada se sube ni se modifica. Con el servidor, los adjuntos y
-// el ZIP llegan al final de la fase 11; en el modo Demostración se muestran con los datos de ejemplo.
+// Los repositorios son los que sigue la fábrica (GITHUB_REPOS). Con el servidor, los adjuntos se suben
+// al enviar (hasta 5, de 10 MB cada uno y 25 MB en total: imágenes, PDF y texto) y Juan y las áreas
+// los leen en la copia de la corrida; los archivos del PC no se modifican. El ZIP del proyecto llega en
+// la parte 5c. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
 import { useRef, useState, type DragEvent } from 'react';
 import { FileArchive, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
 import type { ArchivoAdjunto, CarrilId, Peticion } from '@jt/shared';
@@ -49,7 +50,23 @@ const EJEMPLO: Record<CarrilId, string> = {
   campana: 'Campaña de regreso a clases',
 };
 
-type Ficha = ArchivoAdjunto & { id: string };
+type Ficha = ArchivoAdjunto & { id: string; archivo?: File };
+
+const MB = 1024 * 1024;
+/** Lo que acepta el servidor (se revisa también allí, por el contenido). */
+const ACEPTA = 'image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt,.md,.markdown,.csv,.json,.log,.yml,.yaml,.xml,.html,.css,.js,.jsx,.ts,.tsx,.sql';
+const EXT_ACEPTADAS = /\.(png|jpe?g|gif|webp|pdf|txt|md|markdown|csv|json|log|ya?ml|xml|html|css|jsx?|tsx?|sql)$/i;
+
+/** El primer problema de los adjuntos, dicho para Johan; null si caben. */
+function problemaAdjuntos(xs: Ficha[]): string | null {
+  if (xs.length > 5) return 'Puedes adjuntar máximo 5 archivos por pedido.';
+  for (const x of xs) {
+    if (!EXT_ACEPTADAS.test(x.nombre)) return `«${x.nombre}» no se puede adjuntar: solo imágenes, PDF y texto.`;
+    if (x.tamano > 10 * MB) return `«${x.nombre}» pesa más de 10 MB, el máximo por archivo.`;
+  }
+  if (xs.reduce((s, x) => s + x.tamano, 0) > 25 * MB) return 'Los adjuntos pasan de 25 MB en total, el máximo por pedido.';
+  return null;
+}
 
 export const tamanoLegible = (b: number) =>
   b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(1)} KB` : b < 1024 ** 3 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${(b / 1024 ** 3).toFixed(2)} GB`;
@@ -62,7 +79,7 @@ const tipoLegible = (nombre: string, tipo: string) => {
 /** Solo metadatos: nombre, tipo y tamaño. `File` no carga el contenido hasta que se lee. */
 const aFicha = (f: File): Ficha => ({
   id: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
-  nombre: f.name, tipo: f.type || tipoLegible(f.name, ''), tamano: f.size,
+  nombre: f.name, tipo: f.type || tipoLegible(f.name, ''), tamano: f.size, archivo: f,
 });
 
 function FichaAdjunto({ ficha, icono, onQuitar }: { ficha: Ficha; icono: 'zip' | 'archivo'; onQuitar: () => void }) {
@@ -95,7 +112,10 @@ export function RequestBox() {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const faseAdjuntos = faseDe('adjuntos');
-  const avisoAdjuntos = faseAdjuntos ? `Los adjuntos y el ZIP del proyecto se conectan al final de la fase ${faseAdjuntos}` : undefined;
+  const avisoAdjuntos = faseAdjuntos ? `Los adjuntos se conectan al final de la fase ${faseAdjuntos}` : undefined;
+  const faseZip = faseDe('zip');
+  const avisoZip = faseZip ? `El ZIP del proyecto se conecta al final de la fase ${faseZip} (parte 5c)` : undefined;
+  const problema = problemaAdjuntos(archivos);
   const inputArchivos = useRef<HTMLInputElement>(null);
   const inputZip = useRef<HTMLInputElement>(null);
 
@@ -117,7 +137,8 @@ export function RequestBox() {
     if (faseAdjuntos) return;
     const sueltos = Array.from(e.dataTransfer.files);
     const zipSuelto = sueltos.find((f) => f.name.toLowerCase().endsWith('.zip'));
-    if (zipSuelto) { setZip(aFicha(zipSuelto)); if (!carril) setCarril('ajuste'); }
+    if (zipSuelto && faseZip) setError(`${avisoZip}.`);
+    else if (zipSuelto) { setZip(aFicha(zipSuelto)); if (!carril) setCarril('ajuste'); }
     agregarArchivos(sueltos.filter((f) => f !== zipSuelto));
   };
 
@@ -127,14 +148,15 @@ export function RequestBox() {
   const avisoRepo = modo === 'ajuste' ? 'Elige el repositorio que hay que ajustar' : 'Elige el repositorio: una app existente o uno vacío que creaste en GitHub (con README y develop)';
 
   const enviar = async () => {
-    if (!texto.trim() || faltaRepo || enviando) return;
+    if (!texto.trim() || faltaRepo || enviando || problema) return;
     setEnviando(true);
     setError(null);
     const r = await enviarPedido({
       texto, carrilId: carrilFinal, elegido: !!carril, modo, revisar,
       repo: conCodigo && repo ? repo : undefined,
       zip: modo === 'ajuste' && zip ? { nombre: zip.nombre, tipo: zip.tipo, tamano: zip.tamano } : undefined,
-      archivos: archivos.map(({ id: _id, ...a }) => a),
+      archivos: archivos.map(({ id: _id, archivo: _archivo, ...a }) => a),
+      subir: archivos.flatMap((a) => (a.archivo ? [a.archivo] : [])),
     });
     setEnviando(false);
     if ('error' in r) { setError(r.error); return; }
@@ -207,7 +229,7 @@ export function RequestBox() {
             {modo !== 'ajuste' ? null : zip ? (
               <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
             ) : (
-              <button onClick={() => inputZip.current?.click()} disabled={!!faseAdjuntos} title={avisoAdjuntos}
+              <button onClick={() => inputZip.current?.click()} disabled={!!faseZip} title={avisoZip}
                 className="text-[10.5px] text-neutral-400 underline-offset-2 hover:text-white hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:no-underline">
                 ¿No está en GitHub? Sube un ZIP del proyecto
               </button>
@@ -229,9 +251,10 @@ export function RequestBox() {
           <Button size="xs" variant="ghost" className="h-6 text-[11px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white" disabled={!!faseAdjuntos} title={avisoAdjuntos} onClick={() => inputArchivos.current?.click()}>
             <Paperclip /> Adjuntar
           </Button>
-          <span className="text-[10px] text-neutral-500">{faseAdjuntos ? `llegan al final de la fase ${faseAdjuntos}` : 'capturas, documentos o ejemplos; o arrástralos aquí'}</span>
-          <input ref={inputArchivos} type="file" multiple hidden onChange={(e) => { if (e.target.files) agregarArchivos(e.target.files); e.target.value = ''; }} />
+          <span className="text-[10px] text-neutral-500">{faseAdjuntos ? `llegan al final de la fase ${faseAdjuntos}` : 'capturas, PDF o texto (hasta 5, 10 MB c/u); o arrástralos aquí'}</span>
+          <input ref={inputArchivos} type="file" multiple hidden accept={ACEPTA} onChange={(e) => { if (e.target.files) agregarArchivos(e.target.files); e.target.value = ''; }} />
         </div>
+        {problema && <div className="mt-1 text-[10.5px] text-amber-200" role="alert">{problema}</div>}
         {archivos.length > 0 && (
           <div className="mt-1.5 grid max-h-[96px] grid-cols-1 gap-1 overflow-y-auto pr-0.5">
             {archivos.map((a) => (
@@ -245,9 +268,9 @@ export function RequestBox() {
             <Checkbox checked={revisar} onCheckedChange={(v) => setRevisar(v === true)} />
             Revisar brief antes de enviar
           </label>
-          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || faltaRepo || enviando || !!faseDe('peticiones') || sinServidor}
-            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? avisoRepo : undefined} onClick={() => void enviar()}>
-            <Send /> {enviando ? 'Enviando…' : 'Enviar a la oficina'}
+          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || faltaRepo || !!problema || enviando || !!faseDe('peticiones') || sinServidor}
+            title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? avisoRepo : problema ?? undefined} onClick={() => void enviar()}>
+            <Send /> {enviando ? (archivos.length ? 'Subiendo…' : 'Enviando…') : 'Enviar a la oficina'}
           </Button>
         </div>
       </div>
