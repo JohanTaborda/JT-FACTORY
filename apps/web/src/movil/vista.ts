@@ -34,6 +34,14 @@ if (typeof window !== 'undefined') {
   window.addEventListener('orientationchange', recalcular);
 }
 
+// La clase html.es-movil deja los diálogos a pantalla completa y los campos a 16 px (ver index.css):
+// los diálogos van en un portal fuera de la interfaz, así que la marca va en <html>.
+if (typeof document !== 'undefined') {
+  const marcar = (celular: boolean) => document.documentElement.classList.toggle('es-movil', celular);
+  marcar(useVista.getState().celular);
+  useVista.subscribe((s) => marcar(s.celular));
+}
+
 /** true si se debe mostrar la interfaz del celular. */
 export const useEsCelular = () => useVista((s) => s.celular);
 

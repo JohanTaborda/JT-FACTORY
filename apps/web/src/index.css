@@ -155,5 +155,19 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 20%) transparent; }
 }
-/* Celular: iOS acerca la página al escribir en campos con letra de menos de 16 px. */
-.movil input, .movil textarea, .movil select { font-size: 16px; }
+/* Celular (html.es-movil): iOS acerca la página al escribir en campos con letra de menos de 16 px. */
+html.es-movil input, html.es-movil textarea, html.es-movil select { font-size: 16px; }
+/* En el celular los diálogos (brief, spec, detalle, conversación) ocupan toda la pantalla. */
+html.es-movil [data-slot="dialog-content"] {
+  top: 0; left: 0; translate: none; width: 100%; max-width: none; height: 100dvh; max-height: none;
+  border-radius: 0; overflow-y: auto; align-content: start; background-color: #0f1115; backdrop-filter: none;
+  padding: max(env(safe-area-inset-top), 16px) 16px max(env(safe-area-inset-bottom), 16px);
+}
+html.es-movil [data-slot="dialog-close"] { top: max(env(safe-area-inset-top), 8px); width: 44px; height: 44px; }
+/* Tarjetas de decisión grandes en el celular: botones de 44 px y letra legible sin zoom. */
+.tarjeta-grande { padding: 14px; }
+.tarjeta-grande [data-slot="button"] { height: 2.75rem; font-size: 14px; }
+.tarjeta-grande > div:first-child { zoom: 1.25; }
+.tarjeta-grande h3 { font-size: 16px; }
+.tarjeta-grande > p, .tarjeta-grande > div > p { font-size: 13.5px; }
+.tarjeta-grande > div:not(:first-child) { font-size: 13px; }
