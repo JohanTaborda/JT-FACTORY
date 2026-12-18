@@ -3,6 +3,7 @@
 // lo propio del paso, como el diff o la salida de la suite).
 import type { Corrida, PasoCarril, Peticion } from '@jt/shared';
 import { accionDePaso, numeroDeCorrida } from '@jt/shared';
+import { seccionAdjuntos } from './adjuntos';
 
 export interface DatosMensajePaso {
   peticion: Peticion;
@@ -12,14 +13,17 @@ export interface DatosMensajePaso {
   nombres: Record<string, string>;
   /** Secciones propias del paso, en orden: etiqueta → contenido. */
   extra?: Record<string, string>;
+  /** Dónde quedaron los adjuntos de Johan en la copia; null si no se pudieron copiar. */
+  carpetaAdjuntos?: string | null;
 }
 
 const seccion = (etiqueta: string, contenido: string) => `<${etiqueta}>\n${contenido.trim()}\n</${etiqueta}>`;
 
-export function mensajeDePaso({ peticion: p, corrida: c, paso, nombres, extra = {} }: DatosMensajePaso): string {
+export function mensajeDePaso({ peticion: p, corrida: c, paso, nombres, extra = {}, carpetaAdjuntos = null }: DatosMensajePaso): string {
   const partes: string[] = [];
   partes.push(`Corrida #${numeroDeCorrida(c.id)}${c.repo ? ` en ${c.repo}` : ''}${c.rama ? `, rama ${c.rama}` : ''}. Tu paso: ${accionDePaso(paso.id)}.`);
   partes.push(seccion('peticion_de_johan', p.texto));
+  if (p.archivos?.length) partes.push(seccion('adjuntos', seccionAdjuntos(p.archivos, carpetaAdjuntos)));
   if (p.brief) {
     partes.push(seccion('brief', p.brief.prompt));
     const respuestas = p.brief.preguntas.map((q, i) => (p.brief!.respuestas?.[i] ? `- ${q}\n  → ${p.brief!.respuestas[i]}` : '')).filter(Boolean);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Carril, ConfigModelos } from '@jt/shared';
 import { ALERTAS, ids } from '../../../test/datos';
-import { AlmacenMemoria, CopiasFalsas, IaFalsa, PublicadorMemoria, RelojFijo } from '../../../test/dobles';
+import { AlmacenMemoria, AdjuntosFalsos, CopiasFalsas, IaFalsa, PublicadorMemoria, RelojFijo } from '../../../test/dobles';
 import { crearMonitorGithub } from '../monitor-github';
 import { crearMonitorClaude } from '../ia/monitor-claude';
 import { crearDespacharDecision } from '../despachar-decision';
@@ -43,7 +43,7 @@ const brief = (cambios: Record<string, unknown> = {}) => JSON.stringify({
   prompt: '<brief id="p" carril="ajuste" area="producto">\n  <objetivo>Que el botón de pagar se vea en móviles.</objetivo>\n</brief>', ...cambios,
 });
 
-function montar(o: { almacen?: AlmacenMemoria; ia?: IaFalsa | null; copias?: CopiasFalsas | null; seguidos?: string[]; carriles?: Carril[] } = {}) {
+function montar(o: { almacen?: AlmacenMemoria; ia?: IaFalsa | null; copias?: CopiasFalsas | null; seguidos?: string[]; carriles?: Carril[]; adjuntos?: AdjuntosFalsos } = {}) {
   const almacen = o.almacen ?? new AlmacenMemoria();
   const publicador = new PublicadorMemoria();
   const reloj = new RelojFijo('2026-12-16T10:00');
@@ -56,7 +56,7 @@ function montar(o: { almacen?: AlmacenMemoria; ia?: IaFalsa | null; copias?: Cop
   const carriles = crearCarriles({
     ...deps, ia, monitor, copias, carriles: o.carriles ?? CARRILES, modelos: MODELOS, personajes: PERSONAJES,
     promptTrabajo: 'Trabajas en JT Factory. Eres {{nombre}}, {{cargo}}.', instruccionesBrief: '<tarea>Arma el brief.</tarea>',
-    carpetaSinRepo: 'C:/fabrica/trabajo',
+    carpetaSinRepo: 'C:/fabrica/trabajo', adjuntos: o.adjuntos,
   });
   const despachar = crearDespacharDecision({ ...deps, acciones: carriles.acciones });
   return { almacen, publicador, reloj, ia: ia as IaFalsa, copias: copias as CopiasFalsas, carriles, despachar, monitor };
@@ -293,6 +293,92 @@ describe('cuando algo falla', () => {
     await s.carriles.esperar();
     expect(s.ia.llamadas).toHaveLength(1);
     expect(s.almacen.corridas[0]).toMatchObject({ id: 'c-4', pasoActual: 1, arranque: '2026-12-16T09:00' });
+  });
+});
+
+describe('adjuntos de la petición', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const MB = 1024 * 1024;
+
+  it('se suben antes del pedido: se validan por su contenido y se guardan con un nombre seguro', async () => {
+    const adjuntos = new AdjuntosFalsos();
+    const s = montar({ adjuntos });
+    expect(await s.carriles.subirAdjunto('Captura (1).png', PNG)).toEqual({ id: 'a-0000000000000001', nombre: 'Captura-1.png', tipo: 'image/png', tamano: PNG.length });
+    await expect(s.carriles.subirAdjunto('programa.exe', new Uint8Array([0x4d, 0x5a]))).rejects.toMatchObject({ status: 415, message: expect.stringContaining('no se puede adjuntar') });
+    const grande = new Uint8Array(11 * MB); grande.set(PNG);
+    await expect(s.carriles.subirAdjunto('grande.png', grande)).rejects.toMatchObject({ status: 413, message: expect.stringContaining('10 MB') });
+    expect(adjuntos.guardados.size).toBe(1);
+  });
+
+  it('sin la carpeta de adjuntos, la fábrica no los acepta', async () => {
+    const s = montar();
+    await expect(s.carriles.subirAdjunto('a.png', PNG)).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('el pedido los junta con nombres sin repetir y rechaza ids que ya no están o que pasan de 25 MB', async () => {
+    const adjuntos = new AdjuntosFalsos();
+    const s = montar({ adjuntos });
+    const a = await s.carriles.subirAdjunto('a.png', PNG);
+    const b = await s.carriles.subirAdjunto('a.png', PNG);
+    expect((await s.carriles.adjuntosDelPedido([a.id, b.id, a.id])).map((x) => x.nombre)).toEqual(['a.png', 'a-2.png']);
+    await expect(s.carriles.adjuntosDelPedido(['a-9999999999999999'])).rejects.toMatchObject({ status: 400, message: expect.stringContaining('vuelve a adjuntarlo') });
+    for (const id of ['a-1', 'a-2', 'a-3']) adjuntos.guardados.set(id, { adjunto: { id, nombre: `${id}.pdf`, tipo: 'application/pdf', tamano: 9 * MB }, datos: PNG });
+    await expect(s.carriles.adjuntosDelPedido(['a-1', 'a-2', 'a-3'])).rejects.toMatchObject({ status: 413, message: expect.stringContaining('25 MB') });
+  });
+
+  it('se copian a la copia de la corrida y Juan los lee; los pasos siguientes también los ven', async () => {
+    const adjuntos = new AdjuntosFalsos();
+    const s = montar({ adjuntos });
+    s.ia.respuestas = [brief()];
+    const subido = await s.carriles.subirAdjunto('captura.png', PNG);
+    const archivos = await s.carriles.adjuntosDelPedido([subido.id]);
+    const { peticion } = s.carriles.recibir({ ...pedido, carrilId: 'ajuste', archivos });
+    await s.carriles.esperar();
+    expect(s.almacen.leerPeticion(peticion.id)!.archivos).toEqual([{ id: subido.id, nombre: 'captura.png', tipo: 'image/png', tamano: PNG.length }]);
+    expect(adjuntos.copias).toEqual([{ nombres: ['captura.png'], carpeta: s.copias.preparadas[0].carpeta }]);
+    expect(s.ia.llamadas[0].mensaje).toContain('<adjuntos>\n- .fabrica/adjuntos/captura.png (imagen, 11 B)');
+    expect(s.ia.llamadas[0].mensaje).not.toContain('Sin adjuntos.');
+  });
+
+  it('si no se pueden copiar, Juan lo sabe y la corrida sigue', async () => {
+    const adjuntos = new AdjuntosFalsos();
+    adjuntos.fallaCopia = new Error('Disco lleno');
+    const s = montar({ adjuntos });
+    s.ia.respuestas = [brief()];
+    const archivos = await s.carriles.adjuntosDelPedido([(await s.carriles.subirAdjunto('captura.png', PNG)).id]);
+    s.carriles.recibir({ ...pedido, carrilId: 'ajuste', archivos });
+    await s.carriles.esperar();
+    expect(s.ia.llamadas[0].mensaje).toMatch(/captura\.png.*no se pudieron copiar/s);
+    expect(s.almacen.corridas[0].pasoActual).toBe(1);
+  });
+
+  it('se borran al limpiar la corrida', async () => {
+    const adjuntos = new AdjuntosFalsos();
+    const s = montar({ adjuntos });
+    s.ia.respuestas = [brief({ preguntas: ['¿Es el repositorio correcto?'] })];
+    const archivos = await s.carriles.adjuntosDelPedido([(await s.carriles.subirAdjunto('captura.png', PNG)).id]);
+    s.carriles.recibir({ ...pedido, archivos });
+    await s.carriles.esperar();
+    expect(await s.despachar(s.almacen.decisiones[0].id, 'cancelar')).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(adjuntos.borrados).toEqual(['a-0000000000000001']);
+  });
+
+  it('al arrancar, borra los adjuntos viejos que ninguna corrida abierta usa', () => {
+    const adjuntos = new AdjuntosFalsos();
+    const almacen = new AlmacenMemoria();
+    const adj = (id: string) => ({ id, nombre: `${id}.png`, tipo: 'image/png', tamano: 1 });
+    almacen.corridas = [
+      { id: 'c-1', carrilId: 'ajuste', peticionId: 'p-1', pasoActual: 2, intentosPaso: 0, estado: 'esperando_aprobacion', tokens: 0, inicio: 'x' },
+      { id: 'c-2', carrilId: 'ajuste', peticionId: 'p-2', pasoActual: 2, intentosPaso: 0, estado: 'terminada', tokens: 0, inicio: 'x', limpia: true },
+    ];
+    almacen.peticiones = [
+      { id: 'p-1', texto: 'a', modo: 'ajuste', archivos: [adj('a-1')], carrilId: 'ajuste', areaDestinoId: 'producto', estado: 'en_curso', fecha: 'x' },
+      { id: 'p-2', texto: 'b', modo: 'ajuste', archivos: [adj('a-2')], carrilId: 'ajuste', areaDestinoId: 'producto', estado: 'terminada', fecha: 'x' },
+    ];
+    const s = montar({ almacen, adjuntos });
+    s.carriles.retomar();
+    expect(adjuntos.huerfanos).toEqual([{ conservar: ['a-1'], edadMs: 24 * 60 * 60 * 1000 }]);
   });
 });
 

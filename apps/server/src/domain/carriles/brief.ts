@@ -48,10 +48,12 @@ export interface DatosPedidoBrief {
   memorias: string[];
   /** Nombre de cada personaje por id (Juan, Tiffanni…). */
   nombres?: Record<string, string>;
+  /** La sección <adjuntos> ya armada (seccionAdjuntos); sin adjuntos, se omite. */
+  adjuntos?: string;
 }
 
 /** El mensaje de trabajo de Juan: la <entrada> del prompt del documento, con los datos reales. */
-export function pedidoBrief({ peticion: p, carriles, repositorio, memorias, nombres = {} }: DatosPedidoBrief): string {
+export function pedidoBrief({ peticion: p, carriles, repositorio, memorias, nombres = {}, adjuntos }: DatosPedidoBrief): string {
   const carril = carriles.find((c) => c.id === p.carrilId);
   const repo = repositorio
     ? `${repositorio.nombre}. ${repositorio.clonado
@@ -63,7 +65,7 @@ export function pedidoBrief({ peticion: p, carriles, repositorio, memorias, nomb
     `<peticion id="${p.id}">\n${p.texto}\n</peticion>`,
     `<modo>${p.modo === 'ajuste' ? 'Ajustar una aplicación existente' : 'Crear algo nuevo'}</modo>`,
     ...(p.carrilElegido && carril ? [`<carril_elegido>Johan eligió el carril ${carril.nombre} (${carril.id}): úsalo.</carril_elegido>`] : []),
-    '<adjuntos>Sin adjuntos.</adjuntos>',
+    adjuntos ? `<adjuntos>\n${adjuntos}\n</adjuntos>` : '<adjuntos>Sin adjuntos.</adjuntos>',
     `<repositorio>${repo}</repositorio>`,
     `<carriles>\n${carriles.map((c) => `- ${c.nombre} (${c.id}): ${rutaEnPalabras(c, nombres)}`).join('\n')}\n</carriles>`,
     `<pasos_opcionales>\n${catalogo(carriles, nombres)}\n</pasos_opcionales>`,

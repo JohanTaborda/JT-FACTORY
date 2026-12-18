@@ -193,6 +193,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       }
 
       ctx = new ContextoPaso(c, p, carril, paso, agente, carpeta);
+      // Los adjuntos de Johan en la copia (si la copia se rehízo, se vuelven a copiar).
+      if (p.archivos.length && c.carpeta && deps.adjuntos) ctx.carpetaAdjuntos = await deps.adjuntos.copiarALaCopia(p.archivos, carpeta).catch(() => null);
       const hecho = await PASOS[tipo](ctx);
       // El paso pudo guardar avances en la corrida (por ejemplo, el commit de la prueba).
       c = ctx.c;
@@ -225,6 +227,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
   class ContextoPaso {
     tokens = 0;
     modelo?: string;
+    /** Dónde quedaron los adjuntos en la copia; null si no hay o no se pudieron copiar. */
+    carpetaAdjuntos: string | null = null;
     constructor(public c: Corrida, public p: Peticion, public carril: Carril, public paso: PasoCarril, public agente: string, public carpeta: string) {}
 
     get copias(): PuertoCopias {
@@ -273,7 +277,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const llamada: LlamadaIA = {
         uso: o.uso, personajeId: this.agente, modelo: modelos.usos[o.uso],
         sistema: sistemaDePaso({ base: deps.promptTrabajo, nombre: per.nombre, cargo: per.cargo, trabajo: perfilDeTrabajo(per.perfil), instrucciones: texto }),
-        mensaje: mensajeDePaso({ peticion: this.p, corrida: this.c, paso: this.paso, nombres, extra: o.extra }),
+        mensaje: mensajeDePaso({ peticion: this.p, corrida: this.c, paso: this.paso, nombres, extra: o.extra, carpetaAdjuntos: this.carpetaAdjuntos }),
         herramientas: { permitidas: o.permitidas, carpeta: this.carpeta, maxTurnos: this.paso.maxTurnos ?? 40, ...(conComandos ? { ejecutar: this.ejecutar } : {}), ...(o.mcp ? { mcp: o.mcp } : {}) },
       };
       this.modelo = llamada.modelo.modelo;

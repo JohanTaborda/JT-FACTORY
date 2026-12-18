@@ -217,7 +217,8 @@ export interface JuntaEnHistorial {
   resumenEstado?: Junta['resumenEstado'];
 }
 
-export interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: string }
+/** Un archivo de apoyo de la petición. Con el servidor lleva el id con que se guardó en la fábrica. */
+export interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: string; id?: string }
 
 export interface Peticion {
   id: string;
