@@ -2,7 +2,6 @@
   {
     "id": "nueva_funcion",
     "nombre": "Nueva función",
-    "topeSemanal": 3,
     "maxOpcionales": 2,
     "pasosOpcionales": true,
     "pasos": [
@@ -275,7 +274,6 @@
   {
     "id": "ajuste",
     "nombre": "Ajuste",
-    "topeSemanal": 5,
     "maxOpcionales": 2,
     "pasosOpcionales": true,
     "pasos": [
@@ -461,7 +459,6 @@
   {
     "id": "correccion",
     "nombre": "Corrección",
-    "topeSemanal": 5,
     "maxOpcionales": 2,
     "pasosOpcionales": true,
     "pasos": [
@@ -630,7 +627,6 @@
   {
     "id": "investigar",
     "nombre": "Investigar",
-    "topeSemanal": 5,
     "maxOpcionales": 2,
     "pasos": [
       {
@@ -668,7 +664,6 @@
   {
     "id": "campana",
     "nombre": "Campaña",
-    "topeSemanal": 2,
     "maxOpcionales": 2,
     "pasos": [
       {

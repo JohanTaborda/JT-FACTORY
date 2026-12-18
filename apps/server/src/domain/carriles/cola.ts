@@ -1,5 +1,5 @@
 // Cola de corridas (sección "Carriles y agentes"): como máximo 2 trabajando a la vez, un tope de
-// corridas por semana en cada carril y pausa cuando el uso del plan llega al 100 %. Decide quién
+// corridas por semana solo si el carril lo tiene (hoy ninguno) y pausa cuando el uso del plan llega al 100 %. Decide quién
 // sale de la cola y por qué esperan las demás; no ejecuta nada.
 import type { Carril, Corrida } from '@jt/shared';
 import { lunesDe, numeroDeCorrida } from '@jt/shared';
@@ -44,7 +44,7 @@ export function planificarCola(corridas: Corrida[], ahora: string, reglas: Regla
     if (pendiente) { esperar(c, pendiente); continue; }
     const carril = reglas.carriles.find((x) => x.id === c.carrilId);
     const cuentaNueva = !c.arranque || c.arranque < lunes;
-    if (carril && cuentaNueva && (arrancadas.get(c.carrilId) ?? 0) >= carril.topeSemanal) { esperar(c, esperaTope(carril)); continue; }
+    if (carril?.topeSemanal != null && cuentaNueva && (arrancadas.get(c.carrilId) ?? 0) >= carril.topeSemanal) { esperar(c, esperaTope(carril)); continue; }
     if (enCurso >= reglas.maxEnCurso) { esperar(c, esperaLugar(reglas.maxEnCurso)); continue; }
     plan.iniciar.push(c.id);
     enCurso++;

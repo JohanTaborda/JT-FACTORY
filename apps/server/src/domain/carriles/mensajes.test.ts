@@ -32,5 +32,13 @@ describe('el mensaje de un paso', () => {
     expect(m).toContain('<pendiente>\nFalta el caso del carrito vacío.\n</pendiente>');
     expect(m).toContain('<diff>\nsrc/a.ts | 2 +\n</diff>');
     expect(m).not.toContain('<vacio>');
+    expect(m).not.toContain('<adjuntos>');
+  });
+
+  it('con adjuntos, dice dónde están en la copia', () => {
+    const conAdjuntos = { ...peticion, archivos: [{ id: 'a-1', nombre: 'captura.png', tipo: 'image/png', tamano: 2048 }] } as Peticion;
+    const m = mensajeDePaso({ peticion: conAdjuntos, corrida, paso, nombres: {}, carpetaAdjuntos: '.fabrica/adjuntos' });
+    expect(m).toContain('<adjuntos>\n- .fabrica/adjuntos/captura.png (imagen, 2.0 KB)');
+    expect(m.indexOf('<adjuntos>')).toBeLessThan(m.indexOf('<brief>'));
   });
 });

@@ -395,7 +395,7 @@ interface Carril {
   id: CarrilId;
   nombre: string;
   pasos: PasoCarril[];
-  topeSemanal: number;            // máximo de corridas por semana
+  topeSemanal?: number;           // máximo de corridas por semana; sin él no hay tope (hoy ningún carril lo tiene)
   maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
 }
 
@@ -594,7 +594,7 @@ Reglas para que consuma poco:
 - **Contexto compacto:** las métricas y las corridas van como un resumen de pocas líneas, no como el JSON completo.
 - **Chat sin herramientas:** en el chat, `tools: []` y `maxTurns: 1`, más la instrucción de responder en uno o dos párrafos.
 - **Opinión formal solo bajo pedido**, cuando pulsas el botón.
-- **Carriles con tope:** cada carril tiene un máximo de corridas por semana y nunca corren más de 2 a la vez. Los trabajos pesados, como la revisión de Auditoría, corren de noche.
+- **Carriles con tope:** nunca corren más de 2 corridas a la vez y cada corrida tiene un tope de tokens. Los carriles no tienen máximo de corridas por semana (decisión de Johan, diciembre de 2026); lo que frena el consumo es el tope semanal de "Uso del plan". Los trabajos pesados, como la revisión de Auditoría, corren de noche.
 - **Control visible:** el HUD muestra el uso del plan (corridas y tokens de la semana). Al llegar al tope semanal se pausan los carriles; el chat sigue funcionando.
 - **Streaming en el chat** para que la respuesta aparezca mientras se escribe.
 - **Sin llamadas de fondo:** el entorno aislado que recibe el SDK lleva CLAUDE\_CODE\_DISABLE\_TERMINAL\_TITLE=1 y CLAUDE\_CODE\_DISABLE\_NONESSENTIAL\_TRAFFIC=1. Sin ellas, cada llamada disparaba otra a Haiku (el título de la sesión) que era casi la mitad del consumo. Solo en ese entorno, nunca en el sistema.
@@ -1171,7 +1171,7 @@ Los agentes trabajan con desarrollo guiado por especificaciones (SDD): nada se p
 
 Si el brief de Juan tiene preguntas que cambian el resultado, la corrida espera tus respuestas antes del segundo paso (ver El brief de Juan).
 
-Cada carril tiene un tope semanal y un modelo y un esfuerzo por paso, según la tabla de Modelos y consumo (por ejemplo, Sonnet 5.5 alto en Desarrollo con escalamiento a Opus 5.5, y Opus 5.5 alto en la revisión de seguridad). Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Valores iniciales sugeridos: 3 corridas por semana de Nueva función, 5 de Ajuste, 5 de Corrección, 5 de Investigar y 2 de Campaña.
+Cada carril tiene un modelo y un esfuerzo por paso, según la tabla de Modelos y consumo (por ejemplo, Sonnet 5.5 alto en Desarrollo con escalamiento a Opus 5.5, y Opus 5.5 alto en la revisión de seguridad). Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Los carriles no tienen tope de corridas por semana: Johan lo quitó en diciembre de 2026 para que ningún pedido quede esperando al lunes por esa cuenta. Si un día se quiere volver a poner, basta con agregar `topeSemanal` al carril en `data/carriles.json`.
 
 ### Pasos obligatorios y opcionales
 
@@ -1715,7 +1715,7 @@ Empieza cuando el diseño esté aprobado.
     - **Johan ajusta la ruta.** Si el brief espera respuestas o revisión, el diálogo del brief muestra los pasos opcionales del carril como casillas; lo marcado se envía con la acción del brief (`opcionales`) y pasa por las mismas reglas.
     - **El diseño de datos en Ajuste y Corrección.** Andrés hace solo la parte de datos (esquema, migraciones, índices o reglas), en su propio commit y antes de la implementación, que sigue escribiendo su prueba primero. Si no hace falta cambiar datos, termina sin commit. No puede tocar las pruebas de Brayan.
     - **Las pantallas de Carolina llegan a Desarrollo** también en Ajuste, como referencia visual.
-    - **Adjuntos (5b).** Hasta 5 archivos por pedido (10 MB cada uno, 25 MB en total): imágenes, PDF y texto. Se suben al servidor sin dependencias nuevas, se guardan en `CORRIDAS_DIR\.adjuntos\`, se copian a la copia de la corrida en `.fabrica/adjuntos/` (excluida de Git: nunca entran a un commit ni al PR) y se borran con la copia. Juan los lee al armar el brief y los pasos siguientes reciben la lista.
+    - **Adjuntos (5b).** Hasta 5 archivos por pedido (10 MB cada uno, 25 MB en total): imágenes, PDF y texto. Se suben al servidor uno por uno, en crudo y sin dependencias nuevas; se aceptan por su contenido (no por la extensión) y se guardan en `data/corridas/adjuntos/<id>/`, fuera de Git (así funciona también sin `CORRIDAS_DIR`). Se copian a la copia de la corrida en `.fabrica/adjuntos/` (excluida de Git: nunca entran a un commit ni al PR) y se borran con la copia; al arrancar, la fábrica borra los que ninguna corrida abierta usa y tienen más de un día. Juan los lee al armar el brief y los pasos siguientes reciben la lista.
     - **ZIP (5c).** La fábrica no crea repositorios (exigiría permisos de administración sobre la cuenta). Johan crea el repositorio vacío (README y `develop`) y lo agrega al seguimiento y a los tokens; al subir el ZIP, la fábrica abre un PR de importación hacia `develop` sin `node_modules`, `.git`, `dist`, `build`, los `.env*` (salvo `.env.example`) ni archivos de más de 50 MB, y lista lo excluido. La corrida espera esa fusión y sigue sola. Se rechazan rutas que salen de la carpeta y enlaces simbólicos. Se usa la dependencia `fflate` (JavaScript puro, sin dependencias) para leer el ZIP.
     - **Carpeta local (5c).** Johan agrega la ruta de un repositorio Git de su PC con `develop` (fuera de `CORRIDAS_DIR`); la corrida lo clona completo y entrega una rama nueva en ese repositorio, sin tocar sus archivos ni la rama en la que esté. En lugar de PR llega la tarjeta "Revisar rama local"; la fábrica revisa cada 5 minutos si la rama se fusionó en `develop` (terminada) o se borró sin fusionar (cancelada). "Descartar" cancela la corrida y borra solo esa rama. Las carpetas locales también aparecen en la pantalla de Proyectos.
 - **Fase 12. Versión para celular**

@@ -1,9 +1,9 @@
 // Rutas de los carriles: los repositorios para elegir en "Pedirle algo", recibir una petición, las
-// acciones del brief de Juan (responder, seguir con los supuestos o enviar el brief revisado) y las
-// imágenes del diseño de Carolina.
+// acciones del brief de Juan (responder, seguir con los supuestos o enviar el brief revisado), las
+// imágenes del diseño de Carolina y los adjuntos del pedido (se suben antes, uno por uno, en crudo).
 // Todas exigen la sesión (lo revisa el servidor).
 import type { FastifyInstance } from 'fastify';
-import { esquemaAccionBrief, esquemaPeticion, type CuerpoAccionBrief, type Corrida, type Peticion } from '@jt/shared';
+import { esquemaAccionBrief, esquemaPeticion, type ArchivoAdjunto, type CuerpoAccionBrief, type Corrida, type Peticion } from '@jt/shared';
 import { ErrorCarriles, type PedidoOficina } from '../../../application/carriles/carriles';
 
 export interface RutasCarriles {
@@ -12,10 +12,16 @@ export interface RutasCarriles {
   accionBrief(peticionId: string, accion: CuerpoAccionBrief): Peticion;
   /** Una imagen del diseño de Carolina (pantalla-<n>.png); null si no existe. */
   pantalla(corridaId: string, archivo: string): Promise<Uint8Array | null>;
+  /** Un adjunto subido antes del pedido; ErrorCarriles si no se acepta. */
+  subirAdjunto(nombre: string, datos: Uint8Array): Promise<ArchivoAdjunto & { id: string }>;
+  /** Los adjuntos del pedido por su id, revisados. */
+  adjuntosDelPedido(ids: string[]): Promise<ArchivoAdjunto[]>;
 }
 
 const PANTALLA = /^pantalla-\d{1,2}\.png$/;
 const CORRIDA = /^c-\d{1,6}$/;
+/** 10 MB por adjunto, más un byte para distinguir "justo 10 MB" de "más de 10 MB". */
+const MAX_ADJUNTO = 10 * 1024 * 1024 + 1;
 
 /** Qué está mal en la petición, dicho para Johan: el campo que falló, no siempre el texto. */
 function errorDePeticion(issues: { path: PropertyKey[]; message: string }[], cuerpo: unknown): string {
@@ -38,11 +44,37 @@ export function registrarRutasCarriles(api: FastifyInstance, carriles: RutasCarr
     return reply.header('content-type', 'image/png').header('cache-control', 'private, max-age=3600').send(Buffer.from(datos));
   });
 
+  // El adjunto llega crudo (application/octet-stream), con su nombre en x-nombre (codificado como URI).
+  api.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_ADJUNTO }, (_req, cuerpo, listo) => listo(null, cuerpo));
+  api.post('/api/adjuntos', {
+    bodyLimit: MAX_ADJUNTO,
+    errorHandler: (e, _req, reply) => {
+      if ((e as { code?: string }).code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ error: 'El archivo pesa más de 10 MB, el máximo por adjunto.' });
+      return reply.code((e as { statusCode?: number }).statusCode ?? 500).send({ error: 'No se pudo recibir el adjunto.' });
+    },
+  }, async (req, reply) => {
+    let nombre = '';
+    try {
+      nombre = decodeURIComponent(String(req.headers['x-nombre'] ?? '')).trim();
+    } catch {
+      nombre = '';
+    }
+    if (!nombre || nombre.length > 255 || !Buffer.isBuffer(req.body)) return reply.code(400).send({ error: 'Falta el archivo o su nombre.' });
+    try {
+      return reply.code(201).send({ adjunto: await carriles.subirAdjunto(nombre, new Uint8Array(req.body)) });
+    } catch (e) {
+      if (e instanceof ErrorCarriles) return reply.code(e.status).send({ error: e.message });
+      throw e;
+    }
+  });
+
   api.post('/api/peticiones', async (req, reply) => {
     const cuerpo = esquemaPeticion.safeParse(req.body);
     if (!cuerpo.success) return reply.code(400).send({ error: errorDePeticion(cuerpo.error.issues, req.body) });
     try {
-      return reply.code(201).send(carriles.recibir(cuerpo.data));
+      const { adjuntos: ids, ...pedido } = cuerpo.data;
+      const archivos = ids?.length ? await carriles.adjuntosDelPedido(ids) : [];
+      return reply.code(201).send(carriles.recibir({ ...pedido, ...(archivos.length ? { archivos } : {}) }));
     } catch (e) {
       if (e instanceof ErrorCarriles) return reply.code(e.status).send({ error: e.message });
       throw e;

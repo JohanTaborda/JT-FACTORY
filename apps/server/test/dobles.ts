@@ -1,5 +1,5 @@
 // Dobles de los puertos para probar los casos de uso en memoria, sin red ni base de datos.
-import type { Corrida, Decision, Junta, LineaActividad, Memoria, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
+import type { ArchivoAdjunto, Corrida, Decision, Junta, LineaActividad, Memoria, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
 import { msDe } from '@jt/shared';
 import type { PrRemoto } from '../src/domain/office/engine';
 import type { ArranqueVista, PuertoVistaPrevia } from '../src/ports/vista-previa';
@@ -15,6 +15,7 @@ import type { EjecucionContenedor, PuertoContenedor, ResultadoContenedor } from 
 import type { PuertoPrs } from '../src/ports/git';
 import type { PuertoStitch } from '../src/ports/stitch';
 import type { PuertoArchivosCorrida } from '../src/ports/archivos-corrida';
+import type { PuertoAdjuntos } from '../src/ports/adjuntos';
 import type { ArchivosProyecto } from '../src/domain/carriles/proyecto';
 import { AHORA } from './datos';
 
@@ -281,6 +282,29 @@ export class ArchivosFalsos implements PuertoArchivosCorrida {
   async guardar(corridaId: string, archivo: string, datos: Uint8Array) { this.archivos.set(`${corridaId}/${archivo}`, datos); }
   async leer(corridaId: string, archivo: string) { return this.archivos.get(`${corridaId}/${archivo}`) ?? null; }
   async copiarALaCopia(corridaId: string, carpeta: string) { this.copias.push({ corridaId, carpeta }); return '.fabrica/diseno'; }
+}
+
+/** Doble de los adjuntos: en memoria, con ids correlativos. */
+export class AdjuntosFalsos implements PuertoAdjuntos {
+  guardados = new Map<string, { adjunto: ArchivoAdjunto; datos: Uint8Array }>();
+  copias: { nombres: string[]; carpeta: string }[] = [];
+  borrados: string[] = [];
+  huerfanos: { conservar: string[]; edadMs: number }[] = [];
+  /** Si copiar falla (por ejemplo, disco lleno). */
+  fallaCopia: Error | null = null;
+  async guardar(a: Pick<ArchivoAdjunto, 'nombre' | 'tipo' | 'tamano'>, datos: Uint8Array) {
+    const id = `a-${String(this.guardados.size + 1).padStart(16, '0')}`;
+    this.guardados.set(id, { adjunto: { ...a, id }, datos });
+    return id;
+  }
+  async leer(id: string) { return this.guardados.get(id)?.adjunto ?? null; }
+  async copiarALaCopia(adjuntos: ArchivoAdjunto[], carpeta: string) {
+    if (this.fallaCopia) throw this.fallaCopia;
+    this.copias.push({ nombres: adjuntos.map((a) => a.nombre), carpeta });
+    return '.fabrica/adjuntos';
+  }
+  async borrar(ids: string[]) { this.borrados.push(...ids); for (const id of ids) this.guardados.delete(id); }
+  async borrarHuerfanos(conservar: string[], edadMs: number) { this.huerfanos.push({ conservar, edadMs }); }
 }
 
 /** Doble de la vista previa: guarda lo que se arrancó y responde según lo que diga la prueba. */

@@ -217,7 +217,8 @@ export interface JuntaEnHistorial {
   resumenEstado?: Junta['resumenEstado'];
 }
 
-export interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: string }
+/** Un archivo de apoyo de la petición. Con el servidor lleva el id con que se guardó en la fábrica. */
+export interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: string; id?: string }
 
 export interface Peticion {
   id: string;
@@ -273,7 +274,7 @@ export interface Carril {
   id: CarrilId;
   nombre: string;
   pasos: PasoCarril[];
-  topeSemanal: number;            // máximo de corridas por semana
+  topeSemanal?: number;           // máximo de corridas por semana; sin él, no hay tope (decisión de Johan)
   maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
   /** true = Juan puede sumar y quitar pasos del catálogo; sin esto, la ruta es siempre la base. */
   pasosOpcionales?: boolean;

@@ -40,7 +40,7 @@ const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 /**
  * "Pedirle algo a la oficina" (POST /api/peticiones). Sin `carrilId`, Juan elige el carril. Los
- * adjuntos y el ZIP todavía no se suben (llegan en la parte 4 de la fase 11).
+ * adjuntos se suben antes (POST /api/adjuntos) y van por su id; el ZIP llega en la parte 5c.
  */
 export const esquemaPeticion = z.object({
   texto: z.string().trim().min(1).max(4000),
@@ -48,6 +48,8 @@ export const esquemaPeticion = z.object({
   carrilId: z.enum(['nueva_funcion', 'ajuste', 'correccion', 'investigar', 'campana']).optional(),
   repo: z.string().regex(REPO, 'El repositorio va como dueño/nombre.').optional(),
   revisar: z.boolean().default(false),
+  /** Los ids de los adjuntos que ya se subieron (POST /api/adjuntos). */
+  adjuntos: z.array(z.string().regex(/^a-[a-z0-9]{16}$/)).max(5).optional(),
 });
 
 /**

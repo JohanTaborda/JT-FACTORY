@@ -108,7 +108,7 @@ export async function correrGuion(emitir: Emitir) {
     // Cada carril tiene un tope semanal: si ya se llegó, la siguiente corrida espera a la próxima semana.
     const { topeSemanal, nombre } = carrilPorId.nueva_funcion;
     const usadas = s().corridas.filter((c) => c.carrilId === 'nueva_funcion' && c.estado !== 'cancelada').length;
-    if (usadas >= topeSemanal) {
+    if (topeSemanal != null && usadas >= topeSemanal) {
       emitir({ tipo: 'notificacion', areaId: 'gerencia', texto: `${nombre} llegó a su tope de la semana (${usadas} de ${topeSemanal}): la siguiente corrida espera a la próxima semana.` });
       return;
     }

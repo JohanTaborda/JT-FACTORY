@@ -2,12 +2,14 @@
 // corrida, la cola decide cuándo trabaja, la fábrica prepara la copia del repositorio y Juan arma el
 // brief. Si Juan tiene preguntas (o Johan pidió revisar el brief), la corrida espera a Johan. Cuando
 // el brief sale, las áreas trabajan sus pasos (trabajo.ts) hasta el PR, y Johan decide si se fusiona.
-import type { AccionDecision, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
+import type { AccionDecision, ArchivoAdjunto, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
 import { AREA_CARRIL, carrilActivo, esquemaBriefIA, numeroDeCorrida } from '@jt/shared';
 import { briefDeJuan, pedidoBrief, perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { planificarCola, retomarCorridas, siguienteIdCorrida } from '../../domain/carriles/cola';
 import { rutaDeCorrida, tipoDePaso } from '../../domain/carriles/pasos';
 import { rutaElegida } from '../../domain/carriles/ruta';
+import { nombreSeguro, problemaDeAdjuntos, seccionAdjuntos, tipoDeAdjunto } from '../../domain/carriles/adjuntos';
+import type { PuertoAdjuntos } from '../../ports/adjuntos';
 import type { PrRemoto } from '../../domain/office/engine';
 import type { PuertoContenedor } from '../../ports/contenedor';
 import type { PuertoPrs } from '../../ports/git';
@@ -32,6 +34,8 @@ export { ESPERA_TOKEN };
 const MAX_EN_CURSO = 2;
 /** Turnos de Juan leyendo el repositorio antes de responder con el brief. */
 const MAX_TURNOS_BRIEF = 30;
+/** Edad desde la que se borra un adjunto que ninguna corrida abierta usa (por ejemplo, subido y sin pedido). */
+const EDAD_ADJUNTO_HUERFANO_MS = 24 * 60 * 60 * 1000;
 /** Cuántas corridas cerradas se leen para el id siguiente y la cola. */
 const CERRADAS = 50;
 export const ESPERA_FUSION = 'Espera a que fusiones o cierres su PR.';
@@ -86,6 +90,8 @@ export interface DepsCarriles extends DepsOficina {
   archivos?: PuertoArchivosCorrida | null;
   /** Antes de borrar la copia de una corrida: detiene su vista previa en la pantalla de Proyectos, si está abierta. */
   antesDeLimpiar?: (corridaId: string) => Promise<void>;
+  /** Los adjuntos de las peticiones, guardados en la fábrica (data/corridas/adjuntos); null o ausente: no se aceptan. */
+  adjuntos?: PuertoAdjuntos | null;
 }
 
 export interface PedidoOficina {
@@ -94,6 +100,8 @@ export interface PedidoOficina {
   carrilId?: CarrilId;
   repo?: string;
   revisar: boolean;
+  /** Los adjuntos ya subidos y revisados (adjuntosDelPedido). */
+  archivos?: ArchivoAdjunto[];
 }
 
 const TITULO_CORTO = 60;
@@ -219,13 +227,26 @@ export function crearCarriles(deps: DepsCarriles) {
         }
       }
 
+      // Los adjuntos de Johan van a la copia (.fabrica/adjuntos); si no se pueden copiar, Juan lo sabe.
+      let adjuntos: string | undefined;
+      if (p.archivos.length) {
+        let en: string | null = null;
+        if (repositorio?.clonado && deps.adjuntos) {
+          en = await deps.adjuntos.copiarALaCopia(p.archivos, carpeta).catch((e) => {
+            hito('gerencia', `Corrida ${num(c)}: no se pudieron copiar los adjuntos (${e instanceof Error ? e.message : String(e)}).`);
+            return null;
+          });
+        }
+        adjuntos = seccionAdjuntos(p.archivos, en);
+      }
+
       const juan = personajes.juan;
       const paso = carrilDe(c.carrilId)?.pasos[0];
       const memorias = seleccionarMemorias(almacen.leerMemorias('juan'), 'juan', modelos.presupuesto.maxMemorias).map((m) => m.contenido);
       const llamada: LlamadaIA = {
         uso: 'brief', personajeId: 'juan', modelo: modelos.usos.brief,
         sistema: sistemaDePaso({ base: deps.promptTrabajo, nombre: juan.nombre, cargo: juan.cargo, trabajo: perfilDeTrabajo(juan.perfil), instrucciones: deps.instruccionesBrief }),
-        mensaje: pedidoBrief({ peticion: p, carriles: carriles.filter(carrilActivo), repositorio, memorias, nombres }),
+        mensaje: pedidoBrief({ peticion: p, carriles: carriles.filter(carrilActivo), repositorio, memorias, nombres, adjuntos }),
         herramientas: { permitidas: paso?.herramientas ?? ['Read', 'Grep', 'Glob'], carpeta, maxTurnos: MAX_TURNOS_BRIEF },
       };
 
@@ -303,6 +324,10 @@ export function crearCarriles(deps: DepsCarriles) {
 
   /** Borra la copia y el volumen de node_modules de una corrida cerrada. */
   /** Borra la copia y el volumen de una corrida cerrada; si la copia está en uso, se reintenta al arrancar. */
+  /** Los ids de los adjuntos de la petición de una corrida. */
+  const idsDeAdjuntos = (c: Corrida) =>
+    (c.peticionId ? almacen.leerPeticion(c.peticionId)?.archivos ?? [] : []).flatMap((a) => (a.id ? [a.id] : []));
+
   async function limpiar(c: Corrida) {
     // La vista previa de la corrida usa su copia y su volumen: se detiene antes de borrarlos.
     await deps.antesDeLimpiar?.(c.id).catch(() => {});
@@ -314,6 +339,8 @@ export function crearCarriles(deps: DepsCarriles) {
       hito('gerencia', `No se pudo borrar la copia de la corrida ${num(c)} (se reintenta al arrancar la fábrica): ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
+    const ids = idsDeAdjuntos(c);
+    if (ids.length) await deps.adjuntos?.borrar(ids).catch(() => {});
     const actual = almacen.leerCorridas(CERRADAS).find((x) => x.id === c.id);
     if (actual) guardarCorrida({ ...actual, limpia: true }, {}, 'corrida.limpia');
   }
@@ -359,6 +386,36 @@ export function crearCarriles(deps: DepsCarriles) {
     /** Una imagen del diseño de Carolina, guardada en la fábrica. */
     pantalla: async (corridaId: string, archivo: string) => (deps.archivos ? deps.archivos.leer(corridaId, archivo) : null),
 
+    /**
+     * Johan sube un adjunto antes de enviar el pedido. Se acepta por su contenido (imagen, PDF o
+     * texto), hasta 10 MB, y se guarda con un nombre seguro; el pedido lo usa por su id.
+     */
+    async subirAdjunto(nombre: string, datos: Uint8Array): Promise<ArchivoAdjunto & { id: string }> {
+      if (!deps.adjuntos) throw new ErrorCarriles('La fábrica no tiene dónde guardar los adjuntos.', 503);
+      const limpio = nombreSeguro(nombre, []);
+      const problema = problemaDeAdjuntos([{ nombre: limpio, tamano: datos.length }]);
+      if (problema) throw new ErrorCarriles(problema, datos.length ? 413 : 400);
+      const tipo = tipoDeAdjunto(limpio, datos);
+      if (!tipo) throw new ErrorCarriles(`«${limpio}» no se puede adjuntar: solo imágenes (PNG, JPG, GIF, WebP), PDF y texto (txt, md, csv, json, log…).`, 415);
+      const adjunto = { nombre: limpio, tipo, tamano: datos.length };
+      return { id: await deps.adjuntos.guardar(adjunto, datos), ...adjunto };
+    },
+
+    /** Los adjuntos del pedido por su id: que existan, que quepan y con nombres sin repetir. */
+    async adjuntosDelPedido(ids: string[]): Promise<ArchivoAdjunto[]> {
+      if (!ids.length) return [];
+      if (!deps.adjuntos) throw new ErrorCarriles('La fábrica no tiene dónde guardar los adjuntos.', 503);
+      const archivos: ArchivoAdjunto[] = [];
+      for (const id of [...new Set(ids)]) {
+        const a = await deps.adjuntos.leer(id);
+        if (!a) throw new ErrorCarriles('Un adjunto ya no está en la fábrica: vuelve a adjuntarlo.', 400);
+        archivos.push({ ...a, nombre: nombreSeguro(a.nombre, archivos.map((x) => x.nombre)) });
+      }
+      const problema = problemaDeAdjuntos(archivos);
+      if (problema) throw new ErrorCarriles(problema, 413);
+      return archivos;
+    },
+
     /** Johan le pide algo a la oficina: nacen la petición y su corrida, y la cola decide. */
     recibir(pedido: PedidoOficina): { peticion: Peticion; corrida: Corrida } {
       const texto = pedido.texto.trim();
@@ -378,7 +435,7 @@ export function crearCarriles(deps: DepsCarriles) {
       }
       const ahora = reloj.ahora();
       const peticion: Peticion = {
-        id: `p-${nuevoId()}`, texto, modo: pedido.modo, archivos: [], ...(repo ? { repo } : {}), carrilId, areaDestinoId: AREA_CARRIL[carrilId],
+        id: `p-${nuevoId()}`, texto, modo: pedido.modo, archivos: pedido.archivos ?? [], ...(repo ? { repo } : {}), carrilId, areaDestinoId: AREA_CARRIL[carrilId],
         estado: 'recibida', fecha: ahora, carrilElegido: !!pedido.carrilId, revisar: pedido.revisar,
       };
       const corrida: Corrida = {
@@ -541,6 +598,11 @@ export function crearCarriles(deps: DepsCarriles) {
       // Copias que no se pudieron borrar al cerrar (por ejemplo, la vista previa las tenía abiertas).
       for (const c of corridas) {
         if ((c.estado === 'terminada' || c.estado === 'cancelada' || c.estado === 'fallida') && c.carpeta && !c.limpia) void limpiar(c);
+      }
+      // Adjuntos que ninguna corrida abierta usa: subidos sin pedido o de corridas que cerraron sin copia.
+      if (deps.adjuntos) {
+        const abiertas = corridas.filter((c) => c.estado !== 'terminada' && c.estado !== 'cancelada' && c.estado !== 'fallida');
+        void deps.adjuntos.borrarHuerfanos(abiertas.flatMap(idsDeAdjuntos), EDAD_ADJUNTO_HUERFANO_MS).catch(() => {});
       }
       bombear();
     },

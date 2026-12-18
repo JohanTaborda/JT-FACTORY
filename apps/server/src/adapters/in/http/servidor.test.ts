@@ -306,7 +306,42 @@ describe('rutas de los carriles', () => {
       return { id, brief: { estado: 'enviado', accion: accion.accion } } as unknown as ReturnType<RutasCarriles['accionBrief']>;
     },
     pantalla: async (id, archivo) => (id === 'c-3' && archivo === 'pantalla-1.png' ? new Uint8Array([137, 80, 78, 71]) : null),
+    subirAdjunto: async (nombre, datos) => {
+      if (nombre.endsWith('.exe')) throw new ErrorCarriles(`«${nombre}» no se puede adjuntar.`, 415);
+      return { id: 'a-0000000000000001', nombre, tipo: 'image/png', tamano: datos.length };
+    },
+    adjuntosDelPedido: async (ids) => {
+      if (ids.includes('a-9999999999999999')) throw new ErrorCarriles('Un adjunto ya no está en la fábrica: vuelve a adjuntarlo.');
+      return ids.map((id) => ({ id, nombre: 'captura.png', tipo: 'image/png', tamano: 3 }));
+    },
   };
+
+  it('POST /api/adjuntos recibe el archivo crudo con su nombre, con sesión', async () => {
+    const s = (abierto = montar({ carriles }));
+    const sin = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { 'content-type': 'application/octet-stream', 'x-nombre': 'a.png' }, payload: Buffer.from([1, 2, 3]) });
+    expect(sin.statusCode).toBe(401);
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': encodeURIComponent('Captura ñ.png') }, payload: Buffer.from([1, 2, 3]) });
+    expect([ok.statusCode, ok.json()]).toEqual([201, { adjunto: { id: 'a-0000000000000001', nombre: 'Captura ñ.png', tipo: 'image/png', tamano: 3 } }]);
+    const exe = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'a.exe' }, payload: Buffer.from([1]) });
+    expect([exe.statusCode, exe.json()]).toEqual([415, { error: '«a.exe» no se puede adjuntar.' }]);
+    const sinNombre = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream' }, payload: Buffer.from([1]) });
+    expect(sinNombre.statusCode).toBe(400);
+    const cincoMb = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'm.png' }, payload: Buffer.alloc(5 * 1024 * 1024) });
+    expect(cincoMb.statusCode).toBe(201);
+    const grande = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'g.png' }, payload: Buffer.alloc(10 * 1024 * 1024 + 2) });
+    expect([grande.statusCode, grande.json().error]).toEqual([413, expect.stringContaining('10 MB')]);
+  });
+
+  it('POST /api/peticiones junta los adjuntos subidos por su id', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Mira la captura', modo: 'ajuste', repo: 'johan/tienda', adjuntos: ['a-0000000000000001'] } });
+    expect(ok.statusCode).toBe(201);
+    expect(pedidos.at(-1)).toEqual({ texto: 'Mira la captura', modo: 'ajuste', repo: 'johan/tienda', revisar: false, archivos: [{ id: 'a-0000000000000001', nombre: 'captura.png', tipo: 'image/png', tamano: 3 }] });
+    const vieja = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'x', modo: 'ajuste', repo: 'johan/tienda', adjuntos: ['a-9999999999999999'] } });
+    expect([vieja.statusCode, vieja.json().error]).toEqual([400, expect.stringContaining('vuelve a adjuntarlo')]);
+  });
 
   it('GET /api/corridas/:id/pantallas/:archivo sirve la imagen del diseño, con sesión y solo nombres válidos', async () => {
     const s = (abierto = montar({ carriles }));
