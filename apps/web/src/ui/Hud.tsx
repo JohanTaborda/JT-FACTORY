@@ -3,20 +3,20 @@
 // no está conectada muestra "—" y, al pasar el mouse, la fase en que se conecta.
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X } from 'lucide-react';
+import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X, Music } from 'lucide-react';
 import type { EstadoServidor } from '@jt/shared';
 import { haceCuanto, hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { cerrarSesion, verificarClaude } from '@/net/api';
+import { PISTAS, useMusica } from '@/musica';
 import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useUi, type Contador as IdContador } from '@/store/ui';
 import { Panel } from './Panel';
 import { textoContadores } from './contadores';
 import { fechaConAnio, fechaCorta } from './formato';
 import { useNiveles, useReloj, type Nivel } from './reglas';
-import { preferirVistaPc, usePrefierePc } from '@/movil/vista';
 
 /** Colores de cada nivel: fondo, valor y textos pequeños. */
 const COLOR: Record<'rojo' | 'ambar', [string, string, string]> = {
@@ -110,8 +110,6 @@ export function EstadoServidorInsignia({ grande }: { grande?: boolean } = {}) {
     setAbierto(!abierto);
   };
   const [verificando, setVerificando] = useState(false);
-  // En un celular que eligió "Ver versión de PC", el camino de vuelta.
-  const prefierePc = usePrefierePc();
   const [error, setError] = useState<string | null>(null);
   const githubMal = servidor.github === 'invalido' || servidor.github === 'sin_acceso';
   const claudeMal = servidor.claude === 'invalido' || servidor.claude === 'api_key';
@@ -155,15 +153,26 @@ export function EstadoServidorInsignia({ grande }: { grande?: boolean } = {}) {
           </Button>
           <p className="text-[10.5px] leading-snug text-neutral-500">Hace una llamada mínima con Haiku; cuenta en el uso del plan.</p>
           {error && <p className="text-[11px] text-amber-300">{error}</p>}
-          {prefierePc && (
-            <button className="text-[11px] font-semibold text-sky-300 hover:text-sky-200" onClick={() => preferirVistaPc(false)}>
-              Volver a la versión del celular
-            </button>
-          )}
         </div>,
         document.body,
       )}
     </div>
+  );
+}
+
+/** Música tranquila: se prende y se apaga aquí; resaltado mientras suena. */
+function BotonMusicaPc() {
+  const sonando = useMusica((s) => s.sonando);
+  const prendida = useMusica((s) => s.prendida);
+  const pista = useMusica((s) => s.pista);
+  const titulo = sonando && pista !== null ? `Música tranquila: ${PISTAS[pista].titulo}. Toca para apagarla.`
+    : prendida ? 'Música tranquila: toca para reanudarla' : 'Música tranquila: toca para prenderla';
+  return (
+    <Button size="sm" variant="secondary" data-musica aria-pressed={sonando} aria-label={titulo} title={titulo}
+      className={cn('h-9 w-9 px-0 ring-1 backdrop-blur-md', sonando ? 'bg-white text-neutral-900 ring-white hover:bg-white/90' : 'bg-neutral-900/82 text-neutral-100 ring-white/10 hover:bg-neutral-800')}
+      onClick={() => useMusica.getState().alternar()}>
+      <Music />
+    </Button>
   );
 }
 
@@ -227,6 +236,7 @@ export function Hud() {
           onClick={() => setContemplar(!contemplar)}>
           <Eye /> Contemplar
         </Button>
+        <BotonMusicaPc />
       </div>
     </div>
   );

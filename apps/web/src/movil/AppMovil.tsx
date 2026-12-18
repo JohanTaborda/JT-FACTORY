@@ -1,10 +1,11 @@
 // Interfaz del celular (fase 12): sin escena 3D. Encabezado, la pestaña elegida con scroll
 // vertical, el botón + para pedir y la barra inferior. Las pantallas (pedir, conversar…) se
 // abren encima, a pantalla completa. Usa las mismas tiendas y el mismo servidor que el PC.
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { DEMOSTRACION } from '@/net/modo';
+import { prepararAvisos } from '@/net/avisos';
 import { avisoSinConexion, useMundo } from '@/store/mundo';
 import { BriefDialog } from '@/ui/BriefDialog';
 import { ConversacionDialog } from '@/ui/ConversacionDialog';
@@ -16,6 +17,7 @@ import { BarraInferior } from './BarraInferior';
 import { Encabezado } from './Encabezado';
 import { ChatMovil, ListaConversar } from './Conversar';
 import { Corridas } from './Corridas';
+import { Camara } from './Camara';
 import { Decisiones } from './Decisiones';
 import { Mas } from './Mas';
 import { useMovil, usePantalla, type PestanaMovil } from './estado';
@@ -48,6 +50,8 @@ export function AppMovil() {
   const pestana = useMovil((s) => s.pestana);
   const pantalla = usePantalla();
   const pideSesion = useMundo((s) => !DEMOSTRACION && s.sesion === 'requerida');
+  // El service worker de los avisos solo existe en la web compilada (pnpm oficina).
+  useEffect(() => { if (import.meta.env.PROD && !DEMOSTRACION) void prepararAvisos(); }, []);
   return (
     <TooltipProvider>
       <div className="movil dark fixed inset-0 flex flex-col bg-[#0f1115] font-sans text-neutral-100">
@@ -64,6 +68,7 @@ export function AppMovil() {
         {pantalla === 'pedir' && <Pedir />}
         {pantalla === 'conversar' && <ListaConversar />}
         {pantalla === 'proyectos' && <ProyectosMovil />}
+        {pantalla === 'camara' && <Camara />}
         {typeof pantalla === 'object' && pantalla && <ChatMovil id={pantalla.chat} />}
         <BriefDialog />
         <DocumentoDialog />

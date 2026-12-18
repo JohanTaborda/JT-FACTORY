@@ -1,35 +1,30 @@
 // Qué interfaz ve Johan: la del celular si el lado corto de la pantalla mide menos de 600 px (un
-// iPhone, en vertical u horizontal); la del PC en un iPad o un computador. "Ver versión de PC"
-// fuerza la del PC y se recuerda en este navegador.
+// iPhone, en vertical u horizontal); la del PC en un iPad o un computador. No hay forma de forzar
+// la del PC en el celular: se ve mal y Johan la descartó.
 import { create } from 'zustand';
 
-export type PreferenciaVista = 'auto' | 'pc';
-
 const LADO_CORTO_CELULAR = 600;
-const CLAVE = 'jt-vista';
 
-export function esCelular(ancho: number, alto: number, preferencia: PreferenciaVista): boolean {
-  return preferencia !== 'pc' && Math.min(ancho, alto) < LADO_CORTO_CELULAR;
+export function esCelular(ancho: number, alto: number): boolean {
+  return Math.min(ancho, alto) < LADO_CORTO_CELULAR;
 }
 
-function leerPreferencia(): PreferenciaVista {
-  try {
-    return localStorage.getItem(CLAVE) === 'pc' ? 'pc' : 'auto';
-  } catch {
-    return 'auto';
-  }
+/** Quita el "Ver versión de PC" que pudo quedar guardado en la parte b, para que no tenga efecto. */
+export function borrarPreferenciaVieja(almacen: Pick<Storage, 'removeItem'>) {
+  almacen.removeItem('jt-vista');
 }
 
-const calcular = (preferencia: PreferenciaVista) =>
-  typeof window !== 'undefined' && esCelular(window.innerWidth, window.innerHeight, preferencia);
+const calcular = () => typeof window !== 'undefined' && esCelular(window.innerWidth, window.innerHeight);
 
-const useVista = create<{ preferencia: PreferenciaVista; celular: boolean }>(() => {
-  const preferencia = typeof window !== 'undefined' ? leerPreferencia() : 'auto';
-  return { preferencia, celular: calcular(preferencia) };
-});
+const useVista = create<{ celular: boolean }>(() => ({ celular: calcular() }));
 
 if (typeof window !== 'undefined') {
-  const recalcular = () => useVista.setState((s) => ({ celular: calcular(s.preferencia) }));
+  try {
+    borrarPreferenciaVieja(localStorage);
+  } catch {
+    // Sin almacenamiento (modo privado estricto): no hay nada que borrar.
+  }
+  const recalcular = () => useVista.setState({ celular: calcular() });
   window.addEventListener('resize', recalcular);
   window.addEventListener('orientationchange', recalcular);
 }
@@ -44,18 +39,3 @@ if (typeof document !== 'undefined') {
 
 /** true si se debe mostrar la interfaz del celular. */
 export const useEsCelular = () => useVista((s) => s.celular);
-
-/** true si Johan eligió "Ver versión de PC" en un celular. */
-export const usePrefierePc = () => useVista((s) => s.preferencia === 'pc');
-
-/** Fuerza (o quita) la interfaz del PC en este navegador. */
-export function preferirVistaPc(si: boolean) {
-  const preferencia: PreferenciaVista = si ? 'pc' : 'auto';
-  try {
-    if (si) localStorage.setItem(CLAVE, 'pc');
-    else localStorage.removeItem(CLAVE);
-  } catch {
-    // Sin almacenamiento (modo privado estricto): vale solo para esta visita.
-  }
-  useVista.setState({ preferencia, celular: calcular(preferencia) });
-}

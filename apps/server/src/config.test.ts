@@ -51,6 +51,12 @@ describe('configuración del entorno', () => {
     }
   });
 
+  it('AVISOS_CONTACTO: genérico por defecto; solo mailto: o https:', () => {
+    expect(validarEntorno(MINIMO).AVISOS_CONTACTO).toBe('mailto:avisos@example.com');
+    expect(validarEntorno({ ...MINIMO, AVISOS_CONTACTO: 'https://ejemplo.dev' }).AVISOS_CONTACTO).toBe('https://ejemplo.dev');
+    expect(() => validarEntorno({ ...MINIMO, AVISOS_CONTACTO: 'avisos@example.com' })).toThrow(/AVISOS_CONTACTO/);
+  });
+
   it('VISTA_PREVIA_PUERTO: 5180 por defecto, distinto de PORT y de PUERTO_WEBHOOKS', () => {
     expect(validarEntorno(MINIMO).VISTA_PREVIA_PUERTO).toBe(5180);
     expect(validarEntorno({ ...MINIMO, VISTA_PREVIA_PUERTO: '5190' }).VISTA_PREVIA_PUERTO).toBe(5190);
