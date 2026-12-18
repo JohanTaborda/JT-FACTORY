@@ -57,6 +57,8 @@ export interface DepsAuditoria {
 }
 
 export type ResultadoRevision = 'terminada' | 'en_curso' | 'sin_lugar' | 'en_pausa' | 'sin_ia' | 'sin_copias';
+/** Lo que responde el botón Revisar ahora: arrancó, o por qué no. */
+export type InicioRevision = 'iniciada' | Exclude<ResultadoRevision, 'terminada'>;
 
 export function crearAuditoria(deps: DepsAuditoria) {
   const { almacen, publicador, reloj, nuevoId, config } = deps;
@@ -157,11 +159,18 @@ export function crearAuditoria(deps: DepsAuditoria) {
     return 'terminada';
   }
 
-  async function revisarAhora(): Promise<ResultadoRevision> {
+  /** Por qué no se puede revisar ahora (sin contar el lugar de trabajo), o null. */
+  function bloqueo(): Exclude<InicioRevision, 'iniciada' | 'sin_lugar'> | null {
     if (enMarcha) return 'en_curso';
     if (!deps.copias) return 'sin_copias';
     if (deps.planEnPausa()) return 'en_pausa';
     if (deps.iaNoDisponible()) return 'sin_ia';
+    return null;
+  }
+
+  async function revisarAhora(): Promise<ResultadoRevision> {
+    const motivo = bloqueo();
+    if (motivo || !deps.copias) return motivo ?? 'sin_copias';
     if (!deps.lugares.reservar()) return 'sin_lugar';
     const copias = deps.copias;
     enMarcha = revisar(copias).finally(() => { enMarcha = null; deps.lugares.liberar(); });
@@ -176,7 +185,16 @@ export function crearAuditoria(deps: DepsAuditoria) {
     },
     /** El botón "Revisar ahora": la arranca si se puede, o dice por qué no. */
     revisarAhora,
+    /** El botón: arranca la revisión sin esperarla y responde enseguida. */
+    iniciar(): InicioRevision {
+      const motivo = bloqueo();
+      if (motivo) return motivo;
+      const revision = revisarAhora();
+      return enMarcha ? (void revision, 'iniciada') : 'sin_lugar';
+    },
     enCurso: () => enMarcha !== null,
+    /** Espera a que termine la revisión en marcha (pruebas y apagado). */
+    async esperar() { await enMarcha; },
   };
 }
 

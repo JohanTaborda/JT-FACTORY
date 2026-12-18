@@ -153,6 +153,17 @@ describe('revisión semanal de Martín', () => {
     expect(m.auditoria.enCurso()).toBe(false);
   });
 
+  it('iniciar (el botón) responde enseguida, sin esperar a que termine la revisión', async () => {
+    const m = montar({ respuestas: [respuesta([])] });
+    conCambios(m.copias);
+    expect(m.auditoria.iniciar()).toBe('iniciada');
+    expect(m.auditoria.iniciar()).toBe('en_curso');
+    expect(montar({ pausa: true }).auditoria.iniciar()).toBe('en_pausa');
+    expect(montar({ reservar: false }).auditoria.iniciar()).toBe('sin_lugar');
+    await m.auditoria.esperar();
+    expect(m.auditoria.enCurso()).toBe(false);
+  });
+
   it('revisarSiToca no arranca antes de los 7 días', async () => {
     const m = montar();
     m.almacen.guardar({ ajustes: { [AJUSTE_ULTIMA]: '2026-12-12T09:00' } });

@@ -16,6 +16,7 @@ import type { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { registrarWebhookGithub, type ResultadoAviso } from '../webhooks/github';
 import { registrarRutasCarriles, type RutasCarriles } from './carriles';
 import { registrarRutasProyectos, type RutasProyectos } from './proyectos';
+import { registrarRutasAuditoria, type RutasAuditoria } from './auditoria';
 import { registrarRutasAvisos, type RutasAvisos } from './avisos';
 import { registrarRutasIA, type RutasIA } from './ia';
 
@@ -47,6 +48,8 @@ export interface DepsServidor {
   proyectos?: RutasProyectos;
   /** Avisos al celular (fase 12, parte c). */
   avisos?: RutasAvisos;
+  /** Revisión de Martín y hallazgos (fase 13). */
+  auditoria?: RutasAuditoria;
   ahoraMs?: () => number;
   log?: boolean;
 }
@@ -142,6 +145,7 @@ export function crearServidor(deps: DepsServidor) {
     if (deps.carriles) registrarRutasCarriles(api, deps.carriles);
     if (deps.proyectos) registrarRutasProyectos(api, deps.proyectos);
     if (deps.avisos) registrarRutasAvisos(api, deps.avisos);
+    if (deps.auditoria) registrarRutasAuditoria(api, deps.auditoria);
 
     api.get('/api/ws', { websocket: true }, (socket) => deps.tiempoReal.conectar(socket));
   });
