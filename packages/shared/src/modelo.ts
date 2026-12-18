@@ -344,6 +344,8 @@ export interface Corrida {
   especialistas?: string[];
   /** El PR que escribió Luisa, guardado antes de pedirlo a GitHub: si GitHub falla, el reintento no la llama de nuevo. */
   prBorrador?: { titulo: string; cuerpo: string };
+  /** Carpeta local: la rama que la corrida dejó en el repositorio de Johan y su último commit. */
+  ramaLocal?: { rama: string; sha: string };
   /** Lo que pidió Johan con "Pedir cambios" en su aprobación; lo leen los pasos que se repiten. */
   cambiosPedidos?: string;
 }
