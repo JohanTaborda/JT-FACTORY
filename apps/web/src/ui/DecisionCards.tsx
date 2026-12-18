@@ -433,13 +433,13 @@ export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta
     const pendiente = pendienteDe(o);
     return (
       <Button key={o.id} size="sm" disabled={deshabilitada || !!pendiente || sinServidor}
-        title={pendiente ? `Llega en la fase ${pendiente.fase}. ${pendiente.motivo}` : sinServidor ? SIN_SERVIDOR : titulo}
+        title={pendiente ? `${pendiente.fase ? `Llega en la fase ${pendiente.fase}. ` : ''}${pendiente.motivo}` : sinServidor ? SIN_SERVIDOR : titulo}
         onClick={() => {
           if (((d.tipo === 'reintentos_agotados' || d.tipo === 'aprobar_spec') && o.accion === 'pedir_cambios') || o.accion === 'rechazar_propuesta') pedirTexto(o.id); else resolver(o.id);
         }}
         className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
         <span className="truncate">{o.texto}</span>
-        {pendiente && <span className="shrink-0 text-[9.5px] font-normal whitespace-nowrap opacity-80">· fase {pendiente.fase}</span>}
+        {pendiente && <span className="shrink-0 text-[9.5px] font-normal whitespace-nowrap opacity-80">· {pendiente.fase ? `fase ${pendiente.fase}` : 'en pausa'}</span>}
       </Button>
     );
   };

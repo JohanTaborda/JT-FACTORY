@@ -89,10 +89,11 @@ function Filas({ filas }: { filas: { nombre: string; valor: number; detalle?: st
   );
 }
 
-function Cuadro({ valor, texto, alerta }: { valor: number; texto: string; alerta?: boolean }) {
+/** Un número grande con su texto; sin valor (null) muestra "—", nunca un número inventado. */
+function Cuadro({ valor, texto, alerta, unidad = '' }: { valor: number | null; texto: string; alerta?: boolean; unidad?: string }) {
   return (
     <div className="rounded-lg bg-white/5 px-3 py-2.5 ring-1 ring-white/8">
-      <p className={cn('text-[24px] leading-none font-bold tabular-nums', alerta && valor > 0 ? 'text-[#f18a59]' : 'text-neutral-100')}>{valor}</p>
+      <p className={cn('text-[24px] leading-none font-bold tabular-nums', alerta && (valor ?? 0) > 0 ? 'text-[#f18a59]' : 'text-neutral-100')}>{valor === null ? '—' : `${valor}${unidad}`}</p>
       <p className="mt-1 text-[12.5px] leading-tight text-neutral-400">{texto}</p>
     </div>
   );
@@ -103,6 +104,8 @@ export function Numeros() {
   const alertas = useMundo((s) => s.alertas);
   const corridas = useMundo((s) => s.corridas);
   const ritmo = useMundo((s) => s.ritmo);
+  const ciclo = useMundo((s) => s.metricas.tiempoCicloHoras);
+  const verde = useMundo((s) => s.metricas.pruebasVerdePrimera);
   const personajes = useMundo((s) => s.personajes);
   const decisiones = useMundo((s) => s.decisiones);
   const hallazgos = useMundo((s) => s.hallazgos);
@@ -149,6 +152,13 @@ export function Numeros() {
           <Cuadro valor={c.terminadas} texto="terminadas" />
           <Cuadro valor={c.fallidas} texto="fallidas" alerta />
           <Cuadro valor={c.canceladas} texto="canceladas" />
+        </div>
+      </Seccion>
+
+      <Seccion titulo="Ritmo de trabajo" nota="Corridas de los últimos 30 días. Sin corridas con PR o con suite, sale «—».">
+        <div className="grid grid-cols-2 gap-2">
+          <Cuadro valor={ciclo ?? null} unidad=" h" texto="tiempo de ciclo: del pedido al PR listo" />
+          <Cuadro valor={verde ?? null} unidad=" %" texto="pruebas en verde: la suite pasa a la primera" />
         </div>
       </Seccion>
 

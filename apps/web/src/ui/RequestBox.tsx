@@ -4,8 +4,8 @@
 //
 // Los repositorios son los que sigue la fábrica (GITHUB_REPOS). Con el servidor, los adjuntos se suben
 // al enviar (hasta 5, de 10 MB cada uno y 25 MB en total: imágenes, PDF y texto) y Juan y las áreas
-// los leen en la copia de la corrida; los archivos del PC no se modifican. El ZIP del proyecto llega en
-// la parte 5c. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
+// los leen en la copia de la corrida; los archivos del PC no se modifican. El ZIP del proyecto se importa
+// en un repositorio vacío. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { FileArchive, FolderGit2, GitBranch, Lightbulb, Paperclip, Send, Upload, X } from 'lucide-react';
 import { esRepoLocal, etiquetaRepo, type ArchivoAdjunto, type CarrilId, type Peticion } from '@jt/shared';

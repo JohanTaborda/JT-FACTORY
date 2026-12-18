@@ -9,7 +9,7 @@ import type { DepsOficina } from './dependencias';
 export type ResultadoDecision =
   | { ok: true }
   | { ok: false; codigo: 'no_existe' | 'ya_resuelta' | 'opcion_invalida' | 'fallo'; mensaje: string }
-  | { ok: false; codigo: 'no_disponible'; mensaje: string; fase: number };
+  | { ok: false; codigo: 'no_disponible'; mensaje: string; fase?: number };
 
 /** Lo que deja un caso de uso: cómo queda la decisión y qué pasó, para el historial. */
 export interface Efecto {
@@ -84,8 +84,8 @@ export function crearDespacharDecision(deps: DepsDespachar) {
     const pendiente = accionPendiente(d.tipo, opcion.accion);
     const caso = casos[opcion.accion];
     if (pendiente || !caso) {
-      const { fase, motivo } = pendiente ?? { fase: 11, motivo: 'Esta acción todavía no está conectada.' };
-      return { ok: false, codigo: 'no_disponible', fase, mensaje: motivo };
+      const { fase, motivo } = pendiente ?? { motivo: 'Esta acción todavía no está conectada.' };
+      return { ok: false, codigo: 'no_disponible', mensaje: motivo, ...(fase ? { fase } : {}) };
     }
 
     const ahora = reloj.ahora();

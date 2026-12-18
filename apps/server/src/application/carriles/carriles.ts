@@ -42,11 +42,11 @@ const EDAD_ADJUNTO_HUERFANO_MS = 24 * 60 * 60 * 1000;
 const CERRADAS = 50;
 export const ESPERA_FUSION = 'Espera a que fusiones o cierres su PR.';
 export const ESPERA_FUSION_LOCAL = 'Espera a que fusiones su rama en develop, en tu carpeta local.';
-/** Carriles cuyos pasos ya trabajan; los demás esperan después del brief (llegan en la parte 3). */
+/** Carriles cuyos pasos trabajan; Investigar y Campaña están en pausa (decisión de Johan) y esperan después del brief. */
 const CARRILES_CONECTADOS: readonly string[] = ['ajuste', 'nueva_funcion', 'correccion'];
 /** Carriles que cambian código: necesitan un repositorio. */
 const CARRILES_CON_CODIGO: readonly string[] = ['ajuste', 'nueva_funcion', 'correccion'];
-export const carrilEnParte3 = (nombre: string) => `El carril ${nombre} todavía no trabaja sus pasos: la corrida espera después del brief.`;
+export const carrilEnPausa = (nombre: string) => `El carril ${nombre} está en pausa: la corrida espera después del brief.`;
 export const SIN_DOCKER = 'Los pasos de las áreas necesitan Docker Desktop: ábrelo y reinicia la fábrica.';
 export const SIN_TOKEN_AGENTES = 'Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede subir la rama ni abrir el PR.';
 
@@ -155,7 +155,7 @@ export function crearCarriles(deps: DepsCarriles) {
   /** Por qué el paso actual todavía no se puede ejecutar; null si se puede. */
   const pasoPendiente = (c: Corrida): string | null => {
     if (c.pasoActual >= 1) {
-      if (!CARRILES_CONECTADOS.includes(c.carrilId)) return carrilEnParte3(carriles.find((x) => x.id === c.carrilId)?.nombre ?? c.carrilId);
+      if (!CARRILES_CONECTADOS.includes(c.carrilId)) return carrilEnPausa(carriles.find((x) => x.id === c.carrilId)?.nombre ?? c.carrilId);
       const tipo = trabajo.pasoDe(c).paso ? tipoDePaso(trabajo.pasoDe(c).paso!) : null;
       if (tipo === 'fusion') return esRepoLocal(c.repo) ? ESPERA_FUSION_LOCAL : ESPERA_FUSION;
       if (!deps.contenedor && c.repo) return SIN_DOCKER;

@@ -186,18 +186,22 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
     expect(almacen.decisiones.find((d) => d.id === 'd-1')).toMatchObject({ estado: 'resuelta', resultado: 'PR #8 fusionado desde la bandeja.' });
   });
 
-  it('las acciones de fases futuras responden con su fase y nunca tocan la decisión', async () => {
-    const casos: [TipoDecision, AccionDecision, number][] = [
-      // Sin los carriles conectados (por ejemplo, en estas pruebas), Seguir con supuestos espera su fase.
-      ['preguntas_brief', 'seguir_con_supuestos', 11],
-      ['aprobar_spec', 'aprobar_paso', 11], ['aprobar_spec', 'pedir_cambios', 11],
-      ['revisar_pr', 'pedir_cambios', 11], ['revisar_pr', 'cancelar_corrida', 11],
-      ['reintentos_agotados', 'cancelar_corrida', 11],
-      ['hallazgo', 'abrir_correccion', 13], ['hallazgo', 'descartar_hallazgo', 13],
+  it('las acciones que todavía no funcionan lo dicen sin inventar una fase y nunca tocan la decisión', async () => {
+    const casos: [TipoDecision, AccionDecision, { fase?: number; mensaje: string }][] = [
+      // Sin el caso conectado (como en estas pruebas): solo "todavía no está conectada", sin fase.
+      ['preguntas_brief', 'seguir_con_supuestos', { mensaje: 'Esta acción todavía no está conectada.' }],
+      ['aprobar_spec', 'aprobar_paso', { mensaje: 'Esta acción todavía no está conectada.' }],
+      ['revisar_pr', 'cancelar_corrida', { mensaje: 'Esta acción todavía no está conectada.' }],
+      // El carril Campaña está en pausa por decisión de Johan: tampoco tiene fase.
+      ['aprobar_campana', 'aprobar_paso', { mensaje: 'El carril Campaña está en pausa por decisión de Johan.' }],
+      // Los hallazgos sí tienen fase: llegan con Auditoría y Sentry.
+      ['hallazgo', 'abrir_correccion', { fase: 13, mensaje: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' }],
+      ['hallazgo', 'descartar_hallazgo', { fase: 13, mensaje: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' }],
     ];
-    for (const [tipo, accion, fase] of casos) {
+    for (const [tipo, accion, esperado] of casos) {
       const { almacen, despachar } = montar([decision({ id: 'x', tipo, opciones: [{ id: 'o', texto: 'O', accion }] })]);
-      expect(await despachar('x', 'o'), `${tipo} · ${accion}`).toMatchObject({ ok: false, codigo: 'no_disponible', fase });
+      const r = await despachar('x', 'o');
+      expect(r, `${tipo} · ${accion}`).toEqual({ ok: false, codigo: 'no_disponible', ...esperado });
       expect(almacen.decisiones.find((d) => d.id === 'x')!.estado).toBe('pendiente');
     }
   });
