@@ -35,13 +35,17 @@ export function crearArchivosCorrida(base: string): PuertoArchivosCorrida {
       await mkdir(destino, { recursive: true });
       const origen = carpeta(corridaId);
       if (existsSync(origen)) for (const f of await readdir(origen)) await copyFile(join(origen, f), join(destino, f));
-      const excluir = join(carpetaCopia, '.git', 'info', 'exclude');
-      if (existsSync(join(carpetaCopia, '.git'))) {
-        await mkdir(join(carpetaCopia, '.git', 'info'), { recursive: true });
-        const actual = existsSync(excluir) ? await readFile(excluir, 'utf8') : '';
-        if (!actual.split(/\r?\n/).includes('.fabrica/')) await appendFile(excluir, `${actual && !actual.endsWith('\n') ? '\n' : ''}.fabrica/\n`);
-      }
+      await excluirFabrica(carpetaCopia);
       return CARPETA_EN_COPIA;
     },
   };
+}
+
+/** Excluye .fabrica/ de los commits de la copia (en .git/info/exclude, que no se sube). */
+export async function excluirFabrica(carpetaCopia: string) {
+  if (!existsSync(join(carpetaCopia, '.git'))) return;
+  const excluir = join(carpetaCopia, '.git', 'info', 'exclude');
+  await mkdir(join(carpetaCopia, '.git', 'info'), { recursive: true });
+  const actual = existsSync(excluir) ? await readFile(excluir, 'utf8') : '';
+  if (!actual.split(/\r?\n/).includes('.fabrica/')) await appendFile(excluir, `${actual && !actual.endsWith('\n') ? '\n' : ''}.fabrica/\n`);
 }

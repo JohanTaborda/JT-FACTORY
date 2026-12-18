@@ -3,6 +3,7 @@
 // lugar que conoce a todos.
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { crearCarriles } from './application/carriles/carriles';
 import { crearProyectos } from './application/proyectos';
 import { crearConsultas } from './application/consultar-metricas';
@@ -15,6 +16,7 @@ import { crearContenedorDocker, crearVistaPreviaDocker } from './adapters/out/do
 import { crearPrsGithub } from './adapters/out/github/prs';
 import { crearStitch } from './adapters/out/stitch/stitch';
 import { crearArchivosCorrida } from './adapters/out/archivos/disco';
+import { crearAdjuntos } from './adapters/out/archivos/adjuntos';
 import type { PullRequest } from '@jt/shared';
 import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRespaldarBase } from './application/respaldar-base';
@@ -105,6 +107,7 @@ const carriles = crearCarriles({
   prs: config.GITHUB_TOKEN_AGENTES ? crearPrsGithub(config.GITHUB_TOKEN_AGENTES) : null,
   stitch: config.STITCH_API_KEY ? crearStitch({ clave: config.STITCH_API_KEY }) : null,
   archivos: crearArchivosCorrida(config.carpetaCorridas),
+  adjuntos: crearAdjuntos(join(config.carpetaCorridas, 'adjuntos')),
   promptTrabajo: config.promptTrabajo, instruccionesBrief: config.instruccionesBrief, instruccionesPasos: config.instruccionesPasos,
   carpetaSinRepo: config.carpetaSinRepo,
   alCambiarAcceso: revisarAlertas,
