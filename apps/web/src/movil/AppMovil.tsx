@@ -13,13 +13,14 @@ import { DocumentoDialog } from '@/ui/DocumentoDialog';
 import { Login } from '@/ui/Login';
 import { BarraInferior } from './BarraInferior';
 import { Encabezado } from './Encabezado';
+import { Corridas } from './Corridas';
 import { Decisiones } from './Decisiones';
 import { useMovil, type PestanaMovil } from './estado';
 import { Pedir } from './Pedir';
 
 const CONTENIDO: Record<PestanaMovil, () => ReactNode> = {
   decisiones: () => <Decisiones />,
-  corridas: () => <Vacio>Las corridas llegan aquí.</Vacio>,
+  corridas: () => <Corridas />,
   actividad: () => <Vacio>La actividad llega aquí.</Vacio>,
   mas: () => <Vacio>Más opciones llegan aquí.</Vacio>,
 };
