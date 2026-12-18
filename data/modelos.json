@@ -34,6 +34,7 @@
     "maxMemorias": 8,
     "historial": 600,
     "maxMensajes": 6,
-    "respuesta": 700
+    "respuesta": 700,
+    "trabajo": 1500
   }
 }

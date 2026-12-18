@@ -1,5 +1,6 @@
 // Cámara de vigilancia del celular: la oficina 3D en vivo, en vista general y solo para mirar
-// (no se toca a nadie ni se abren paneles). La escena se descarga al abrirla y se libera al cerrarla:
+// (no se toca a nadie ni se abren paneles). Con un dedo se mueve y con dos se acerca: el pellizco
+// va a la cámara 3D, que vuelve a dibujar la escena nítida, en lugar de agrandar la página. La escena se descarga al abrirla y se libera al cerrarla:
 // al desmontar el Canvas, React Three Fiber suelta el contexto WebGL.
 import { lazy, Suspense, useEffect } from 'react';
 import { X } from 'lucide-react';
@@ -13,7 +14,7 @@ export function Camara() {
   useEffect(() => { useUi.getState().enfocar({ tipo: 'general' }); }, []);
   return (
     <div className="fixed inset-0 z-40 bg-[#0b0d10]">
-      <div className="pointer-events-none absolute inset-0 [&_*]:!pointer-events-none">
+      <div className="pointer-events-none absolute inset-0 [&_*]:!pointer-events-none [&_canvas]:!pointer-events-auto [&_canvas]:touch-none">
         <Suspense fallback={<p className="grid h-full place-items-center text-[15px] text-neutral-400">Conectando cámara…</p>}>
           <Office camara />
         </Suspense>

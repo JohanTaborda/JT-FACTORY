@@ -8,7 +8,11 @@ import { mkdirSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { createSdkMcpServer, query, tool, type HookCallback, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { ErrorAccesoIA, HERRAMIENTA_EJECUTAR, type ConsumoModelo, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../../ports/modelo-ia';
+import { ErrorAccesoIA, HERRAMIENTA_CONSULTAR, HERRAMIENTA_EJECUTAR, type ConsumoModelo, type LlamadaIA, type PuertoIA, type RespuestaIA } from '../../../ports/modelo-ia';
+import { PARTES_CORRIDA, type ParteCorrida } from '../../../domain/ia/trabajo';
+
+/** Turnos del chat con la consulta: pedir una o dos partes de una corrida y responder. */
+const TURNOS_CONSULTA = 4;
 
 /** Errores del SDK que dicen que el token no sirve (no la red ni un límite de uso). */
 const ERRORES_DE_ACCESO = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'billing_error']);
@@ -76,6 +80,26 @@ export function opcionesDe(llamada: LlamadaIA, { env, cwd, streaming }: { env: R
     cwd,
     env,
   };
+  const consultar = llamada.consultarCorrida;
+  if (consultar && !llamada.herramientas) {
+    // Chat y juntas: una sola herramienta propia, de solo lectura, que lee una corrida de la base.
+    opciones.mcpServers = {
+      fabrica: createSdkMcpServer({
+        name: 'fabrica',
+        tools: [tool('consultar_corrida', 'Lee el detalle real de una corrida de la fábrica: resumen (pedido y todos los pasos con archivos y commits), brief, spec, diseño, plan técnico o PR. Úsala cuando Johan pregunte por algo de una corrida que no esté en <tu_trabajo>. Solo lee; no cambia nada.',
+          {
+            corrida: z.string().min(1).describe('El id de la corrida, por ejemplo c-6 (está en <tu_trabajo>)'),
+            parte: z.enum(PARTES_CORRIDA as [ParteCorrida, ...ParteCorrida[]]).describe('Qué leer: resumen, brief, spec, diseno, plan o pr'),
+          },
+          async ({ corrida, parte }) => ({ content: [{ type: 'text' as const, text: await consultar(corrida, parte) }] }))],
+      }),
+    };
+    opciones.allowedTools = [HERRAMIENTA_CONSULTAR];
+    opciones.maxTurns = TURNOS_CONSULTA;
+    opciones.canUseTool = async (herramienta, entrada) => herramienta === HERRAMIENTA_CONSULTAR
+      ? { behavior: 'allow', updatedInput: entrada }
+      : { behavior: 'deny', message: 'En el chat solo puedes consultar corridas.' };
+  }
   const h = llamada.herramientas;
   if (h) {
     // Nada queda aprobado de antemano: cada uso pasa por el hook, que solo deja las herramientas del

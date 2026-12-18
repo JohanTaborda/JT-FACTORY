@@ -94,6 +94,8 @@ export class AlmacenMemoria implements Almacen {
  */
 export class IaFalsa implements PuertoIA {
   llamadas: LlamadaIA[] = [];
+  /** Las llamadas tal cual, con sus funciones (consultarCorrida): para usarlas en las pruebas. */
+  originales: LlamadaIA[] = [];
   /** Respuestas en orden; cuando se acaban, repite `porDefecto`. Una función recibe la llamada. */
   respuestas: (string | ((l: LlamadaIA) => string) | Error)[] = [];
   porDefecto = 'Respuesta de prueba.';
@@ -105,7 +107,13 @@ export class IaFalsa implements PuertoIA {
   async responder(l: LlamadaIA, alFragmento?: (t: string) => void): Promise<RespuestaIA> {
     // La función "ejecutar" (Docker) no se puede clonar: se anota que estaba, sin la función.
     const { ejecutar, ...herramientas } = l.herramientas ?? {};
-    this.llamadas.push(structuredClone(l.herramientas ? { ...l, herramientas: { ...herramientas, ...(ejecutar ? { conEjecutar: true } : {}) } as LlamadaIA['herramientas'] } : l));
+    const { consultarCorrida, ...resto } = l;
+    this.originales.push(l);
+    this.llamadas.push(structuredClone({
+      ...resto,
+      ...(l.herramientas ? { herramientas: { ...herramientas, ...(ejecutar ? { conEjecutar: true } : {}) } as LlamadaIA['herramientas'] } : {}),
+      ...(consultarCorrida ? { conConsulta: true } : {}),
+    } as LlamadaIA));
     const r = this.respuestas.shift() ?? this.porDefecto;
     if (r instanceof Error) throw r;
     const texto = typeof r === 'function' ? r(l) : r;
