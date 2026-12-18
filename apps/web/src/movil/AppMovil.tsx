@@ -11,6 +11,7 @@ import { ConversacionDialog } from '@/ui/ConversacionDialog';
 import { DetalleContador } from '@/ui/DetalleContador';
 import { DocumentoDialog } from '@/ui/DocumentoDialog';
 import { Login } from '@/ui/Login';
+import { Actividad } from './Actividad';
 import { BarraInferior } from './BarraInferior';
 import { Encabezado } from './Encabezado';
 import { Corridas } from './Corridas';
@@ -21,7 +22,7 @@ import { Pedir } from './Pedir';
 const CONTENIDO: Record<PestanaMovil, () => ReactNode> = {
   decisiones: () => <Decisiones />,
   corridas: () => <Corridas />,
-  actividad: () => <Vacio>La actividad llega aquí.</Vacio>,
+  actividad: () => <Actividad />,
   mas: () => <Vacio>Más opciones llegan aquí.</Vacio>,
 };
 
