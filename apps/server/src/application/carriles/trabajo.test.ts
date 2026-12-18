@@ -840,6 +840,19 @@ describe('Corrección desde un hallazgo de Auditoría', () => {
     expect(s.almacen.decisiones.filter((d) => d.tipo === 'hallazgo' && d.estado === 'pendiente')).toHaveLength(1);
   });
 
+  it('si Johan cancela la corrida desde la bandeja, el hallazgo también vuelve', async () => {
+    const s = montarH();
+    await s.despachar('d-h', 'corregir');
+    await s.carriles.esperar();
+    const c = corrida(s);
+    s.almacen.guardar({ decisiones: [{ id: 'd-x', tipo: 'reintentos_agotados', titulo: 'x', contexto: 'x', areaOrigenId: 'qa', corridaId: c.id, prioridad: 'alta', estado: 'pendiente', creada: '2026-12-16T10:00',
+      opciones: [{ id: 'cancelar', texto: 'Cancelar corrida', accion: 'cancelar_corrida' }] }] });
+    expect(await s.despachar('d-x', 'cancelar')).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.almacen.leerHallazgos()[0]).toMatchObject({ estado: 'nuevo' });
+    expect(s.almacen.decisiones.filter((d) => d.tipo === 'hallazgo' && d.estado === 'pendiente')).toHaveLength(1);
+  });
+
   it('Descartar cierra el hallazgo con el motivo; un repositorio fuera del seguimiento no arranca nada', async () => {
     const s = montarH();
     expect(await s.despachar('d-h', 'descartar', 'Es intencional.')).toEqual({ ok: true });

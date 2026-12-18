@@ -746,6 +746,8 @@ export function crearCarriles(deps: DepsCarriles) {
         if (c && c.estado !== 'terminada' && c.estado !== 'cancelada' && c.estado !== 'fallida') {
           guardarCorrida({ ...c, estado: 'cancelada', fin: reloj.ahora(), motivoEspera: undefined }, {}, 'corrida.cancelada');
           hito('gerencia', `Johan canceló la corrida ${num(c)}.`);
+          // Una Corrección de un hallazgo: el hallazgo vuelve a la bandeja.
+          if (c.hallazgoId) cerrarHallazgo(c, false);
           void limpiar(c);
           // Carpeta local: se borra la rama que entregó la corrida, solo si Johan no la fusionó.
           if (copias && c.repo && esRepoLocal(c.repo) && c.ramaLocal) {
