@@ -14,16 +14,19 @@ import { Login } from '@/ui/Login';
 import { Actividad } from './Actividad';
 import { BarraInferior } from './BarraInferior';
 import { Encabezado } from './Encabezado';
+import { ChatMovil, ListaConversar } from './Conversar';
 import { Corridas } from './Corridas';
 import { Decisiones } from './Decisiones';
-import { useMovil, type PestanaMovil } from './estado';
+import { Mas } from './Mas';
+import { useMovil, usePantalla, type PestanaMovil } from './estado';
 import { Pedir } from './Pedir';
+import { ProyectosMovil } from './Proyectos';
 
 const CONTENIDO: Record<PestanaMovil, () => ReactNode> = {
   decisiones: () => <Decisiones />,
   corridas: () => <Corridas />,
   actividad: () => <Actividad />,
-  mas: () => <Vacio>Más opciones llegan aquí.</Vacio>,
+  mas: () => <Mas />,
 };
 
 export function Vacio({ children }: { children: ReactNode }) {
@@ -43,7 +46,7 @@ function SinServidor() {
 
 export function AppMovil() {
   const pestana = useMovil((s) => s.pestana);
-  const pantalla = useMovil((s) => s.pantalla);
+  const pantalla = usePantalla();
   const pideSesion = useMundo((s) => !DEMOSTRACION && s.sesion === 'requerida');
   return (
     <TooltipProvider>
@@ -59,6 +62,9 @@ export function AppMovil() {
         </button>
         <BarraInferior />
         {pantalla === 'pedir' && <Pedir />}
+        {pantalla === 'conversar' && <ListaConversar />}
+        {pantalla === 'proyectos' && <ProyectosMovil />}
+        {typeof pantalla === 'object' && pantalla && <ChatMovil id={pantalla.chat} />}
         <BriefDialog />
         <DocumentoDialog />
         <DetalleContador />

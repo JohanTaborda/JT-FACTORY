@@ -42,6 +42,8 @@ export function argsVista(a: ArranqueVista): string[] {
     '-v', `${a.volumen}:/trabajo/node_modules`,
     '-w', '/trabajo',
     '-e', 'NODE_ENV=development',
+    // Vite solo atiende a localhost; también la dirección .ts.net, para abrirla desde el celular.
+    '-e', '__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.ts.net',
     a.imagen, 'sh', '-c', a.comando,
   ];
 }
