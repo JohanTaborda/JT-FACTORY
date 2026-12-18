@@ -9,7 +9,7 @@ export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
 export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief'
   | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte'
-  | 'diseno' | 'pruebas' | 'plan' | 'seguridad' | 'hallazgo';
+  | 'diseno' | 'pruebas' | 'plan' | 'seguridad' | 'hallazgo' | 'auditoria';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */
@@ -179,6 +179,33 @@ export const esquemaSpecIA = z.object({
   especialista: z.enum(['camila', 'johnatan', 'andres']),
   resumen: z.string().trim().min(1).max(400),
 });
+
+const especialistaIA = z.enum(['camila', 'johnatan', 'andres']);
+const hallazgoIA = {
+  titulo: z.string().trim().min(1).max(140),
+  detalle: z.string().trim().min(40).max(8000),
+  archivo: z.string().trim().min(1).max(300).optional(),
+  linea: z.number().int().min(1).optional(),
+  especialista: especialistaIA,
+};
+
+/** La revisión semanal de Martín: los problemas que encontró en lo que cambió (máximo 20). */
+export const esquemaAuditoriaIA = z.object({
+  hallazgos: z.array(z.object({ severidad: z.enum(['baja', 'media', 'alta', 'critica']), ...hallazgoIA })).max(20),
+  resumen: z.string().trim().min(1).max(400),
+});
+export type AuditoriaIA = z.infer<typeof esquemaAuditoriaIA>;
+
+/** Un issue de Sentry sobre el umbral, convertido por Martín en hallazgo: nunca de severidad baja. */
+export const esquemaHallazgoSentryIA = z.object({ severidad: z.enum(['media', 'alta', 'critica']), ...hallazgoIA });
+export type HallazgoSentryIA = z.infer<typeof esquemaHallazgoSentryIA>;
+
+/** Configuración de la revisión semanal (data/auditoria.json). */
+export interface ConfigAuditoria {
+  intervaloDias: number;
+  ventanaPrimeraDias: number;
+  maxTokensRepo: number;
+}
 
 /** Implementación (la prueba primero o el código): qué hizo. */
 export const esquemaImplIA = z.object({

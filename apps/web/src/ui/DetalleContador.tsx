@@ -186,7 +186,7 @@ function Hallazgos() {
 export const USOS: Record<UsoIA, string> = {
   conversacion: 'Chat', junta: 'Juntas', opinion: 'Opinión formal', memoria: 'Memoria y resúmenes', bandeja: 'Textos de la bandeja', verificacion: 'Verificación de la conexión',
   brief: 'Brief de Juan', spec: 'Spec de Producto', implementacion: 'Implementación', escalado: 'Implementación (Opus)', revision: 'Revisión de código', suite: 'Suite de Calidad', pr: 'Apertura del PR', aporte: 'Aportes de las áreas',
-  diseno: 'Diseño de Carolina', pruebas: 'Pruebas de aceptación', plan: 'Plan técnico de Asley', seguridad: 'Seguridad de Samuel', hallazgo: 'Error documentado por Martín',
+  diseno: 'Diseño de Carolina', pruebas: 'Pruebas de aceptación', plan: 'Plan técnico de Asley', seguridad: 'Seguridad de Samuel', hallazgo: 'Error documentado por Martín', auditoria: 'Revisión de Auditoría',
 };
 export const miles = (n: number) => (n >= 10_000 ? `${(n / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil` : n.toLocaleString('es-CO'));
 

@@ -395,6 +395,12 @@ export interface Hallazgo {
   linea?: number;
   usuariosAfectados?: number;     // solo Sentry
   sentryIssueId?: string;
+  /** Quién corrige, según Martín (Camila interfaz, Johnatan código, Andrés datos). */
+  especialista?: 'camila' | 'johnatan' | 'andres';
+  /** La Corrección que abrió Johan al aprobarlo. */
+  corridaId?: string;
+  /** Por qué se cerró (descartado con motivo, corregido o resuelto en Sentry). */
+  motivoCierre?: string;
   estado: 'nuevo' | 'por_confirmar' | 'aprobado' | 'descartado' | 'corregido';
   fecha: string;
 }

@@ -194,9 +194,9 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
       ['revisar_pr', 'cancelar_corrida', { mensaje: 'Esta acción todavía no está conectada.' }],
       // El carril Campaña está en pausa por decisión de Johan: tampoco tiene fase.
       ['aprobar_campana', 'aprobar_paso', { mensaje: 'El carril Campaña está en pausa por decisión de Johan.' }],
-      // Los hallazgos sí tienen fase: llegan con Auditoría y Sentry.
-      ['hallazgo', 'abrir_correccion', { fase: 13, mensaje: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' }],
-      ['hallazgo', 'descartar_hallazgo', { fase: 13, mensaje: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' }],
+      // Los hallazgos ya funcionan (fase 13): sin su caso conectado, solo "todavía no está conectada".
+      ['hallazgo', 'abrir_correccion', { mensaje: 'Esta acción todavía no está conectada.' }],
+      ['hallazgo', 'descartar_hallazgo', { mensaje: 'Esta acción todavía no está conectada.' }],
     ];
     for (const [tipo, accion, esperado] of casos) {
       const { almacen, despachar } = montar([decision({ id: 'x', tipo, opciones: [{ id: 'o', texto: 'O', accion }] })]);
