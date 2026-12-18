@@ -20,6 +20,7 @@ import { Corridas } from './Corridas';
 import { Camara } from './Camara';
 import { Decisiones } from './Decisiones';
 import { Mas } from './Mas';
+import { Numeros } from './Numeros';
 import { useMovil, usePantalla, type PestanaMovil } from './estado';
 import { Pedir } from './Pedir';
 import { ProyectosMovil } from './Proyectos';
@@ -28,6 +29,7 @@ const CONTENIDO: Record<PestanaMovil, () => ReactNode> = {
   decisiones: () => <Decisiones />,
   corridas: () => <Corridas />,
   actividad: () => <Actividad />,
+  numeros: () => <Numeros />,
   mas: () => <Mas />,
 };
 

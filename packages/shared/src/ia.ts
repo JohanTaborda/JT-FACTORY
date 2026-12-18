@@ -65,7 +65,9 @@ export interface ConsumoPlan {
   porUso: Partial<Record<UsoIA, number>>;
   /** Por personaje (id); las llamadas sin personaje van en "fabrica". */
   porPersonaje: Record<string, number>;
-  /** Al 100 % los carriles quedan en pausa (llegan en la fase 11); el chat sigue. */
+  /** Tokens por día de la semana, de lunes [0] a domingo [6]. */
+  porDia: number[];
+  /** Al 100 % los carriles quedan en pausa hasta el lunes; el chat sigue. */
   carrilesEnPausa: boolean;
 }
 

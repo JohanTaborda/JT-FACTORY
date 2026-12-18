@@ -3,7 +3,7 @@
 // del navegador (o ← Volver) cierra solo la de arriba: del chat se vuelve a la lista de Conversar.
 import { create } from 'zustand';
 
-export type PestanaMovil = 'decisiones' | 'corridas' | 'actividad' | 'mas';
+export type PestanaMovil = 'decisiones' | 'corridas' | 'actividad' | 'numeros' | 'mas';
 export type PantallaMovil = 'pedir' | 'conversar' | 'proyectos' | 'camara' | { chat: string };
 
 interface MovilState {

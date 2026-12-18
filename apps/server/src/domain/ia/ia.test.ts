@@ -238,8 +238,14 @@ describe('uso del plan: consumo propio de la fábrica en la semana', () => {
       semana: '2026-10-19T00:00', tope: 10_000, usados: 3150, porcentaje: 31.5, cacheLectura: 10_000,
       porUso: { conversacion: 1500, junta: 1500, memoria: 150 },
       porPersonaje: { mariana: 1500, luisa: 1500, fabrica: 150 },
+      porDia: [1500, 3150 - 1500, 0, 0, 0, 0, 0],
       carrilesEnPausa: false,
     });
+  });
+
+  it('reparte el consumo por día de la semana, de lunes a domingo', () => {
+    const c = calcularConsumo([r('2026-10-19T08:00'), r('2026-10-21T10:00'), r('2026-10-25T23:59'), r('2026-10-26T00:00')], '2026-10-25T23:59', { tope: 10_000, pausa: 100 });
+    expect(c.porDia).toEqual([1500, 0, 1500, 0, 0, 0, 1500]);
   });
 
   it('al 100 % del tope quedan en pausa los carriles', () => {
