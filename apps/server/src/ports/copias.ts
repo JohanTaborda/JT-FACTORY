@@ -4,6 +4,16 @@
 
 import type { ArchivosProyecto } from '../domain/carriles/proyecto';
 
+/** Lo que revisa Martín en un repositorio. */
+export interface DiffAuditoria {
+  diff: string;
+  archivos: string[];
+  /** El commit de develop revisado (completo): la próxima revisión parte de aquí. */
+  cabeza: string;
+  /** Desde qué commit se revisó (null: desde el primero). */
+  desde: string | null;
+}
+
 export interface PuertoCopias {
   /**
    * Clona el repositorio en la carpeta de la corrida y devuelve su ruta. Si la carpeta ya existe (la
@@ -12,6 +22,14 @@ export interface PuertoCopias {
   preparar(repo: string, carpeta: string): Promise<string>;
   /** La carpeta de una corrida: CORRIDAS_DIR\<nombre del repositorio>\corrida-<n>-<resumen>. */
   carpetaDe(repo: string, corridaId: string, resumen: string): string;
+  /** La carpeta de una revisión de Auditoría: CORRIDAS_DIR\<nombre del repositorio>\auditoria-<aaaammdd>. */
+  carpetaAuditoria(repo: string, fecha: string): string;
+  /**
+   * Lo que cambió en develop desde `base` (el último commit que revisó Martín), recortado como
+   * diff(). Si no hay base o su commit ya no existe, desde el último commit anterior a
+   * `ventanaDias` (null si todo el repositorio es más nuevo: desde el primer commit).
+   */
+  diffDesde(carpeta: string, base: string | null, ventanaDias: number): Promise<DiffAuditoria>;
   /** Pone la copia en la rama de la corrida (la crea desde origin/develop si no existe). */
   rama(carpeta: string, rama: string): Promise<void>;
   /** Guarda todo lo cambiado en un commit; devuelve su hash corto, o null si no había cambios. */

@@ -10,7 +10,7 @@ import { ErrorAccesoGit, type PuertoGit } from '../src/ports/git';
 import type { Publicador } from '../src/ports/publicador';
 import type { Reloj } from '../src/ports/reloj';
 import type { PuertoRespaldos } from '../src/ports/respaldos';
-import type { PuertoCopias } from '../src/ports/copias';
+import type { DiffAuditoria, PuertoCopias } from '../src/ports/copias';
 import type { EjecucionContenedor, PuertoContenedor, ResultadoContenedor } from '../src/ports/contenedor';
 import type { PuertoPrs } from '../src/ports/git';
 import type { PuertoStitch } from '../src/ports/stitch';
@@ -210,6 +210,16 @@ export class CopiasFalsas implements PuertoCopias {
     return carpeta;
   }
   async rama(carpeta: string, rama: string) { this.ramas.push({ carpeta, rama }); }
+  carpetaAuditoria(repo: string, fecha: string) { return `C:/corridas/${repo.replace('local:', 'local-').split('/').pop()}/auditoria-${fecha.slice(0, 10).replaceAll('-', '')}`; }
+  /** Lo que devuelve diffDesde() por repositorio (por la carpeta); sin entrada, sin cambios. */
+  diffs: Record<string, DiffAuditoria> = {};
+  /** Las llamadas a diffDesde(): carpeta, base y ventana. */
+  pedidosDiff: { carpeta: string; base: string | null; ventanaDias: number }[] = [];
+  async diffDesde(carpeta: string, base: string | null, ventanaDias: number): Promise<DiffAuditoria> {
+    this.pedidosDiff.push({ carpeta, base, ventanaDias });
+    const nombre = Object.keys(this.diffs).find((r) => carpeta.includes(`/${r.split('/').pop()}/`));
+    return nombre ? this.diffs[nombre]! : { diff: '', archivos: [], cabeza: base ?? 'c0', desde: base };
+  }
   async guardar(carpeta: string, mensaje: string) {
     if (!this.cambios.length) return null;
     const sha = `s${this.commits.length + 1}`;
