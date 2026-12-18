@@ -59,7 +59,7 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": true,
-        "maxTurnos": 40
+        "maxTurnos": 120
       },
       {
         "id": "nf-voz",
@@ -332,7 +332,7 @@
         "obligatorio": false,
         "cuando": "Sumar cuando el cambio modifica una pantalla o un flujo (técnico)",
         "clase": "tecnico",
-        "maxTurnos": 30
+        "maxTurnos": 120
       },
       {
         "id": "aj-legal",

@@ -307,6 +307,10 @@ export class ArchivosFalsos implements PuertoArchivosCorrida {
   async guardar(corridaId: string, archivo: string, datos: Uint8Array) { this.archivos.set(`${corridaId}/${archivo}`, datos); }
   async leer(corridaId: string, archivo: string) { return this.archivos.get(`${corridaId}/${archivo}`) ?? null; }
   async copiarALaCopia(corridaId: string, carpeta: string) { this.copias.push({ corridaId, carpeta }); return '.fabrica/diseno'; }
+  /** Lo escrito en la copia (el diseño en docs/diseno/); `alEscribir` lo avisa a las copias falsas para el commit. */
+  escritos: { carpeta: string; ruta: string; datos: Uint8Array }[] = [];
+  alEscribir: (ruta: string) => void = () => {};
+  async escribirEnLaCopia(carpeta: string, ruta: string, datos: Uint8Array) { this.escritos.push({ carpeta, ruta, datos }); this.alEscribir(ruta); }
 }
 
 /** Doble de los adjuntos: en memoria, con ids correlativos. */

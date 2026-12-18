@@ -3,7 +3,7 @@
 // de la copia del repositorio, que se excluye de los commits con .git/info/exclude.
 import { appendFile, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { PuertoArchivosCorrida } from '../../../ports/archivos-corrida';
 
 const SEGURO = /^[a-z0-9][a-z0-9._-]*$/i;
@@ -37,6 +37,17 @@ export function crearArchivosCorrida(base: string): PuertoArchivosCorrida {
       if (existsSync(origen)) for (const f of await readdir(origen)) await copyFile(join(origen, f), join(destino, f));
       await excluirFabrica(carpetaCopia);
       return CARPETA_EN_COPIA;
+    },
+
+    async escribirEnLaCopia(carpetaCopia, ruta, datos) {
+      // Solo rutas relativas que quedan dentro de la copia (nada de .. ni de .git).
+      const destino = resolve(carpetaCopia, ruta);
+      const dentro = relative(resolve(carpetaCopia), destino);
+      if (!ruta || isAbsolute(ruta) || !dentro || dentro.startsWith('..') || isAbsolute(dentro) || dentro.split(/[\\/]/)[0] === '.git') {
+        throw new Error('Ruta no válida en la copia.');
+      }
+      await mkdir(dirname(destino), { recursive: true });
+      await writeFile(destino, datos);
     },
   };
 }

@@ -71,6 +71,7 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
   const prs = o.prs === undefined ? new PrsFalsos() : o.prs;
   const stitch = o.stitch === undefined ? new StitchFalso() : o.stitch;
   const archivos = new ArchivosFalsos();
+  archivos.alEscribir = (ruta) => { copias.cambios.push(ruta); };
   const adjuntos = new AdjuntosFalsos();
   const importador = new ImportadorFalso();
   almacen.ajustes['github.seguidos'] = ['JohanTaborda/tienda'];
@@ -347,6 +348,7 @@ describe('pasos opcionales de Juan en un Ajuste', () => {
     expect(c.registro!.map((r) => `${r.agenteId}:${r.resultado}`)).toEqual(['tiffanni:ok', 'carolina:ok', 'camila:ok', 'asley:ok', 'brayan:ok', 'samuel:ok', 'luisa:ok']);
     expect(c).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8 });
     expect(c.pantallas).toHaveLength(1);
+    expect(s.copias.commits[0].mensaje.split('\n')[0]).toBe('docs(diseno): guardar el diseño de la corrida 1');
     expect(llamadasDe(s, 'impl-codigo')[0]!.mensaje).toMatch(/<pantallas_de_referencia>[\s\S]*pantalla-1\.png: Detalle del producto/);
     expect(s.almacen.leerPeticion(c.peticionId!)!.brief!.ruta.find((r) => r.pasoId === 'aj-diseno')).toEqual({ pasoId: 'aj-diseno', origen: 'agregado', motivo: 'Motivo de aj-diseno.' });
   });
@@ -637,11 +639,23 @@ describe('carril Nueva función de punta a punta', () => {
     expect(await s.despachar(aprobar.id, 'aprobar')).toEqual({ ok: true });
     await s.carriles.esperar();
     const c = corrida(s);
-    expect(c).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8, especialistas: ['camila'], commitPrueba: 's1', archivosPrueba: ['src/detalle.test.ts'] });
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', prNumero: 8, especialistas: ['camila'], commitPrueba: 's2', archivosPrueba: ['src/detalle.test.ts'] });
     // Andrés y Johnatan no trabajan: el plan solo pide frontend.
     const registro = c.registro!.map((r) => `${r.pasoId}:${r.resultado}`);
     expect(registro).toEqual(['nf-spec:ok', 'nf-diseno:ok', 'nf-pruebas:ok', 'nf-plan:ok', 'nf-datos:omitido', 'nf-backend:omitido', 'nf-frontend:ok', 'nf-revision:ok', 'nf-suite:ok', 'nf-seguridad:ok', 'nf-pr:ok']);
-    expect(s.copias.commits.map((x) => x.mensaje.split('\n')[0])).toEqual(['test: agregar las pruebas de aceptación de la corrida 1', 'feat: camila implementa su parte de la corrida 1']);
+    expect(s.copias.commits.map((x) => x.mensaje.split('\n')[0])).toEqual([
+      'docs(diseno): guardar el diseño de la corrida 1', 'test: agregar las pruebas de aceptación de la corrida 1', 'feat: camila implementa su parte de la corrida 1',
+    ]);
+    // El diseño aprobado queda junto al código: diseno.md (con la spec) y la pantalla en PNG.
+    const escritos = s.archivos.escritos.map((x) => x.ruta);
+    expect(escritos).toHaveLength(2);
+    expect(escritos[0]).toMatch(/^docs\/diseno\/corrida-1-[a-z0-9-]+\/diseno\.md$/);
+    expect(escritos[1]).toBe(escritos[0].replace('diseno.md', 'pantalla-1.png'));
+    const md = new TextDecoder().decode(s.archivos.escritos[0].datos);
+    expect(md).toContain('## Spec');
+    expect(md).toContain('![Detalle del producto](pantalla-1.png)');
+    expect(new TextDecoder().decode(s.archivos.escritos[1].datos)).toBe('png de projects/100/screens/a1');
+    expect(c.disenoEnRepo).toBeTruthy();
     // Camila recibe el diseño y las pantallas como referencia, fuera de los commits.
     const camila = llamadasDe(s, 'impl-codigo')[0];
     expect(camila.personajeId).toBe('camila');
@@ -666,6 +680,21 @@ describe('carril Nueva función de punta a punta', () => {
     // El proyecto de Stitch se reutiliza y llega una tarjeta nueva para aprobar.
     expect(s.stitch!.proyectos).toHaveLength(1);
     expect(s.almacen.decisiones.filter((x) => x.tipo === 'aprobar_spec').map((x) => x.estado).sort()).toEqual(['pendiente', 'resuelta']);
+    // Ningún borrador entra al repositorio: el diseño se guarda una vez, el que Johan aprueba.
+    expect(s.archivos.escritos).toEqual([]);
+    expect(await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar')).toEqual({ ok: true });
+    await s.carriles.esperar();
+    expect(s.copias.commits.filter((x) => x.mensaje.startsWith('docs(diseno):'))).toHaveLength(1);
+  });
+
+  it('Carolina genera todas las pantallas que pida la spec, sin tope', async () => {
+    const seis = Array.from({ length: 6 }, (_, i) => ({ titulo: `Pantalla ${i + 1}`, pantalla: `projects/100/screens/p${i + 1}` }));
+    const s = montarNF({ guion: { diseno: () => JSON.stringify({ diseno: '## Pantallas\nUna aplicación completa con seis vistas distintas.', pantallas: seis, resumen: 'Seis pantallas.' }) } });
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    expect(corrida(s).pantallas!.map((p) => p.archivo)).toEqual(['pantalla-1.png', 'pantalla-2.png', 'pantalla-3.png', 'pantalla-4.png', 'pantalla-5.png', 'pantalla-6.png']);
+    expect(s.stitch!.descargas).toHaveLength(6);
+    expect(llamadasDe(s, 'diseno')[0].mensaje).not.toMatch(/como máximo/);
   });
 
   it('si Stitch falla, el diseño sigue solo en texto y la corrida no se detiene', async () => {

@@ -213,9 +213,6 @@ export const esquemaAporteIA = z.object({
 
 // Pasos de Nueva función (fase 11, parte 3).
 
-/** Máximo de pantallas de Stitch por corrida (cada una tarda alrededor de un minuto). */
-export const MAX_PANTALLAS = 4;
-
 /** Diseño de Carolina: la descripción en Markdown y las pantallas que generó en Stitch. */
 export const esquemaDisenoIA = z.object({
   diseno: z.string().trim().min(40).max(30_000),
