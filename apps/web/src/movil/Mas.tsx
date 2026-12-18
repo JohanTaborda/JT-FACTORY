@@ -1,14 +1,13 @@
 // Más, en el celular: Conversar, Proyectos, el estado de las conexiones, avisos y música (llegan en
-// la parte c), cerrar sesión y "Ver versión de PC".
+// la parte c) y cerrar sesión.
 import type { ReactNode } from 'react';
-import { Bell, ChevronRight, FolderGit2, LogOut, MessagesSquare, Monitor, Music, Play, X } from 'lucide-react';
+import { Bell, ChevronRight, FolderGit2, LogOut, MessagesSquare, Music, Play, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { cerrarSesion } from '@/net/api';
 import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useMundo } from '@/store/mundo';
 import { CLAUDE, GITHUB } from '@/ui/Hud';
 import { useMovil } from './estado';
-import { preferirVistaPc } from './vista';
 
 function Fila({ icono, texto, detalle, onClick, deshabilitada }: { icono: ReactNode; texto: string; detalle?: string; onClick?: () => void; deshabilitada?: boolean }) {
   return (
@@ -62,7 +61,6 @@ export function Mas() {
       <Grupo titulo="Este celular">
         <Fila icono={<Bell className="size-5" />} texto="Recibir avisos" detalle="Llega en la parte c de la fase 12" deshabilitada />
         <Fila icono={<Music className="size-5" />} texto="Música tranquila" detalle="Llega en la parte c de la fase 12" deshabilitada />
-        <Fila icono={<Monitor className="size-5" />} texto="Ver versión de PC" detalle="Para volver: el botón azul de abajo" onClick={() => preferirVistaPc(true)} />
         {DEMOSTRACION
           ? <Fila icono={<X className="size-5" />} texto="Salir de la demostración" onClick={() => cambiarDemostracion(false)} />
           : <Fila icono={<LogOut className="size-5" />} texto="Cerrar sesión" onClick={() => void cerrarSesion()} />}
