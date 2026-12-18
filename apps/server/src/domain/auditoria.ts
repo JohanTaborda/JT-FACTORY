@@ -60,3 +60,26 @@ export function decisionDeHallazgo(h: Hallazgo, id: string, ahora: string): Deci
 /** Abiertos: los nuevos (esperan a Johan) y los aprobados (su Corrección está en marcha). */
 export const abiertos = (hs: Hallazgo[]) => hs.filter((h) => h.estado === 'nuevo' || h.estado === 'por_confirmar' || h.estado === 'aprobado');
 export const criticos = (hs: Hallazgo[]) => abiertos(hs).filter((h) => h.severidad === 'critica');
+
+/** El resultado de npm audit en líneas cortas (paquete, severidad, por qué y si tiene arreglo). */
+export function resumenAudit(salida: string): string {
+  let v: { vulnerabilities?: Record<string, { severity?: string; via?: unknown[]; fixAvailable?: unknown }> };
+  try { v = JSON.parse(salida.slice(salida.indexOf('{'))); } catch { return salida.trim().slice(0, 4000); }
+  const lineas = Object.entries(v.vulnerabilities ?? {}).map(([nombre, x]) => {
+    const via = (x.via ?? []).map((y) => (typeof y === 'string' ? y : (y as { title?: string }).title ?? '')).filter(Boolean).join('; ');
+    return `- ${nombre}: ${x.severity ?? '?'}${via ? ` (${via})` : ''}${x.fixAvailable ? ' · tiene arreglo' : ''}`;
+  });
+  return lineas.length ? lineas.slice(0, 40).join('\n') : 'Sin vulnerabilidades conocidas.';
+}
+
+/** El mensaje de la revisión de un repositorio para Martín. */
+export function mensajeAuditoria(o: { repo: string; archivos: string[]; diff: string; audit: string | null; reportados: Hallazgo[] }): string {
+  const ya = o.reportados.map((h) => `- [${h.estado}] ${h.titulo}${h.archivo ? ` (${h.archivo})` : ''}`).join('\n') || 'Ninguno.';
+  return [
+    `<repositorio>${o.repo}</repositorio>`,
+    `<archivos_cambiados>\n${o.archivos.join('\n')}\n</archivos_cambiados>`,
+    `<diff>\n${o.diff}\n</diff>`,
+    `<npm_audit>\n${o.audit ?? 'No se corrió (sin archivo de bloqueo o sin Docker).'}\n</npm_audit>`,
+    `<ya_reportados>\n${ya}\n</ya_reportados>`,
+  ].join('\n\n');
+}
