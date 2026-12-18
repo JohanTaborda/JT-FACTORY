@@ -8,6 +8,8 @@ export interface PuertoAdjuntos {
   guardar(adjunto: Pick<ArchivoAdjunto, 'nombre' | 'tipo' | 'tamano'>, datos: Uint8Array): Promise<string>;
   /** Los datos de un adjunto guardado (con su id); null si no existe. */
   leer(id: string): Promise<ArchivoAdjunto | null>;
+  /** El contenido de un adjunto guardado; null si no existe (por ejemplo, el ZIP de una importación). */
+  datos(id: string): Promise<Uint8Array | null>;
   /** Copia los adjuntos a la copia del repositorio, con su nombre; devuelve la carpeta relativa a la copia. */
   copiarALaCopia(adjuntos: ArchivoAdjunto[], carpetaCopia: string): Promise<string>;
   /** Borra estos adjuntos (al limpiar la corrida). */
