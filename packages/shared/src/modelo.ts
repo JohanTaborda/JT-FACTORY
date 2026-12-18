@@ -274,7 +274,7 @@ export interface Carril {
   id: CarrilId;
   nombre: string;
   pasos: PasoCarril[];
-  topeSemanal: number;            // máximo de corridas por semana
+  topeSemanal?: number;           // máximo de corridas por semana; sin él, no hay tope (decisión de Johan)
   maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
   /** true = Juan puede sumar y quitar pasos del catálogo; sin esto, la ruta es siempre la base. */
   pasosOpcionales?: boolean;

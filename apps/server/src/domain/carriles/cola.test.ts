@@ -45,6 +45,15 @@ describe('cola de corridas', () => {
     expect(plan.esperas[otra.id]).toBe('Ajuste llegó a su tope de 2 corridas esta semana: sigue el lunes.');
   });
 
+  it('un carril sin tope semanal nunca espera por cuántas corridas lleva', () => {
+    const sinTope: Carril = { id: 'ajuste', nombre: 'Ajuste', maxOpcionales: 2, pasos: [] };
+    const hechas = Array.from({ length: 9 }, (_, i) => corrida({ estado: 'terminada', arranque: `2026-12-15T1${i}:00` }));
+    const nueva = corrida();
+    const plan = planificarCola([...hechas, nueva], AHORA, { ...reglas(), carriles: [sinTope] });
+    expect(plan.iniciar).toEqual([nueva.id]);
+    expect(plan.esperas).toEqual({});
+  });
+
   it('una corrida que ya arrancó esta semana no vuelve a contar al retomarse', () => {
     const una = corrida({ carrilId: 'nueva_funcion', estado: 'terminada', arranque: '2026-12-15T10:00' });
     const retomada = corrida({ carrilId: 'nueva_funcion', arranque: '2026-12-16T08:00', pasoActual: 2 });

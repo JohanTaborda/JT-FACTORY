@@ -263,7 +263,7 @@ function UsoEjemplo() {
             <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2.5 py-1.5 text-[12px] ring-1 ring-white/8">
               <span className="font-semibold">{c.nombre}</span>
               <span className="text-neutral-400 tabular-nums">
-                {deCarril.length} de {c.topeSemanal} corridas · {(tokens / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil tokens
+                {c.topeSemanal != null ? `${deCarril.length} de ${c.topeSemanal}` : deCarril.length} corridas · {(tokens / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil tokens
               </span>
             </div>
           );

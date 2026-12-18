@@ -395,7 +395,7 @@ interface Carril {
   id: CarrilId;
   nombre: string;
   pasos: PasoCarril[];
-  topeSemanal: number;            // máximo de corridas por semana
+  topeSemanal?: number;           // máximo de corridas por semana; sin él no hay tope (hoy ningún carril lo tiene)
   maxOpcionales: number;          // pasos consultivos que Juan puede sumar (2)
 }
 
@@ -594,7 +594,7 @@ Reglas para que consuma poco:
 - **Contexto compacto:** las métricas y las corridas van como un resumen de pocas líneas, no como el JSON completo.
 - **Chat sin herramientas:** en el chat, `tools: []` y `maxTurns: 1`, más la instrucción de responder en uno o dos párrafos.
 - **Opinión formal solo bajo pedido**, cuando pulsas el botón.
-- **Carriles con tope:** cada carril tiene un máximo de corridas por semana y nunca corren más de 2 a la vez. Los trabajos pesados, como la revisión de Auditoría, corren de noche.
+- **Carriles con tope:** nunca corren más de 2 corridas a la vez y cada corrida tiene un tope de tokens. Los carriles no tienen máximo de corridas por semana (decisión de Johan, diciembre de 2026); lo que frena el consumo es el tope semanal de "Uso del plan". Los trabajos pesados, como la revisión de Auditoría, corren de noche.
 - **Control visible:** el HUD muestra el uso del plan (corridas y tokens de la semana). Al llegar al tope semanal se pausan los carriles; el chat sigue funcionando.
 - **Streaming en el chat** para que la respuesta aparezca mientras se escribe.
 - **Sin llamadas de fondo:** el entorno aislado que recibe el SDK lleva CLAUDE\_CODE\_DISABLE\_TERMINAL\_TITLE=1 y CLAUDE\_CODE\_DISABLE\_NONESSENTIAL\_TRAFFIC=1. Sin ellas, cada llamada disparaba otra a Haiku (el título de la sesión) que era casi la mitad del consumo. Solo en ese entorno, nunca en el sistema.
@@ -1171,7 +1171,7 @@ Los agentes trabajan con desarrollo guiado por especificaciones (SDD): nada se p
 
 Si el brief de Juan tiene preguntas que cambian el resultado, la corrida espera tus respuestas antes del segundo paso (ver El brief de Juan).
 
-Cada carril tiene un tope semanal y un modelo y un esfuerzo por paso, según la tabla de Modelos y consumo (por ejemplo, Sonnet 5.5 alto en Desarrollo con escalamiento a Opus 5.5, y Opus 5.5 alto en la revisión de seguridad). Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Valores iniciales sugeridos: 3 corridas por semana de Nueva función, 5 de Ajuste, 5 de Corrección, 5 de Investigar y 2 de Campaña.
+Cada carril tiene un modelo y un esfuerzo por paso, según la tabla de Modelos y consumo (por ejemplo, Sonnet 5.5 alto en Desarrollo con escalamiento a Opus 5.5, y Opus 5.5 alto en la revisión de seguridad). Nunca corren más de 2 corridas a la vez; las demás esperan en cola. Los pasos, modelos y topes viven en `data/carriles.json` para ajustarlos sin tocar código. Los carriles no tienen tope de corridas por semana: Johan lo quitó en diciembre de 2026 para que ningún pedido quede esperando al lunes por esa cuenta. Si un día se quiere volver a poner, basta con agregar `topeSemanal` al carril en `data/carriles.json`.
 
 ### Pasos obligatorios y opcionales
 
