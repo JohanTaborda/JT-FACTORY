@@ -13,6 +13,15 @@ export type Pestana = 'perfil' | 'equipo' | 'corridas' | 'historial' | 'envivo';
 /** Contadores de la barra superior; un clic abre su detalle. */
 export type Contador = 'fecha' | 'curso' | 'prs' | 'entregado' | 'errores' | 'hallazgos' | 'uso' | 'esperan';
 
+/** La propuesta que Johan pasa a la oficina: su tarjeta, el botón (item:<id>:peticion o crear_peticion) y su texto. */
+export interface PropuestaAPedir {
+  decisionId: string;
+  opcionId: string;
+  texto: string;
+  /** Quién la propuso, para la nota de Pedirle algo. */
+  autor?: string;
+}
+
 interface UiState {
   personajeId: string | null;
   areaId: AreaId | null;
@@ -35,6 +44,8 @@ interface UiState {
   tablero: number | null;
   /** Petición cuyo brief de Juan está abierto. */
   briefAbierto: string | null;
+  /** "Pedir a la oficina" desde una propuesta: Pedirle algo se llena con su texto y, al enviar, la cierra. */
+  propuestaAPedir: PropuestaAPedir | null;
   /** Corrida cuyos documentos (spec, diseño y plan) están abiertos. */
   documentoAbierto: string | null;
   /** Contador de la barra superior con su detalle abierto. */
@@ -65,6 +76,7 @@ interface UiState {
   setMenuJunta: (abierto: boolean) => void;
   abrirTablero: (i: number | null) => void;
   abrirBrief: (peticionId: string | null) => void;
+  pedirDesdePropuesta: (p: PropuestaAPedir | null) => void;
   abrirDocumento: (corridaId: string | null) => void;
   abrirDetalle: (c: Contador | null) => void;
   setChatExpandido: (v: boolean) => void;
@@ -92,6 +104,7 @@ export const useUi = create<UiState>()((set) => ({
   menuJunta: false,
   tablero: null,
   briefAbierto: null,
+  propuestaAPedir: null,
   documentoAbierto: null,
   detalle: null,
   chatExpandido: false,
@@ -126,6 +139,7 @@ export const useUi = create<UiState>()((set) => ({
   setMenuJunta: (menuJunta) => set({ menuJunta }),
   abrirTablero: (tablero) => set({ tablero }),
   abrirBrief: (briefAbierto) => set({ briefAbierto }),
+  pedirDesdePropuesta: (propuestaAPedir) => set({ propuestaAPedir }),
   abrirDocumento: (documentoAbierto) => set({ documentoAbierto }),
   abrirDetalle: (detalle) => set({ detalle }),
   setChatExpandido: (chatExpandido) => set({ chatExpandido }),
@@ -136,7 +150,7 @@ export const useUi = create<UiState>()((set) => ({
   setRevisandoJunta: (revisandoJunta) => set({ revisandoJunta }),
   olvidarServidor: () => set((s) => ({
     personajeId: null, areaId: null, chatAbierto: false, chatExpandido: false, tablero: null, hoverId: null,
-    menuJunta: false, briefAbierto: null, documentoAbierto: null, detalle: null, juntaAbierta: null, conversacionAbierta: null,
+    menuJunta: false, briefAbierto: null, propuestaAPedir: null, documentoAbierto: null, detalle: null, juntaAbierta: null, conversacionAbierta: null,
     escribiendo: {}, opinando: {}, avisoChat: {}, revisandoJunta: false,
     foco: { tipo: 'general' }, focoVersion: s.focoVersion + 1,
   })),

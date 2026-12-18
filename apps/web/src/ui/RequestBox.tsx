@@ -6,8 +6,8 @@
 // al enviar (hasta 5, de 10 MB cada uno y 25 MB en total: imágenes, PDF y texto) y Juan y las áreas
 // los leen en la copia de la corrida; los archivos del PC no se modifican. El ZIP del proyecto llega en
 // la parte 5c. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
-import { useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { FileArchive, FolderGit2, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { FileArchive, FolderGit2, GitBranch, Lightbulb, Paperclip, Send, Upload, X } from 'lucide-react';
 import { esRepoLocal, etiquetaRepo, type ArchivoAdjunto, type CarrilId, type Peticion } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId, nombrePaso, rutaBase } from '@/carriles';
-import { agregarCarpetaLocal, carrilParaTexto, enviarPedido } from '@/net/api';
+import { agregarCarpetaLocal, carrilParaTexto, enviarPedido, resolverDecision } from '@/net/api';
 import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { Panel } from './Panel';
@@ -134,6 +134,13 @@ export function FormularioPedido({ movil = false, alEnviar }: { movil?: boolean;
   const [arrastrando, setArrastrando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Pedir a la oficina" desde una propuesta: el texto llega escrito y la propuesta se cierra al enviar.
+  const propuesta = useUi((s) => s.propuestaAPedir);
+  useEffect(() => {
+    if (!propuesta) return;
+    setTexto(propuesta.texto);
+    setError(null);
+  }, [propuesta]);
   const faseAdjuntos = faseDe('adjuntos');
   const avisoAdjuntos = faseAdjuntos ? `Los adjuntos se conectan al final de la fase ${faseAdjuntos}` : undefined;
   const faseZip = faseDe('zip');
@@ -184,6 +191,11 @@ export function FormularioPedido({ movil = false, alEnviar }: { movil?: boolean;
     });
     setEnviando(false);
     if ('error' in r) { setError(r.error); return; }
+    if (propuesta) {
+      useUi.getState().pedirDesdePropuesta(null);
+      const fallo = await resolverDecision(propuesta.decisionId, propuesta.opcionId, r.id);
+      if (fallo) setError(`La petición se envió, pero la propuesta sigue en la bandeja: ${fallo}`);
+    }
     useUi.getState().abrirBrief(r.id);
     alEnviar?.();
     setTexto('');
@@ -304,6 +316,14 @@ export function FormularioPedido({ movil = false, alEnviar }: { movil?: boolean;
           </div>
         )}
 
+        {propuesta && (
+          <div className={cn('mb-1.5 flex items-center gap-1.5 rounded-md bg-amber-400/10 px-2 py-1 text-[11px] text-amber-100 ring-1 ring-amber-300/30', movil && 'mb-3 py-2 text-[13px]')}>
+            <Lightbulb className="size-3.5 shrink-0 text-amber-300" />
+            <span className={cn('min-w-0 flex-1', !movil && 'truncate')}>Desde la propuesta{propuesta.autor ? ` de ${propuesta.autor}` : ''}. Al enviar, se cierra en la bandeja.</span>
+            <button onClick={() => useUi.getState().pedirDesdePropuesta(null)} aria-label="Quitar la propuesta" title="Ya no viene de la propuesta (el texto se queda)"
+              className={cn('rounded p-0.5 text-amber-200 hover:bg-white/10', movil && 'p-2')}><X className="size-3.5" /></button>
+          </div>
+        )}
         <Textarea
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
