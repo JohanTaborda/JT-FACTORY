@@ -185,7 +185,7 @@ export class CopiasFalsas implements PuertoCopias {
   proyectos: string[] = [];
   estadoProyecto: 'clonado' | 'actualizado' | 'sucio' = 'actualizado';
   archivos: ArchivosProyecto = { packageJson: '{"scripts":{"test":"vitest run"}}', bloqueos: ['package-lock.json'] };
-  carpetaDe(repo: string, corridaId: string, resumen: string) { return `C:/corridas/${repo.split('/')[1]}/${corridaId}-${resumen.slice(0, 10)}`; }
+  carpetaDe(repo: string, corridaId: string, resumen: string) { return `C:/corridas/${repo.replace('local:', 'local-').split('/').pop()}/${corridaId}-${resumen.slice(0, 10)}`; }
   async preparar(repo: string, carpeta: string) {
     if (this.falla) throw this.falla;
     this.preparadas.push({ repo, carpeta });
@@ -218,6 +218,19 @@ export class CopiasFalsas implements PuertoCopias {
   /** La carpeta proyecto de cada repositorio (sin entrada: todavía no existe). */
   info: Record<string, { carpeta: string; commit: { sha: string; mensaje: string; fecha: string } }> = {};
   async infoProyecto(repo: string) { return this.info[repo] ?? null; }
+  /** Carpeta local: ramas entregadas, ramas borradas, lo que responde la revisión y lo que se valida. */
+  entregadas: { carpeta: string; rama: string }[] = [];
+  ramasLocalesBorradas: { repo: string; rama: string }[] = [];
+  estadoLocal: 'abierta' | 'fusionada' | 'borrada' = 'abierta';
+  /** Si tiene texto, validarLocal falla con ese mensaje. */
+  rechazoLocal: string | null = null;
+  async entregarLocal(carpeta: string, rama: string) { this.entregadas.push({ carpeta, rama }); }
+  async validarLocal(ruta: string) {
+    if (this.rechazoLocal) throw new Error(this.rechazoLocal);
+    return ruta.split(/[\\/]/).pop()!.toLowerCase();
+  }
+  async estadoRamaLocal(_repo: string, _rama: string, _sha: string) { return this.estadoLocal; }
+  async borrarRamaLocal(repo: string, rama: string) { this.ramasLocalesBorradas.push({ repo, rama }); }
 }
 
 /** Doble de Docker: devuelve los resultados en orden (por defecto, código 0) y anota los comandos. */

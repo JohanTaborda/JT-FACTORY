@@ -2,12 +2,15 @@
 // viajan solo en el entorno del proceso de git (una cabecera de autorización para github.com), nunca
 // en la URL ni en los argumentos, así no quedan guardados en la copia ni se ven en la lista de
 // procesos. Se lee con el token de lectura y se sube con el de los agentes.
+//
+// Carpeta local (parte 5c): un repositorio del PC de Johan ("local:<nombre>") se clona desde su
+// carpeta, sin tocarla; la corrida le entrega una rama nueva y la fábrica revisa si Johan la fusionó.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { numeroDeCorrida } from '@jt/shared';
+import { esRepoLocal, nombreDeRepo, numeroDeCorrida } from '@jt/shared';
 import { resumenCorto } from '../../../domain/carriles/nombres';
 import type { PuertoCopias } from '../../../ports/copias';
 
@@ -27,10 +30,26 @@ export interface OpcionesCopias {
   tokenEscritura?: string;
   /** De dónde se clona; en las pruebas, una carpeta local. */
   origen?: string;
+  /** La carpeta del PC de un repositorio "local:<nombre>"; null si ya no está registrada. */
+  rutaLocal?: (repo: string) => string | null;
 }
 
-export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://github.com' }: OpcionesCopias): PuertoCopias {
-  const url = (repo: string) => `${origen}/${repo}.git`;
+/** Nombre corto para una carpeta local: minúsculas, sin tildes y con guiones. */
+export const nombreLocal = (carpeta: string) =>
+  carpeta.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'proyecto';
+
+/** La ruta real (con mayúsculas y nombres largos de Windows), para comparar carpetas. */
+const real = (ruta: string) => { try { return realpathSync.native(ruta); } catch { return resolve(ruta); } };
+
+export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://github.com', rutaLocal }: OpcionesCopias): PuertoCopias {
+  const local = (repo: string) => {
+    const ruta = rutaLocal?.(repo);
+    if (!ruta) throw new Error(`La carpeta local ${nombreDeRepo(repo)} ya no está registrada en la fábrica.`);
+    return ruta;
+  };
+  const url = (repo: string) => (esRepoLocal(repo) ? local(repo) : `${origen}/${repo}.git`);
+  /** La carpeta del repositorio en CORRIDAS_DIR: "tienda" o "local-mi-app" (así no choca con uno de GitHub). */
+  const carpetaRepo = (repo: string) => (esRepoLocal(repo) ? `local-${nombreDeRepo(repo)}` : nombreDeRepo(repo));
   const ocultos = [token, tokenEscritura].filter((t): t is string => !!t);
   // Configuración de git solo para este proceso (GIT_CONFIG_*): no se escribe en ningún archivo.
   const entorno = (t: string | undefined): NodeJS.ProcessEnv => {
@@ -54,11 +73,14 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
     }
   };
   const lineas = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
-  const carpetaProyecto = (repo: string) => join(dir, repo.split('/')[1] ?? repo, 'proyecto');
+  const carpetaProyecto = (repo: string) => join(dir, carpetaRepo(repo), 'proyecto');
+  /** Un comando de git que solo responde sí o no (por ejemplo, merge-base --is-ancestor). */
+  const si = (args: string[], cwd: string) => git(args, cwd).then(() => true, () => false);
+  const ramaProtegida = (rama: string) => rama === 'main' || rama === 'develop' || rama === 'master';
 
   return {
     carpetaDe: (repo, corridaId, resumen) =>
-      join(dir, repo.split('/')[1] ?? repo, `corrida-${numeroDeCorrida(corridaId)}-${resumenCorto(resumen)}`),
+      join(dir, carpetaRepo(repo), `corrida-${numeroDeCorrida(corridaId)}-${resumenCorto(resumen)}`),
 
     async preparar(repo, carpeta) {
       try {
@@ -68,7 +90,7 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
           return carpeta;
         }
         mkdirSync(dirname(carpeta), { recursive: true });
-        await git(['clone', '--no-single-branch', url(repo), carpeta]);
+        await git(['clone', '--no-single-branch', ...(esRepoLocal(repo) ? ['--no-hardlinks'] : []), url(repo), carpeta]);
         await git(['config', 'core.longpaths', 'true'], carpeta);
         // Gitflow: el código vive en develop (main puede tener solo el README). Si el repositorio
         // aún no tiene develop, la copia queda en su rama principal y el paso de la rama lo avisa.
@@ -126,6 +148,47 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
       } catch (e) {
         throw new Error(`No se pudo subir la rama ${rama}: ${e instanceof Error ? e.message : String(e)}`);
       }
+    },
+
+    async entregarLocal(carpeta, rama) {
+      if (ramaProtegida(rama)) throw new Error(`Los agentes nunca entregan en ${rama}.`);
+      try {
+        await git(['push', 'origin', `${rama}:${rama}`], carpeta, undefined);
+      } catch (e) {
+        throw new Error(`No se pudo entregar la rama ${rama} en tu carpeta: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+
+    async validarLocal(ruta) {
+      if (!isAbsolute(ruta)) throw new Error('Escribe la ruta completa de la carpeta (por ejemplo, C:\\Users\\Johan\\mi-app).');
+      if (!existsSync(ruta)) throw new Error(`La carpeta ${ruta} no existe.`);
+      const desdeFabrica = relative(real(dir), real(ruta));
+      if (!desdeFabrica || (!desdeFabrica.startsWith('..') && !isAbsolute(desdeFabrica))) {
+        throw new Error('Esa carpeta está dentro de CORRIDAS_DIR, donde trabaja la fábrica: elige la carpeta de tu proyecto.');
+      }
+      let subir: string;
+      try {
+        subir = (await git(['rev-parse', '--show-cdup'], ruta)).trim();
+      } catch {
+        throw new Error(`La carpeta ${ruta} no es un repositorio Git.`);
+      }
+      // Una carpeta sin .git dentro de otro repositorio (por ejemplo, la carpeta de usuario) también cae aquí.
+      if (subir) throw new Error(`La carpeta ${ruta} no es un repositorio Git o es una subcarpeta: elige la carpeta raíz del repositorio, la que tiene .git.`);
+      if (!(await si(['rev-parse', '--verify', '--quiet', 'refs/heads/develop'], ruta))) {
+        throw new Error('El repositorio no tiene la rama develop: créala desde main (Gitflow) y vuelve a intentarlo.');
+      }
+      return nombreLocal(real(ruta).split(/[\\/]/).pop() ?? '');
+    },
+
+    async estadoRamaLocal(repo, rama, sha) {
+      const ruta = local(repo);
+      if (await si(['merge-base', '--is-ancestor', sha, 'develop'], ruta)) return 'fusionada';
+      return (await si(['rev-parse', '--verify', '--quiet', `refs/heads/${rama}`], ruta)) ? 'abierta' : 'borrada';
+    },
+
+    async borrarRamaLocal(repo, rama) {
+      if (ramaProtegida(rama)) throw new Error(`La fábrica nunca borra ${rama}.`);
+      await git(['branch', '-D', rama], local(repo));
     },
 
     async borrar(carpeta) {

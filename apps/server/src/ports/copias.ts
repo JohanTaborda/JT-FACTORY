@@ -26,6 +26,17 @@ export interface PuertoCopias {
   diff(carpeta: string): Promise<string>;
   /** Sube la rama de la corrida (nunca develop ni main, nunca a la fuerza). */
   subir(carpeta: string, rama: string): Promise<void>;
+  /** Carpeta local: deja la rama de la corrida en el repositorio de Johan (nunca develop ni main). */
+  entregarLocal(carpeta: string, rama: string): Promise<void>;
+  /**
+   * Revisa una carpeta del PC antes de registrarla: ruta completa, raíz de un repositorio Git con
+   * develop y fuera de CORRIDAS_DIR. Devuelve el nombre propuesto; si no sirve, un error que lo explica.
+   */
+  validarLocal(ruta: string): Promise<string>;
+  /** Si Johan ya fusionó en develop la rama que entregó la corrida, si sigue abierta o si la borró. */
+  estadoRamaLocal(repo: string, rama: string, sha: string): Promise<'abierta' | 'fusionada' | 'borrada'>;
+  /** Borra la rama de la corrida en el repositorio de Johan ("Descartar"). */
+  borrarRamaLocal(repo: string, rama: string): Promise<void>;
   /** Borra la copia de la corrida. */
   borrar(carpeta: string): Promise<void>;
   /** Trae develop a CORRIDAS_DIR\<proyecto>\proyecto; si Johan editó algo ahí, no la toca. */
