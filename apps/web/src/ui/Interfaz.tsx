@@ -1,6 +1,8 @@
 // Distribución de la interfaz: barra superior, decisiones a la izquierda y, a la derecha,
 // el pedido, el personaje seleccionado y la actividad. En modo Contemplar se ocultan los
 // paneles. Esc reduce el chat expandido, cierra el chat o la selección y vuelve a la vista general.
+import { Smartphone } from 'lucide-react';
+import { preferirVistaPc, usePrefierePc } from '@/movil/vista';
 import { useEffect } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { avisoSinConexion, ordenarDecisiones, useMundo } from '@/store/mundo';
@@ -83,6 +85,21 @@ function SinServidor() {
   );
 }
 
+/**
+ * En un celular que eligió "Ver versión de PC": un botón siempre visible para volver a la interfaz
+ * del celular (también en la Demostración, donde no está la insignia del servidor).
+ */
+function VolverAlCelular() {
+  const prefierePc = usePrefierePc();
+  if (!prefierePc) return null;
+  return (
+    <button onClick={() => preferirVistaPc(false)}
+      className="pointer-events-auto fixed bottom-[max(env(safe-area-inset-bottom),12px)] left-1/2 z-[70] flex h-12 -translate-x-1/2 items-center gap-2 rounded-full bg-[#3D8BE0] px-5 text-[15px] whitespace-nowrap font-semibold text-white shadow-xl shadow-black/40">
+      <Smartphone className="size-5" /> Volver a la versión del celular
+    </button>
+  );
+}
+
 export function Interfaz() {
   useTeclaEsc();
   const contemplar = useUi((s) => s.contemplar);
@@ -112,6 +129,7 @@ export function Interfaz() {
         <ConversacionDialog />
         <SinServidor />
         {pideSesion && <Login />}
+        <VolverAlCelular />
       </div>
     </TooltipProvider>
   );
