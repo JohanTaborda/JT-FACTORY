@@ -2,6 +2,60 @@
 
 Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 13 cierra en `v1.0.0`.
 
+## [v0.11.0] · 2026-12-17 · Fase 11: carriles con agentes
+
+La fábrica corre en el PC de Johan (el servidor de Contabo está apagado, con su configuración intacta). Toda petición pasa por Juan y termina en un PR que Johan fusiona.
+
+### feat
+
+**Peticiones y brief de Juan** (#20)
+- **server:** «Pedirle algo» crea la petición y su corrida. Juan lee el repositorio y arma el brief real: carril, área, ruta, supuestos y preguntas.
+- **server:** la cola de corridas tiene un máximo de 2 a la vez, un tope de tokens por corrida (Nueva función 1.200.000; Ajuste y Corrección 600.000) y se pausa al llegar al tope semanal de Uso del plan. No hay tope de corridas por semana.
+- **web:** tarjeta «Preguntas del brief», con Responder, Seguir con supuestos, Revisar brief y Cancelar corrida.
+
+**Carril Ajuste** (#21)
+- **server:** cada corrida clona el repositorio en `CORRIDAS_DIR`, en `develop`, y trabaja en su propia rama.
+- **server:** flujo con TDD: Tiffanni escribe la spec, Desarrollo escribe primero la prueba (que debe fallar) y luego el código, Asley revisa, Brayan corre la suite y Luisa abre el PR con `GITHUB_TOKEN_AGENTES`.
+- **server:** los comandos de los agentes corren en Docker, solo con la carpeta de la corrida y sin tokens; los agentes no tienen Bash.
+- **server:** vueltas a Desarrollo (máximo 2), 3 intentos por paso y escalado a Opus. La tarjeta «La corrida se detuvo» trae Reintentar y Cancelar.
+- **server:** al fusionar el PR, la corrida termina, se borra su copia y la carpeta `proyecto` se actualiza con `develop`. Al cerrarlo sin fusionar, la corrida queda cancelada y su rama se borra.
+- **web:** cada responsable lleva el trabajo caminando al área siguiente; **Fusionar** desde la bandeja, solo con el CI en verde.
+
+**Carril Nueva función** (#22)
+- **server:** spec de Tiffanni y diseño de Carolina con pantallas de Google Stitch (`STITCH_API_KEY`, máximo 4 pantallas). Siguen la aprobación de Johan, las pruebas de aceptación de Brayan (protegidas), el plan de Asley que elige a los especialistas, Desarrollo según el plan, la revisión, la suite, la seguridad de Samuel (Opus) y el PR.
+- **web:** tarjeta «Aprobar spec» con **Pedir cambios** y una instrucción. Visor de spec, diseño y plan, con descarga en `.md`.
+- **web:** la caja de pedido elige el carril con botones y muestra siempre su ruta.
+- **data:** los carriles de RevOps y Administración (Investigar y Campaña) quedan en pausa, sin quitarlos.
+
+**Carril Corrección** (#23)
+- **server:** Juan arma el brief; Martín documenta el error y elige quién lo corrige; Johan aprueba; Brayan escribe la prueba que lo reproduce; Desarrollo lo corrige; el PR va en `bugfix/`.
+
+**Pantalla de Proyectos en Gerencia** (#24)
+- **server:** vista previa de cada proyecto (o de una corrida con PR abierto) en Docker, en modo de ejemplo (`vistaPrevia` en `fabrica.json`), sin tokens ni datos reales. Es una a la vez y usa `VISTA_PREVIA_PUERTO`.
+- **web:** pantalla en la pared de Gerencia y ventana grande con la app; **Traer de GitHub** para los repositorios que aún no tienen carpeta.
+
+**Pasos opcionales de Juan** (#25)
+- **server:** Juan suma pasos técnicos del catálogo (diseño de Carolina, diseño de datos de Andrés, seguridad de Samuel) y la fábrica valida la ruta. Lo inválido queda como aviso, sin detener la corrida.
+- **web:** casillas de pasos opcionales en el brief, para ajustar la ruta antes de enviar.
+
+**Adjuntos de la petición** (#26)
+- **server:** hasta 5 archivos (10 MB cada uno, 25 MB en total): imágenes, PDF y texto, aceptados por su contenido. Se guardan en la fábrica, Juan y los pasos los leen, y nunca entran a un commit.
+- **server:** se quita el tope de corridas por semana de todos los carriles.
+
+**Carpeta local e importación por ZIP** (#27)
+- **server:** una carpeta Git del PC con `develop` se registra como repositorio (`local:<nombre>`). La corrida entrega una rama en esa carpeta, sin PR, y la fábrica revisa cada 5 minutos si se fusionó.
+- **server:** el ZIP de un proyecto (hasta 100 MB) se importa a un repositorio de GitHub vacío por un PR, sin dependencias, compilados, Git, secretos ni archivos de más de 50 MB. Se rechazan rutas que salen de la carpeta y enlaces simbólicos. Al fusionar ese PR, la corrida sigue con el brief.
+- **web:** «Agregar una carpeta local…» en el selector de repositorio, botón para importar el ZIP y tarjeta «Revisar la rama local».
+
+### fix
+- **web:** al volver a la pestaña después de 2 segundos o más, quien caminaba aparece en su destino y la junta queda en curso (#19).
+
+### build
+- **deps:** `fflate` (JavaScript puro, sin dependencias) para leer el ZIP del proyecto.
+
+### docs
+- `docs/oficina-factory.md`: decisiones de cada parte de la fase 11.
+
 ## [v0.10.1] · 2026-10-27 · Repositorios en seguimiento y oficina sin conexión
 
 ### fix
