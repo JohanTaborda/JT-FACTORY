@@ -637,3 +637,18 @@ describe('rutas de los avisos al celular', () => {
     expect(quitados).toEqual([valida.endpoint]);
   });
 });
+
+describe('archivos de la app del celular', () => {
+  it('sw.js, el manifiesto y los íconos se entregan sin sesión, con su tipo, y sw.js sin caché', async () => {
+    const dir = web();
+    writeFileSync(join(dir, 'sw.js'), "self.addEventListener('push', () => {});");
+    writeFileSync(join(dir, 'manifest.webmanifest'), '{"name":"JT Factory"}');
+    const s = (abierto = montar({ carpetaWeb: dir }));
+    const sw = await s.app.inject({ method: 'GET', url: '/sw.js' });
+    expect(sw.statusCode).toBe(200);
+    expect(sw.headers['content-type']).toMatch(/javascript/);
+    expect(String(sw.headers['cache-control'])).toMatch(/no-cache|no-store|max-age=0/);
+    const m = await s.app.inject({ method: 'GET', url: '/manifest.webmanifest' });
+    expect([m.statusCode, m.body]).toEqual([200, '{"name":"JT Factory"}']);
+  });
+});

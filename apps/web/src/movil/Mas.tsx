@@ -1,6 +1,6 @@
-// Más, en el celular: Conversar, Proyectos, el estado de las conexiones, avisos y música (llegan en
-// la parte c) y cerrar sesión.
-import type { ReactNode } from 'react';
+// Más, en el celular: Conversar, Proyectos, el estado de las conexiones, avisos, música y cerrar
+// sesión.
+import { useState, type ReactNode } from 'react';
 import { Bell, ChevronRight, FolderGit2, LogOut, MessagesSquare, Music, Play, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { cerrarSesion } from '@/net/api';
@@ -9,6 +9,7 @@ import { useMundo } from '@/store/mundo';
 import { CLAUDE, GITHUB } from '@/ui/Hud';
 import { useMovil } from './estado';
 import { PISTAS, useMusica } from '@/musica';
+import { activarAvisos, avisosDisponibles, desactivarAvisos, useAvisos } from '@/net/avisos';
 
 function Fila({ icono, texto, detalle, onClick, deshabilitada }: { icono: ReactNode; texto: string; detalle?: string; onClick?: () => void; deshabilitada?: boolean }) {
   return (
@@ -42,6 +43,45 @@ function Conexion({ nombre, estado, mal }: { nombre: string; estado: string; mal
   );
 }
 
+/** Interruptor visual compartido por avisos y música. */
+const Interruptor = ({ on }: { on: boolean }) => (
+  <span className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors', on ? 'bg-emerald-500' : 'bg-white/15')}>
+    <span className={cn('absolute top-0.5 size-6 rounded-full bg-white transition-all', on ? 'left-[22px]' : 'left-0.5')} />
+  </span>
+);
+
+function FilaAvisos() {
+  const activos = useAvisos((s) => s.activos);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const estado = DEMOSTRACION ? 'demo' : avisosDisponibles();
+  const detalle = estado === 'demo' ? 'No disponible en la demostración'
+    : estado === 'instalar' ? 'Primero agrega la oficina a la pantalla de inicio: Compartir → Agregar a inicio'
+    : estado === 'no' ? 'Este navegador no puede recibir avisos'
+    : activos ? 'Te aviso cuando algo te espera' : 'PRs, preguntas del brief y corridas detenidas';
+  const alternar = async () => {
+    setOcupado(true);
+    setError(null);
+    if (activos) await desactivarAvisos();
+    else setError(await activarAvisos());
+    setOcupado(false);
+  };
+  return (
+    <div>
+      <button role="switch" aria-checked={activos} disabled={estado !== 'si' || ocupado} onClick={() => void alternar()}
+        className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left disabled:opacity-60">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/8 text-neutral-200"><Bell className="size-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15.5px] font-semibold">Recibir avisos</span>
+          <span className="block text-[13px] leading-snug text-neutral-400">{detalle}</span>
+        </span>
+        {estado === 'si' && <Interruptor on={activos} />}
+      </button>
+      {error && <p className="px-4 pb-3 text-[13px] text-amber-300">{error}</p>}
+    </div>
+  );
+}
+
 function FilaMusica() {
   const sonando = useMusica((s) => s.sonando);
   const prendida = useMusica((s) => s.prendida);
@@ -55,9 +95,7 @@ function FilaMusica() {
         <span className="block text-[15.5px] font-semibold">Música tranquila</span>
         <span className="block truncate text-[13px] text-neutral-400">{detalle}</span>
       </span>
-      <span className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors', sonando ? 'bg-emerald-500' : 'bg-white/15')}>
-        <span className={cn('absolute top-0.5 size-6 rounded-full bg-white transition-all', sonando ? 'left-[22px]' : 'left-0.5')} />
-      </span>
+      <Interruptor on={sonando} />
     </button>
   );
 }
@@ -80,7 +118,7 @@ export function Mas() {
         </Grupo>
       )}
       <Grupo titulo="Este celular">
-        <Fila icono={<Bell className="size-5" />} texto="Recibir avisos" detalle="Llega en la parte c de la fase 12" deshabilitada />
+        <FilaAvisos />
         <FilaMusica />
         {DEMOSTRACION
           ? <Fila icono={<X className="size-5" />} texto="Salir de la demostración" onClick={() => cambiarDemostracion(false)} />
