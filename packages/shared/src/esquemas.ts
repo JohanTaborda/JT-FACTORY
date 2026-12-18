@@ -50,6 +50,8 @@ export const esquemaPeticion = z.object({
   revisar: z.boolean().default(false),
   /** Los ids de los adjuntos que ya se subieron (POST /api/adjuntos). */
   adjuntos: z.array(z.string().regex(/^a-[a-z0-9]{16}$/)).max(5).optional(),
+  /** El ZIP del proyecto, subido antes (POST /api/zip). */
+  zip: z.string().regex(/^a-[a-z0-9]{16}$/).optional(),
 });
 
 /**
