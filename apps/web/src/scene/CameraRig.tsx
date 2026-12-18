@@ -8,7 +8,8 @@ import { Box3, Vector3, type OrthographicCamera as OrthoCam } from 'three';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { posiciones } from '@/store/visual';
-import { areasLayout, CENTRO, LIMITES, PLANTA, rectCentro, salaJuntas } from '@/plano';
+import { areasLayout, CENTRO, LIMITES, rectCentro, salaJuntas } from '@/plano';
+import { zoomGeneral as calcularZoom } from './zoom';
 
 const { ACTION } = CameraControlsImpl;
 
@@ -25,19 +26,13 @@ export const zoomInfo = { general: 30 };
 /** Giro de 90° pedido desde la interfaz. */
 export const girarCamara = { pedir: (_sentido: 1 | -1) => {} };
 
-export function CameraRig() {
+/** `camara`: la cámara de vigilancia del celular (sin paneles alrededor). */
+export function CameraRig({ camara = false }: { camara?: boolean } = {}) {
   const ref = useRef<CameraControls>(null);
   // Los controles se crean cuando la cámara ortográfica ya existe, para no atarlos a la cámara por defecto.
   const [cam, setCam] = useState<OrthoCam | null>(null);
   const size = useThree((s) => s.size);
-  // Zoom que muestra toda la terraza en el espacio libre entre las columnas de paneles
-  // (unos 680 px) y bajo la barra superior. Con la cámara a 45°, la planta proyectada mide
-  // (ancho + fondo) / √2 de ancho y (ancho + fondo) / √6 de alto, más un margen.
-  const zoomGeneral = useMemo(() => {
-    const w = (PLANTA.ancho + PLANTA.fondo) / Math.SQRT2 + 3;
-    const h = (PLANTA.ancho + PLANTA.fondo) / Math.sqrt(6) + 4;
-    return Math.max(6, Math.min((size.width - 680) / w, (size.height - 110) / h));
-  }, [size.width, size.height]);
+  const zoomGeneral = useMemo(() => calcularZoom(size.width, size.height, camara), [size.width, size.height, camara]);
   const focoVersion = useUi((s) => s.focoVersion);
   const contemplar = useUi((s) => s.contemplar);
 

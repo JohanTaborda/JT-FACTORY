@@ -68,7 +68,8 @@ function Personajes() {
   return <>{ids.map((id) => <Character key={id} id={id} />)}</>;
 }
 
-export function Office() {
+/** `camara`: la cámara de vigilancia del celular; solo para mirar, en vista general. */
+export function Office({ camara = false }: { camara?: boolean } = {}) {
   const areas = useMundo((s) => s.areas);
   return (
     <Canvas
@@ -78,7 +79,7 @@ export function Office() {
       onCreated={(estado) => { if (import.meta.env.DEV) Object.assign(window, { __gl: estado.gl, __r3f: estado }); }}
     >
       <color attach="background" args={['#a9cf7d']} />
-      <CameraRig />
+      <CameraRig camara={camara} />
       <Luces />
       <Terrace />
       {areas.map((a) => <Area key={a.id} area={a} />)}

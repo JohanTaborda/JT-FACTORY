@@ -16,6 +16,7 @@ import { BarraInferior } from './BarraInferior';
 import { Encabezado } from './Encabezado';
 import { ChatMovil, ListaConversar } from './Conversar';
 import { Corridas } from './Corridas';
+import { Camara } from './Camara';
 import { Decisiones } from './Decisiones';
 import { Mas } from './Mas';
 import { useMovil, usePantalla, type PestanaMovil } from './estado';
@@ -64,6 +65,7 @@ export function AppMovil() {
         {pantalla === 'pedir' && <Pedir />}
         {pantalla === 'conversar' && <ListaConversar />}
         {pantalla === 'proyectos' && <ProyectosMovil />}
+        {pantalla === 'camara' && <Camara />}
         {typeof pantalla === 'object' && pantalla && <ChatMovil id={pantalla.chat} />}
         <BriefDialog />
         <DocumentoDialog />
