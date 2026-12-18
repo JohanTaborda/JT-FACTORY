@@ -69,6 +69,14 @@ export function validarEntorno(valores: NodeJS.ProcessEnv, origen = 'el .env'): 
  * Carpeta propia de Claude Code para la fábrica. En el servidor es CLAUDE_CONFIG_DIR, la única
  * escribible para Claude con el servicio endurecido; en el PC siempre data/claude, para no usar la de Johan.
  */
+/**
+ * Dónde está la web compilada que sirve Fastify: en producción, o en el PC con `pnpm oficina`
+ * (--servir-web) para abrirla también desde el celular por Tailscale, sin pasar a modo producción.
+ * En desarrollo normal la sirve Vite.
+ */
+export const carpetaWebDe = (nodeEnv: string, argv: readonly string[]) =>
+  nodeEnv === 'production' || argv.includes('--servir-web') ? resolve(RAIZ_SERVIDOR, '../web/dist') : undefined;
+
 export const carpetaClaudeDe = (e: Entorno) =>
   (e.NODE_ENV === 'production' && e.CLAUDE_CONFIG_DIR) || resolve(DATA, 'claude');
 
@@ -100,7 +108,7 @@ export type Config = Entorno & {
   carpetaClaude: string;
   /** Versión de la fábrica (package.json), para /salud. */
   version: string;
-  /** La web compilada (apps/web/dist): en producción la sirve Fastify; en el PC, Vite. */
+  /** La web compilada (apps/web/dist): la sirve Fastify en producción o con --servir-web; si no, Vite. */
   carpetaWeb?: string;
 };
 
@@ -142,6 +150,6 @@ export function cargarConfig(): Config {
     apiKeyAnthropic: !!process.env.ANTHROPIC_API_KEY,
     carpetaClaude: carpetaClaudeDe(entorno),
     version: (JSON.parse(readFileSync(resolve(RAIZ_SERVIDOR, 'package.json'), 'utf8')) as { version: string }).version,
-    carpetaWeb: entorno.NODE_ENV === 'production' ? resolve(RAIZ_SERVIDOR, '../web/dist') : undefined,
+    carpetaWeb: carpetaWebDe(entorno.NODE_ENV, process.argv),
   };
 }

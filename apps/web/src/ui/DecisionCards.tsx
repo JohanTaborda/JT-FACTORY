@@ -383,7 +383,8 @@ const BotonEnlace = ({ url, children, className }: { url: string; children: Reac
   </Button>
 );
 
-function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alternar: () => void }) {
+/** Una tarjeta de la bandeja. `grande` (celular): botones de 44 px y letra mayor; sin él, igual que en el PC. */
+export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta: boolean; alternar: () => void; grande?: boolean }) {
   const coordinadorId = useMundo((s) => s.areas.find((a) => a.id === d.areaOrigenId)?.coordinadorId ?? 'juan');
   const coordinador = useMundo((s) => s.personajes[coordinadorId]);
   const critico = useMundo((s) => d.hallazgoId ? s.hallazgos.find((h) => h.id === d.hallazgoId)?.severidad === 'critica' : false);
@@ -474,8 +475,8 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   }
 
   return (
-    <article onClick={alHacerClic} aria-expanded={abierta}
-      className={cn('pointer-events-auto cursor-pointer rounded-xl bg-neutral-900/85 p-3 text-neutral-100 shadow-lg ring-1 backdrop-blur-md transition-colors hover:bg-neutral-900/92',
+    <article id={`decision-${d.id}`} onClick={alHacerClic} aria-expanded={abierta}
+      className={cn(grande && 'tarjeta-grande', 'pointer-events-auto cursor-pointer rounded-xl bg-neutral-900/85 p-3 text-neutral-100 shadow-lg ring-1 backdrop-blur-md transition-colors hover:bg-neutral-900/92',
         critico || d.prioridad === 'urgente' || ciRojo ? 'ring-red-500/70' : abierta ? 'ring-white/25' : 'ring-white/10')}>
       {/* Compacta: área, tipo, título, una línea de contexto y botones. */}
       <div className="flex items-center gap-1.5">
@@ -487,7 +488,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
         <span className={cn('ml-auto shrink-0 rounded-full px-1.5 py-px text-[9px] font-semibold capitalize ring-1', PRIORIDAD[d.prioridad])}>{d.prioridad}</span>
         <ChevronDown className={cn('size-3.5 shrink-0 text-neutral-500 transition-transform', abierta && 'rotate-180')} />
       </div>
-      <h3 className={cn('mt-1.5 text-[13px] leading-snug font-semibold', !abierta && 'line-clamp-2', critico && 'text-red-200')}>{d.titulo}</h3>
+      <h3 className={cn('mt-1.5 text-[13px] leading-snug font-semibold', !abierta && !grande && 'line-clamp-2', critico && 'text-red-200')}>{d.titulo}</h3>
       <p className={cn('mt-0.5 text-[11.5px] leading-snug text-neutral-400', !abierta && 'truncate')}>{d.contexto}</p>
 
       {/* Desplegada: el detalle de la decisión. */}
@@ -537,11 +538,11 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
 }
 
 /** Una decisión que salió de la bandeja: cómo salió, con qué acción, cuándo y qué pasó. */
-function EntradaHistorial({ d }: { d: Decision }) {
+export function EntradaHistorial({ d, grande }: { d: Decision; grande?: boolean }) {
   const estado = d.estado === 'pendiente' ? null : ESTADO_DECISION[d.estado];
   const opcion = d.opciones.find((o) => o.id === d.eleccion);
   return (
-    <article className="pointer-events-auto rounded-xl bg-neutral-900/80 p-2.5 text-neutral-100 ring-1 ring-white/10 backdrop-blur-md">
+    <article className={cn(grande && 'tarjeta-grande', 'pointer-events-auto rounded-xl bg-neutral-900/80 p-2.5 text-neutral-100 ring-1 ring-white/10 backdrop-blur-md')}>
       <div className="flex items-center gap-1.5">
         <EtiquetaArea areaId={d.areaOrigenId} corta />
         <span className="truncate rounded bg-white/10 px-1.5 py-px text-[9.5px] font-semibold text-neutral-200">{TIPO_DECISION[d.tipo]}</span>
