@@ -14,7 +14,7 @@ export interface RutasProyectos {
 
 /** "p:dueño/nombre" o "c:c-<n>": nada de rutas ni caracteres raros. */
 const esquemaAbrir = z.object({ id: z.string().regex(/^(p:[\w.-]+\/[\w.-]+|c:c-\d{1,6})$/) });
-const esquemaTraer = z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/) });
+const esquemaTraer = z.object({ repo: z.string().regex(/^(?:[\w.-]+\/[\w.-]+|local:[a-z0-9-]{1,48})$/) });
 
 export function registrarRutasProyectos(api: FastifyInstance, proyectos: RutasProyectos) {
   /** Ejecuta una acción y traduce los errores conocidos a su código HTTP. */

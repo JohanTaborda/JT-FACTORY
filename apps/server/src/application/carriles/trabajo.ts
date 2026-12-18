@@ -4,7 +4,7 @@
 // pruebas, corre la suite, sube la rama y abre el PR. Después de cada paso, la corrida sigue, vuelve
 // a Desarrollo o se reintenta; al agotar intentos, vueltas o tokens, llega una decisión a Johan.
 import type { Carril, Corrida, Decision, PasoCarril, Peticion, RegistroPaso, UsoIA } from '@jt/shared';
-import { accionDePaso, esquemaAporteIA, esquemaDisenoIA, esquemaImplIA, esquemaPlanIA, esquemaPrIA, esquemaRevisionIA, esquemaSeguridadIA, esquemaSpecIA, esquemaSuiteIA, MAX_PANTALLAS, numeroDeCorrida } from '@jt/shared';
+import { accionDePaso, esRepoLocal, esquemaAporteIA, esquemaDisenoIA, esquemaImplIA, esquemaPlanIA, esquemaPrIA, esquemaRevisionIA, esquemaSeguridadIA, esquemaSpecIA, esquemaSuiteIA, MAX_PANTALLAS, numeroDeCorrida } from '@jt/shared';
 import { perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { mensajeDePaso } from '../../domain/carriles/mensajes';
 import { agenteDelPaso, esUltimaImplementacion, nombreRama, pasoOmitido, rutaDeCorrida, tipoDePaso, transicion, type ResultadoPaso, type TipoPaso } from '../../domain/carriles/pasos';
@@ -16,6 +16,7 @@ import type { PuertoPrs } from '../../ports/git';
 import { ErrorAccesoIA, HERRAMIENTA_EJECUTAR, type LlamadaIA } from '../../ports/modelo-ia';
 import { HERRAMIENTAS_STITCH } from '../../ports/stitch';
 import type { DepsCarriles } from './carriles';
+import { AJUSTE_LOCALES } from '../consultar-metricas';
 
 /** Un esquema que valida la respuesta de un agente (los de @jt/shared, con Zod). */
 interface Esquema<T> {
@@ -155,6 +156,27 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     } else {
       guardarCorrida(siguiente, {}, 'corrida.reintento');
     }
+  }
+
+  /**
+   * Carpeta local: la rama de la corrida queda en el repositorio de Johan, sin PR. La tarjeta le pide
+   * revisarla y fusionarla en develop con git; la fábrica revisa cada 5 minutos si ya lo hizo.
+   */
+  async function entregarEnCarpeta(x: { c: Corrida; carpeta: string; copias: PuertoCopias }, titulo: string): Promise<Hecho> {
+    const rama = x.c.rama!;
+    await x.copias.entregarLocal(x.carpeta, rama);
+    const sha = await x.copias.cabeza(x.carpeta);
+    const ruta = almacen.leerAjuste<Record<string, string>>(AJUSTE_LOCALES)?.[x.c.repo!] ?? 'tu carpeta';
+    const d: Decision = {
+      id: `d-${nuevoId()}`, tipo: 'revisar_pr', areaOrigenId: 'devsecops', corridaId: x.c.id, ...(x.c.peticionId ? { peticionId: x.c.peticionId } : {}),
+      prioridad: 'media', estado: 'pendiente', creada: reloj.ahora(),
+      titulo: `Revisar la rama local de la corrida ${num(x.c)}: ${titulo}`,
+      contexto: `La rama ${rama} quedó en ${ruta}, sin tocar tus archivos ni tu rama actual. Revísala y fusiónala en develop con git (por ejemplo, git switch develop y git merge --no-ff ${rama}); la fábrica lo nota en unos 5 minutos. Si la borras sin fusionar, la corrida queda cancelada. Descartar cancela la corrida y borra esa rama.`,
+      opciones: [{ id: 'descartar', texto: 'Descartar', accion: 'cancelar_corrida' }],
+    };
+    almacen.guardar({ decisiones: [d] });
+    publicador.publicar({ tipo: 'decision.nueva', decision: d });
+    return ok(`Dejó la rama ${rama} en tu carpeta: ${titulo}`, { cambios: { ramaLocal: { rama, sha }, prBorrador: undefined } });
   }
 
   /** Trabaja el paso actual de la corrida (del segundo en adelante). */
@@ -543,7 +565,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     /** Luisa escribe el título y el resumen; la fábrica sube la rama y abre el PR hacia develop. */
     async pr(x) {
       const prs: PuertoPrs | null = deps.prs ?? null;
-      if (!prs) return fallo('Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede abrir el PR.');
+      const local = esRepoLocal(x.c.repo);
+      if (!prs && !local) return fallo('Falta GITHUB_TOKEN_AGENTES en el .env: la fábrica no puede abrir el PR.');
       // Si un intento anterior ya tenía el PR escrito y falló GitHub, se reintenta solo GitHub.
       let borrador = x.c.prBorrador;
       if (!borrador) {
@@ -564,8 +587,9 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         guardarCorrida(x.c);
       }
       const { titulo, cuerpo } = borrador;
+      if (local) return entregarEnCarpeta(x, titulo);
       await x.copias.subir(x.carpeta, x.c.rama!);
-      const pr = await prs.crear({ repo: x.c.repo!, rama: x.c.rama!, base: 'develop', titulo, cuerpo });
+      const pr = await prs!.crear({ repo: x.c.repo!, rama: x.c.rama!, base: 'develop', titulo, cuerpo });
       deps.sincronizar?.();
       return ok(`Abrió el PR #${pr.numero}: ${titulo}`, { cambios: { prUrl: pr.url, prNumero: pr.numero, ci: 'pendiente', prBorrador: undefined } });
     },

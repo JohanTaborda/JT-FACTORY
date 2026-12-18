@@ -16,6 +16,8 @@ const MAX_CORRIDAS_CERRADAS = 30;
 const MAX_PETICIONES = 50;
 /** Repositorios que sigue la fábrica (el mismo ajuste que guarda la consulta a GitHub). */
 export const AJUSTE_SEGUIDOS = 'github.seguidos';
+/** Las carpetas locales registradas ("local:<nombre>" → ruta en el PC de Johan). */
+export const AJUSTE_LOCALES = 'carpetas.locales';
 
 /** Consumo de la fábrica desde el lunes frente al tope semanal (Uso del plan). */
 export const consumoDeLaSemana = (almacen: Almacen, ahora: string, alertas: Alertas): ConsumoPlan =>
@@ -64,7 +66,7 @@ export function crearConsultas({ almacen, reloj, alertas, costos, servidor, ahor
         corridas: almacen.leerCorridas(MAX_CORRIDAS_CERRADAS),
         hallazgos: [],
         peticiones: almacen.leerPeticiones(MAX_PETICIONES),
-        repos: almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? [],
+        repos: [...(almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? []), ...Object.keys(almacen.leerAjuste<Record<string, string>>(AJUSTE_LOCALES) ?? {})],
         ahora: ocupados(),
       };
     },

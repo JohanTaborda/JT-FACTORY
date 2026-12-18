@@ -426,6 +426,74 @@ describe('la bandeja con las corridas', () => {
   });
 });
 
+describe('carpeta local de Johan', () => {
+  const RUTA = 'C:\\Users\\Johan\\proyectos\\tienda-local';
+  /** Una corrida de Ajuste sobre la carpeta local, sin token de agentes, hasta la rama entregada. */
+  async function hastaLaRama() {
+    const s = montar({ contenedor: ROJO_VERDE(), prs: null });
+    const { repo } = await s.carriles.agregarCarpetaLocal(RUTA);
+    s.carriles.recibir({ ...pedido, repo });
+    await s.carriles.esperar();
+    return { s, repo };
+  }
+
+  it('registra la carpeta con su nombre, sin repetirlo, y explica por qué una carpeta no sirve', async () => {
+    const s = montar();
+    expect(await s.carriles.agregarCarpetaLocal(RUTA)).toEqual({ repo: 'local:tienda-local', ruta: RUTA });
+    expect(await s.carriles.agregarCarpetaLocal(RUTA)).toEqual({ repo: 'local:tienda-local', ruta: RUTA });
+    expect(await s.carriles.agregarCarpetaLocal('D:\\otra\\tienda-local')).toEqual({ repo: 'local:tienda-local-2', ruta: 'D:\\otra\\tienda-local' });
+    expect(s.carriles.carpetasLocales()).toEqual([{ repo: 'local:tienda-local', ruta: RUTA }, { repo: 'local:tienda-local-2', ruta: 'D:\\otra\\tienda-local' }]);
+    s.copias.rechazoLocal = 'El repositorio no tiene la rama develop.';
+    await expect(s.carriles.agregarCarpetaLocal('C:\\sin-develop')).rejects.toThrow(/no tiene la rama develop/);
+    expect(() => s.carriles.recibir({ ...pedido, repo: 'local:no-registrada' })).toThrow(/no está en el seguimiento/);
+  });
+
+  it('la corrida entrega la rama en la carpeta, sin PR, y la tarjeta pide fusionarla con git', async () => {
+    const { s } = await hastaLaRama();
+    const c = corrida(s);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', pasoActual: 6, repo: 'local:tienda-local', ramaLocal: { rama: c.rama, sha: 's2' } });
+    expect(c.prUrl).toBeUndefined();
+    expect(s.copias.entregadas).toEqual([{ carpeta: c.carpeta, rama: c.rama }]);
+    expect(s.copias.subidas).toEqual([]);
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')!;
+    expect(d).toMatchObject({ corridaId: c.id, estado: 'pendiente', opciones: [{ id: 'descartar', texto: 'Descartar', accion: 'cancelar_corrida' }] });
+    expect(d.titulo).toMatch(/Revisar la rama local de la corrida #1/);
+    expect(d.contexto).toContain(c.rama!);
+    expect(d.contexto).toContain(RUTA);
+    s.carriles.bombear();
+    expect(corrida(s).estado).toBe('esperando_aprobacion');
+  });
+
+  it('cuando Johan fusiona la rama en develop la corrida termina; si la borra, queda cancelada', async () => {
+    const { s } = await hastaLaRama();
+    await s.carriles.revisarRamasLocales();
+    expect(corrida(s).estado).toBe('esperando_aprobacion');
+
+    s.copias.estadoLocal = 'fusionada';
+    await s.carriles.revisarRamasLocales();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(corrida(s)).toMatchObject({ estado: 'terminada', limpia: true });
+    expect(s.copias.proyectos).toEqual(['local:tienda-local']);
+    expect(s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')).toMatchObject({ estado: 'cerrada', resultado: expect.stringMatching(/fusionaste/i) });
+    expect(s.copias.ramasLocalesBorradas).toEqual([]);
+
+    const otra = await hastaLaRama();
+    otra.s.copias.estadoLocal = 'borrada';
+    await otra.s.carriles.revisarRamasLocales();
+    expect(corrida(otra.s).estado).toBe('cancelada');
+    expect(otra.s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')).toMatchObject({ estado: 'cerrada' });
+  });
+
+  it('Descartar cancela la corrida y borra solo la rama que entregó', async () => {
+    const { s, repo } = await hastaLaRama();
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')!;
+    expect(await s.despachar(d.id, 'descartar')).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(corrida(s).estado).toBe('cancelada');
+    expect(s.copias.ramasLocalesBorradas).toEqual([{ repo, rama: corrida(s).rama }]);
+  });
+});
+
 describe('ayudas del trabajo', () => {
   it('reconoce los archivos de prueba', () => {
     expect(['src/a.test.ts', 'src/a.spec.tsx', 'tests/a.ts', 'src/__tests__/a.js', 'test/a.py'].every(esArchivoDePrueba)).toBe(true);

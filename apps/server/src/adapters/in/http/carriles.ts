@@ -16,6 +16,10 @@ export interface RutasCarriles {
   subirAdjunto(nombre: string, datos: Uint8Array): Promise<ArchivoAdjunto & { id: string }>;
   /** Los adjuntos del pedido por su id, revisados. */
   adjuntosDelPedido(ids: string[]): Promise<ArchivoAdjunto[]>;
+  /** Las carpetas locales registradas. */
+  carpetasLocales(): { repo: string; ruta: string }[];
+  /** Registra una carpeta del PC; ErrorCarriles si no sirve. */
+  agregarCarpetaLocal(ruta: string): Promise<{ repo: string; ruta: string }>;
 }
 
 const PANTALLA = /^pantalla-\d{1,2}\.png$/;
@@ -28,13 +32,26 @@ function errorDePeticion(issues: { path: PropertyKey[]; message: string }[], cue
   const campo = String(issues[0]?.path[0] ?? 'texto');
   const valor = (cuerpo as Record<string, unknown> | null)?.[campo];
   if (campo === 'carrilId') return `La oficina no reconoce el carril «${String(valor).slice(0, 40)}».`;
-  if (campo === 'repo') return 'El repositorio va como dueño/nombre.';
+  if (campo === 'repo') return 'El repositorio va como dueño/nombre (o una carpeta local registrada).';
   if (campo === 'modo') return 'El pedido no dice si es algo nuevo o un ajuste.';
   return 'Escribe qué necesitas (hasta 4000 caracteres).';
 }
 
 export function registrarRutasCarriles(api: FastifyInstance, carriles: RutasCarriles) {
   api.get('/api/repos', async () => ({ repos: carriles.repos() }));
+
+  // Carpetas locales: la ruta de un repositorio del PC de Johan (raíz con .git y develop).
+  api.get('/api/carpetas-locales', async () => ({ carpetas: carriles.carpetasLocales() }));
+  api.post('/api/carpetas-locales', async (req, reply) => {
+    const ruta = (req.body as { ruta?: unknown } | null)?.ruta;
+    if (typeof ruta !== 'string' || !ruta.trim() || ruta.length > 400) return reply.code(400).send({ error: 'Escribe la ruta completa de la carpeta.' });
+    try {
+      return reply.code(201).send({ carpeta: await carriles.agregarCarpetaLocal(ruta) });
+    } catch (e) {
+      if (e instanceof ErrorCarriles) return reply.code(e.status).send({ error: e.message });
+      throw e;
+    }
+  });
 
   api.get<{ Params: { id: string; archivo: string } }>('/api/corridas/:id/pantallas/:archivo', async (req, reply) => {
     const { id, archivo } = req.params;

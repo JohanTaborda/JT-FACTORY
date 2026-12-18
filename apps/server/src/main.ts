@@ -6,7 +6,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { crearCarriles } from './application/carriles/carriles';
 import { crearProyectos } from './application/proyectos';
-import { crearConsultas } from './application/consultar-metricas';
+import { AJUSTE_LOCALES, crearConsultas } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearAsistente } from './application/ia/asistente';
 import { crearMonitorClaude } from './application/ia/monitor-claude';
@@ -95,7 +95,12 @@ const sincronizarGithub = config.GITHUB_TOKEN
 // Carriles (fase 11): la cola, las copias de trabajo en CORRIDAS_DIR, el brief de Juan, los pasos
 // de las áreas con Docker y el PR con el token de los agentes.
 mkdirSync(config.carpetaSinRepo, { recursive: true });
-const copias = config.CORRIDAS_DIR ? crearCopiasGit({ dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN, tokenEscritura: config.GITHUB_TOKEN_AGENTES || undefined }) : null;
+const copias = config.CORRIDAS_DIR
+  ? crearCopiasGit({
+    dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN, tokenEscritura: config.GITHUB_TOKEN_AGENTES || undefined,
+    rutaLocal: (repo) => almacen.leerAjuste<Record<string, string>>(AJUSTE_LOCALES)?.[repo] ?? null,
+  })
+  : null;
 // Pantalla de Proyectos de Gerencia (fase 11, parte 4): una vista previa a la vez, en Docker, con
 // el modo de ejemplo del proyecto y sin tokens. Al arrancar se borra la que haya quedado de antes.
 const proyectos = crearProyectos({ ...deps, copias, vista: crearVistaPreviaDocker(), puerto: config.VISTA_PREVIA_PUERTO });
@@ -119,6 +124,9 @@ alCambiarPrs = (prs) => carriles.alCambiarPrs(prs);
 carriles.retomar();
 // Cada minuto se revisa la cola: el plan se renueva el lunes, vuelve el token o termina una corrida.
 const bombeo = setInterval(() => carriles.bombear(), 60_000);
+// Carpetas locales: si Johan ya fusionó (o borró) la rama que entregó una corrida.
+void carriles.revisarRamasLocales().catch(() => {});
+const ramasLocales = setInterval(() => void carriles.revisarRamasLocales().catch(() => {}), 5 * 60_000);
 const adminHash = config.ADMIN_PASSWORD_HASH;
 const salud = crearSalud({ almacen, version: config.version });
 const carpetaWeb = config.carpetaWeb && existsSync(config.carpetaWeb) ? config.carpetaWeb : undefined;
@@ -187,6 +195,7 @@ void monitorClaude.alArrancar()
 
 const cerrar = async () => {
   clearInterval(bombeo);
+  clearInterval(ramasLocales);
   detener();
   detenerTareas();
   await proyectos.limpiar();
