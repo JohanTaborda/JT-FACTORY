@@ -390,6 +390,8 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
   const pr = useMundo((s) => (d.prUrl ? s.prs.find((p) => p.url === d.prUrl) : undefined));
   const ciRojo = pr?.estado === 'abierto' && pr.ci === 'rojo';
   const [instruccion, setInstruccion] = useState<string | null>(null);
+  // La opción que lleva la instrucción ("Pedir cambios" en la spec, "Dar otra instrucción" en una corrida detenida).
+  const [opcionInstruccion, setOpcionInstruccion] = useState('instruccion');
   const [error, setError] = useState<string | null>(null);
   const sinServidor = useSinServidor();
   const resolver = (opcionId: string, texto?: string) => {
@@ -411,7 +413,9 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
     return (
       <Button key={o.id} size="sm" disabled={deshabilitada || !!pendiente || sinServidor}
         title={pendiente ? `Llega en la fase ${pendiente.fase}. ${pendiente.motivo}` : sinServidor ? SIN_SERVIDOR : titulo}
-        onClick={() => (d.tipo === 'reintentos_agotados' && o.accion === 'pedir_cambios' ? setInstruccion('') : resolver(o.id))}
+        onClick={() => {
+          if ((d.tipo === 'reintentos_agotados' || d.tipo === 'aprobar_spec') && o.accion === 'pedir_cambios') { setOpcionInstruccion(o.id); setInstruccion(''); } else resolver(o.id);
+        }}
         className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
         <span className="truncate">{o.texto}</span>
         {pendiente && <span className="shrink-0 text-[9.5px] font-normal whitespace-nowrap opacity-80">· fase {pendiente.fase}</span>}
@@ -424,8 +428,8 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
 
   let botones: ReactNode;
   if (d.tipo === 'revisar_pr' && d.prUrl) {
-    // Revisar PR: lo principal es verlo en GitHub; fusionar solo con el CI en verde y, en modo
-    // real, desde la fase 11 (el token de GitHub es de solo lectura hasta entonces).
+    // Revisar PR: lo principal es verlo en GitHub; fusionar (con el token de los agentes) solo con
+    // el CI en verde.
     const ciVerde = pr?.ci === 'verde';
     const motivo = ciVerde ? undefined : 'El CI no está en verde';
     const fusionar = d.opciones.filter((o) => o.accion === 'aprobar_paso');
@@ -439,6 +443,19 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
         <div className="flex gap-1.5">
           {resto.map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}
         </div>
+      </div>
+    );
+  } else if (d.tipo === 'aprobar_spec' && d.corridaId) {
+    // Aprobar spec: primero se lee la spec y el diseño (con las pantallas de Stitch). En Corrección,
+    // el error que documentó Martín (la tarjeta viene de Auditoría).
+    const corridaId = d.corridaId;
+    const correccion = d.areaOrigenId === 'auditoria';
+    botones = (
+      <div className="mt-2.5 space-y-1.5">
+        <Button size="sm" onClick={() => useUi.getState().abrirDocumento(corridaId)} className={cn('h-8 w-full text-[11.5px] font-semibold', SECUNDARIO)}>
+          <FileCheck2 /> {correccion ? 'Ver error documentado' : 'Ver spec y diseño'}
+        </Button>
+        <div className="flex gap-1.5">{d.opciones.map((o, i) => opcion(o, claseDe(o, i)))}</div>
       </div>
     );
   } else if (d.items) {
@@ -504,11 +521,11 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
       {instruccion !== null ? (
         <div className="mt-2.5 space-y-1.5">
           <Textarea autoFocus value={instruccion} onChange={(e) => setInstruccion(e.target.value)} rows={2}
-            placeholder="Ej.: guarda el historial en una tabla aparte y no toques la existente."
+            placeholder={d.tipo === 'aprobar_spec' ? 'Ej.: agrega la talla del producto y quita el carrusel de fotos.' : 'Ej.: guarda el historial en una tabla aparte y no toques la existente.'}
             className="min-h-0 resize-none border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
           <div className="flex gap-1.5">
             <Button size="sm" disabled={!instruccion.trim() || sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
-              onClick={() => resolver('instruccion', instruccion.trim())}
+              onClick={() => resolver(opcionInstruccion, instruccion.trim())}
               className={cn('h-8 flex-1 text-[11.5px] font-semibold', PRINCIPAL)}><Send /> Enviar instrucción</Button>
             <Button size="sm" onClick={() => setInstruccion(null)} className={cn('h-8 text-[11.5px]', SECUNDARIO)}>Volver</Button>
           </div>

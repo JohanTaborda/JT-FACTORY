@@ -1,8 +1,8 @@
 // Dibujos especiales de algunas pizarras y pantallas (sección "Decoración por área"): kanban de
 // Producto y Diseño, de Calidad y de RevOps a partir de las corridas, diagrama de arquitectura,
 // ritmo de entregas y costos de la fábrica. Todo sale de datos reales (en la Etapa A, de ejemplo).
-import type { Corrida, Hallazgo, Peticion, PullRequest, SemanaEntregas } from '@jt/shared';
-import { ahora, lunesDe } from '@jt/shared';
+import type { Corrida, EstadoVistaPrevia, Hallazgo, Peticion, ProyectoLocal, PullRequest, SemanaEntregas } from '@jt/shared';
+import { ahora, lunesDe, nombreDeRepo } from '@jt/shared';
 import { nombrePaso, numeroCorrida, pasoDe, rutaDe } from '@/carriles';
 import { recortar, rectRedondo, textoAjustado } from './lienzo';
 
@@ -129,6 +129,54 @@ export function dibujarRitmo(ctx: Ctx, w: number, h: number, titulo: string, sem
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 4;
   ctx.stroke();
+}
+
+const ETIQUETA_VISTA: Record<EstadoVistaPrevia['estado'], string> = {
+  apagada: '', arrancando: 'Arrancando', lista: 'Abierto', error: 'Con error', sin_modo: 'Sin ejemplo',
+};
+
+/** Las filas de la pantalla de Proyectos: cada proyecto con su estado, y el abierto resaltado. */
+export function filasProyectos(proyectos: ProyectoLocal[], vista: EstadoVistaPrevia) {
+  return proyectos.map((p) => {
+    const nombre = nombreDeRepo(p.repo);
+    const activo = p.id === vista.proyectoId && vista.estado !== 'apagada';
+    const etiqueta = activo ? ETIQUETA_VISTA[vista.estado]
+      : p.tipo === 'corrida' ? 'Por revisar'
+        : !p.enCarpeta ? 'En GitHub'
+          : p.modoEjemplo ? 'Listo' : 'Sin ejemplo';
+    return { texto: p.tipo === 'corrida' ? `PR #${p.prNumero} · ${nombre}` : nombre, etiqueta, activo };
+  });
+}
+
+/** Pantalla de Proyectos de Gerencia: la lista con el proyecto abierto resaltado. */
+export function dibujarProyectos(ctx: Ctx, w: number, h: number, titulo: string, proyectos: ProyectoLocal[], vista: EstadoVistaPrevia) {
+  ctx.fillStyle = '#16191f';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#ffffff';
+  textoAjustado(ctx, titulo, 30, 64, w - 60, 700, 44);
+  const filas = filasProyectos(proyectos, vista);
+  if (!filas.length) {
+    ctx.fillStyle = '#9aa1ad';
+    ctx.font = '500 28px Inter, sans-serif';
+    ctx.fillText('Sin proyectos todavía', 30, 130);
+    return;
+  }
+  filas.slice(0, 5).forEach((f, i) => {
+    const y = 120 + i * 88;
+    ctx.fillStyle = f.activo ? '#2f3a4f' : '#232833';
+    rectRedondo(ctx, 24, y - 50, w - 48, 72, 12);
+    ctx.fill();
+    const anchoEt = 200;
+    ctx.fillStyle = f.activo ? '#ffffff' : '#d6dae2';
+    ctx.font = (f.activo ? '700' : '500') + ' 30px Inter, sans-serif';
+    ctx.fillText(recortar(ctx, f.texto, w - 120 - anchoEt), 44, y - 4);
+    ctx.fillStyle = f.activo ? (f.etiqueta === 'Con error' ? '#9a3b1f' : '#1f7a4d') : '#3a404c';
+    rectRedondo(ctx, w - 44 - anchoEt, y - 38, anchoEt, 48, 10);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 26px Inter, sans-serif';
+    ctx.fillText(recortar(ctx, f.etiqueta, anchoEt - 24), w - 32 - anchoEt, y - 5);
+  });
 }
 
 /**

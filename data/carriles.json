@@ -2,8 +2,8 @@
   {
     "id": "nueva_funcion",
     "nombre": "Nueva función",
-    "topeSemanal": 3,
     "maxOpcionales": 2,
+    "pasosOpcionales": true,
     "pasos": [
       {
         "id": "nf-brief",
@@ -16,7 +16,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "nf-demanda",
@@ -29,7 +30,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Se quita solo si es un pedido de un cliente y el contexto ya está claro"
+        "cuando": "Se quita solo si es un pedido de un cliente y el contexto ya está claro",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-spec",
@@ -41,7 +45,8 @@
           "Write"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "nf-diseno",
@@ -53,7 +58,8 @@
           "Write"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 40
       },
       {
         "id": "nf-voz",
@@ -65,7 +71,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)"
+        "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-metrica",
@@ -78,7 +87,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando hay que medir si el resultado resolvió el problema (consultivo)"
+        "cuando": "Sumar cuando hay que medir si el resultado resolvió el problema (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-legal",
@@ -90,7 +102,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)"
+        "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "nf-aprob-spec",
@@ -99,7 +114,8 @@
         "modelo": "sonnet",
         "herramientas": [],
         "requiereAprobacion": true,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "nf-pruebas",
@@ -115,7 +131,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 60
       },
       {
         "id": "nf-plan",
@@ -129,7 +146,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "nf-datos",
@@ -146,7 +164,9 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando el cambio crea o modifica tablas, colecciones, índices o reglas de Firebase (técnico)"
+        "cuando": "Se quita si el plan de Asley no toca la base de datos ni las reglas de Firebase (técnico)",
+        "clase": "tecnico",
+        "maxTurnos": 80
       },
       {
         "id": "nf-backend",
@@ -162,7 +182,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 80
       },
       {
         "id": "nf-frontend",
@@ -178,7 +199,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 80
       },
       {
         "id": "nf-revision",
@@ -192,7 +214,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 40
       },
       {
         "id": "nf-suite",
@@ -204,7 +227,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 40
       },
       {
         "id": "nf-seguridad",
@@ -218,7 +242,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 40
       },
       {
         "id": "nf-pr",
@@ -230,7 +255,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 15
       },
       {
         "id": "nf-fusion",
@@ -239,15 +265,17 @@
         "modelo": "sonnet",
         "herramientas": [],
         "requiereAprobacion": true,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       }
-    ]
+    ],
+    "maxTokensCorrida": 1200000
   },
   {
     "id": "ajuste",
     "nombre": "Ajuste",
-    "topeSemanal": 5,
     "maxOpcionales": 2,
+    "pasosOpcionales": true,
     "pasos": [
       {
         "id": "aj-brief",
@@ -260,7 +288,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "aj-voz",
@@ -272,7 +301,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)"
+        "cuando": "Sumar cuando Johan adjunta quejas, tickets o comentarios de clientes (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "aj-spec",
@@ -284,7 +316,8 @@
           "Write"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "aj-diseno",
@@ -297,7 +330,9 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando el cambio modifica una pantalla o un flujo (técnico)"
+        "cuando": "Sumar cuando el cambio modifica una pantalla o un flujo (técnico)",
+        "clase": "tecnico",
+        "maxTurnos": 30
       },
       {
         "id": "aj-legal",
@@ -309,7 +344,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)"
+        "cuando": "Sumar cuando toca datos personales o de salud, licencias, contratos o términos (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "aj-datos",
@@ -326,7 +364,9 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando el cambio toca la base de datos o reglas de Firebase (técnico)"
+        "cuando": "Sumar cuando el cambio toca la base de datos o reglas de Firebase (técnico)",
+        "clase": "tecnico",
+        "maxTurnos": 80
       },
       {
         "id": "aj-impl",
@@ -342,7 +382,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 80
       },
       {
         "id": "aj-revision",
@@ -356,7 +397,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 40
       },
       {
         "id": "aj-suite",
@@ -368,7 +410,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 40
       },
       {
         "id": "aj-seguridad",
@@ -383,7 +426,9 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando toca inicio de sesión, permisos, pagos, datos sensibles o reglas de Firebase (técnico)"
+        "cuando": "Sumar cuando toca inicio de sesión, permisos, pagos, datos sensibles o reglas de Firebase (técnico)",
+        "clase": "tecnico",
+        "maxTurnos": 30
       },
       {
         "id": "aj-pr",
@@ -395,7 +440,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 15
       },
       {
         "id": "aj-fusion",
@@ -404,16 +450,32 @@
         "modelo": "sonnet",
         "herramientas": [],
         "requiereAprobacion": true,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       }
-    ]
+    ],
+    "maxTokensCorrida": 600000
   },
   {
     "id": "correccion",
     "nombre": "Corrección",
-    "topeSemanal": 5,
     "maxOpcionales": 2,
+    "pasosOpcionales": true,
     "pasos": [
+      {
+        "id": "co-brief",
+        "areaId": "gerencia",
+        "agenteId": "juan",
+        "modelo": "sonnet",
+        "herramientas": [
+          "Read",
+          "Grep",
+          "Glob"
+        ],
+        "requiereAprobacion": false,
+        "obligatorio": true,
+        "maxTurnos": 30
+      },
       {
         "id": "co-hallazgo",
         "areaId": "auditoria",
@@ -425,7 +487,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "co-aprob",
@@ -434,7 +497,8 @@
         "modelo": "sonnet",
         "herramientas": [],
         "requiereAprobacion": true,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "co-voz",
@@ -446,7 +510,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando hay quejas o tickets de clientes sobre el error (consultivo)"
+        "cuando": "Sumar cuando hay quejas o tickets de clientes sobre el error (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "co-prueba",
@@ -462,7 +529,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "co-datos",
@@ -479,7 +547,9 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando la corrección toca la base de datos (técnico)"
+        "cuando": "Sumar cuando la corrección toca la base de datos (técnico)",
+        "clase": "tecnico",
+        "maxTurnos": 80
       },
       {
         "id": "co-fix",
@@ -495,7 +565,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 80
       },
       {
         "id": "co-suite",
@@ -507,7 +578,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 40
       },
       {
         "id": "co-seguridad",
@@ -522,7 +594,9 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando el error toca permisos, pagos o datos sensibles (técnico)"
+        "cuando": "Sumar cuando el error toca permisos, pagos o datos sensibles (técnico)",
+        "clase": "tecnico",
+        "maxTurnos": 30
       },
       {
         "id": "co-pr",
@@ -534,7 +608,8 @@
           "Bash"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 15
       },
       {
         "id": "co-fusion",
@@ -543,14 +618,15 @@
         "modelo": "sonnet",
         "herramientas": [],
         "requiereAprobacion": true,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       }
-    ]
+    ],
+    "maxTokensCorrida": 600000
   },
   {
     "id": "investigar",
     "nombre": "Investigar",
-    "topeSemanal": 5,
     "maxOpcionales": 2,
     "pasos": [
       {
@@ -564,7 +640,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "in-informe",
@@ -576,14 +653,17 @@
           "WebFetch"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30,
+        "activo": false
       }
-    ]
+    ],
+    "maxTokensCorrida": 1500000,
+    "activo": false
   },
   {
     "id": "campana",
     "nombre": "Campaña",
-    "topeSemanal": 2,
     "maxOpcionales": 2,
     "pasos": [
       {
@@ -597,7 +677,8 @@
           "Glob"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       },
       {
         "id": "ca-propuesta",
@@ -609,7 +690,9 @@
           "Write"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-metrica",
@@ -621,7 +704,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando hay que medir el resultado de la campaña (consultivo)"
+        "cuando": "Sumar cuando hay que medir el resultado de la campaña (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-legal",
@@ -633,7 +719,10 @@
         ],
         "requiereAprobacion": false,
         "obligatorio": false,
-        "cuando": "Sumar cuando la campaña usa datos personales o promete condiciones (consultivo)"
+        "cuando": "Sumar cuando la campaña usa datos personales o promete condiciones (consultivo)",
+        "clase": "consultivo",
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-costo",
@@ -644,7 +733,9 @@
           "Read"
         ],
         "requiereAprobacion": false,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30,
+        "activo": false
       },
       {
         "id": "ca-aprob",
@@ -653,8 +744,11 @@
         "modelo": "sonnet",
         "herramientas": [],
         "requiereAprobacion": true,
-        "obligatorio": true
+        "obligatorio": true,
+        "maxTurnos": 30
       }
-    ]
+    ],
+    "maxTokensCorrida": 1000000,
+    "activo": false
   }
 ]

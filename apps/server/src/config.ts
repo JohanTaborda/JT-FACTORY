@@ -1,12 +1,12 @@
 // Configuración del servidor: lee el .env (el de FABRICA_ENV_FILE en el servidor, o apps/server/.env
 // en el PC), sin sobrescribir lo que ya esté en el entorno, y valida cada variable con Zod. Los
 // valores nunca se imprimen. También carga de data/ los
-// umbrales, los costos, los modelos por uso, los prompts y el elenco con IA.
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+// umbrales, los costos, los modelos por uso, los prompts, los carriles y el elenco con IA.
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import type { Alertas, AreaId, ConfigModelos, Costos } from '@jt/shared';
+import type { Alertas, AreaId, Carril, ConfigModelos, Costos } from '@jt/shared';
 import type { PersonajeIA } from './application/ia/asistente';
 
 const RAIZ_SERVIDOR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,6 +23,10 @@ const esquema = z.object({
   ADMIN_PASSWORD_HASH: z.string().startsWith('scrypt$', 'ADMIN_PASSWORD_HASH debe ser el hash de `pnpm crear-hash` (ejecútalo desde apps/server).'),
   GITHUB_TOKEN: z.string().default(''),
   GITHUB_WEBHOOK_SECRET: z.string().default(''),
+  /** Token de escritura de los agentes (fase 11): sube la rama de la corrida, abre y fusiona su PR. */
+  GITHUB_TOKEN_AGENTES: z.string().default(''),
+  /** Clave de Stitch (Google) para las pantallas del diseño de Carolina; vacía, el diseño va solo en texto. */
+  STITCH_API_KEY: z.string().default(''),
   /** Repositorios que se siguen (dueño/nombre, separados por coma). Sin valor, todos los que ve el token. */
   GITHUB_REPOS: z.string().default('')
     .transform((s) => s.split(',').map((r) => r.trim()).filter(Boolean))
@@ -38,9 +42,14 @@ const esquema = z.object({
   /** Aviso de vida a Healthchecks.io cada 5 minutos; sin la variable no se envía nada. */
   HEALTHCHECK_URL: z.url({ protocol: /^https$/, error: 'HEALTHCHECK_URL debe ser la URL https que da Healthchecks.io.' }).optional(),
   DIR_RESPALDOS: z.string().optional(),
+  /** Carpeta de las copias de trabajo de las corridas (fase 11): una por proyecto y, dentro, una por corrida. */
+  CORRIDAS_DIR: z.string().refine(isAbsolute, 'CORRIDAS_DIR debe ser una ruta absoluta (por ejemplo, C:\Users\Johan\fabrica-corridas).').optional(),
+  /** Puerto del PC (solo 127.0.0.1) donde se ve la vista previa de la pantalla de Proyectos. */
+  VISTA_PREVIA_PUERTO: z.coerce.number({ error: 'VISTA_PREVIA_PUERTO debe ser un número de puerto.' }).int().min(1024).max(65535).default(5180),
   /** Carpeta de Claude Code de la fábrica en el servidor (la define el servicio de systemd). */
   CLAUDE_CONFIG_DIR: z.string().optional(),
 }).refine((c) => c.PUERTO_WEBHOOKS !== c.PORT, { path: ['PUERTO_WEBHOOKS'], message: 'PUERTO_WEBHOOKS debe ser distinto de PORT.' })
+  .refine((c) => c.VISTA_PREVIA_PUERTO !== c.PORT && c.VISTA_PREVIA_PUERTO !== c.PUERTO_WEBHOOKS, { path: ['VISTA_PREVIA_PUERTO'], message: 'VISTA_PREVIA_PUERTO debe ser distinto de PORT y de PUERTO_WEBHOOKS.' })
   .transform((c) => ({ ...c, DIR_RESPALDOS: c.DIR_RESPALDOS ?? (c.NODE_ENV === 'production' ? RESPALDOS_PRODUCCION : resolve(DATA, 'respaldos')) }));
 
 export type Entorno = z.infer<typeof esquema>;
@@ -69,6 +78,18 @@ export type Config = Entorno & {
   modelos: ConfigModelos;
   /** Prompt base de conversación (data/prompts/base-conversacion.txt). */
   promptBase: string;
+  /** Prompt base de trabajo de los carriles (data/prompts/base-trabajo.txt). */
+  promptTrabajo: string;
+  /** Instrucciones del paso del brief de Juan (data/prompts/pasos/brief.txt). */
+  instruccionesBrief: string;
+  /** Instrucciones de los demás pasos (data/prompts/pasos/<nombre>.txt), por nombre (spec, impl-prueba…). */
+  instruccionesPasos: Record<string, string>;
+  /** Los carriles con sus pasos (data/carriles.json). */
+  carriles: Carril[];
+  /** Carpeta vacía donde trabaja un paso sin repositorio (data/trabajo). */
+  carpetaSinRepo: string;
+  /** Archivos de las corridas que no van al repositorio (las imágenes del diseño): data/corridas. */
+  carpetaCorridas: string;
   /** Juan, los coordinadores y los especialistas, con su perfil (data/prompts/perfiles/). */
   personajesIA: Record<string, PersonajeIA>;
   /** Coordinador de cada área (data/areas.json); Gerencia no tiene, así que va Juan. */
@@ -109,6 +130,13 @@ export function cargarConfig(): Config {
     costos: json<Costos>('costos.json'),
     modelos: json<ConfigModelos>('modelos.json'),
     promptBase: texto('prompts/base-conversacion.txt'),
+    promptTrabajo: texto('prompts/base-trabajo.txt'),
+    instruccionesBrief: texto('prompts/pasos/brief.txt'),
+    instruccionesPasos: Object.fromEntries(readdirSync(resolve(DATA, 'prompts/pasos')).filter((n) => n.endsWith('.txt'))
+      .map((n) => [n.replace(/.txt$/, ''), texto(`prompts/pasos/${n}`)])),
+    carriles: json<Carril[]>('carriles.json'),
+    carpetaSinRepo: resolve(DATA, 'trabajo'),
+    carpetaCorridas: resolve(DATA, 'corridas'),
     personajesIA,
     coordinadores,
     apiKeyAnthropic: !!process.env.ANTHROPIC_API_KEY,

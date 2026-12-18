@@ -2,13 +2,23 @@
 // webhooks, los respaldos, Healthchecks y las tareas periódicas) con los casos de uso. Es el único
 // lugar que conoce a todos.
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { crearConsultas } from './application/consultar-metricas';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { crearCarriles } from './application/carriles/carriles';
+import { crearProyectos } from './application/proyectos';
+import { AJUSTE_LOCALES, crearConsultas } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearAsistente } from './application/ia/asistente';
 import { crearMonitorClaude } from './application/ia/monitor-claude';
 import { crearMonitorGithub } from './application/monitor-github';
-import { crearProcesarEventoPr } from './application/procesar-evento-pr';
+import { crearProcesarEventoPr, type ProcesarEventoPr } from './application/procesar-evento-pr';
+import { crearContenedorDocker, crearVistaPreviaDocker } from './adapters/out/docker/docker';
+import { crearPrsGithub } from './adapters/out/github/prs';
+import { crearStitch } from './adapters/out/stitch/stitch';
+import { crearArchivosCorrida } from './adapters/out/archivos/disco';
+import { crearAdjuntos } from './adapters/out/archivos/adjuntos';
+import { crearImportadorZip } from './adapters/out/archivos/zip';
+import type { PullRequest } from '@jt/shared';
 import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRespaldarBase } from './application/respaldar-base';
 import { crearRevisarAlertas } from './application/revisar-alertas';
@@ -25,6 +35,7 @@ import { crearAvisoHealthchecks } from './adapters/out/healthchecks/healthchecks
 import { relojReal } from './adapters/out/reloj';
 import { crearRespaldosEnCarpeta } from './adapters/out/respaldos/carpeta';
 import { crearAlmacenSqlite } from './adapters/out/sqlite/almacen';
+import { crearCopiasGit } from './adapters/out/copias/git';
 import { TiempoRealWs } from './adapters/out/ws/tiempo-real';
 import { cargarConfig } from './config';
 
@@ -47,7 +58,14 @@ const deps = {
   almacen, publicador: tiempoReal, reloj: relojReal, alertas: config.alertas, nuevoId: randomUUID,
   coordinadorDe: (areaId: keyof typeof coordinadores) => coordinadores[areaId] ?? null,
 };
-const procesar = crearProcesarEventoPr(deps);
+// Cada cambio de PR pasa por el motor y, después, por los carriles (el PR de una corrida la cierra).
+const procesarMotor = crearProcesarEventoPr(deps);
+let alCambiarPrs: (prs: PullRequest[]) => void = () => {};
+const procesar: ProcesarEventoPr = (evento, opciones) => {
+  const cambios = procesarMotor(evento, opciones);
+  if (cambios.prs.length) alCambiarPrs(cambios.prs);
+  return cambios;
+};
 // Los repositorios que se siguen (GITHUB_REPOS limita los que ve el token); los webhooks de los demás se ignoran.
 const seguimiento = crearSeguimientoRepos(deps);
 const recibirAviso = crearRecibirAvisoGithub({ procesar, seguimiento });
@@ -67,13 +85,57 @@ const asistente = crearAsistente({
   monitor: monitorClaude, alCambiarAcceso: revisarAlertas,
 });
 asistente.alArrancar();
+
+const sincronizarGithub = config.GITHUB_TOKEN
+  ? crearSincronizarGithub({
+    git: crearGitGithub(config.GITHUB_TOKEN, config.SESSION_SECRET), almacen, reloj: relojReal, procesar, monitor,
+    seguimiento, lista: config.GITHUB_REPOS,
+  })
+  : null;
+
+// Carriles (fase 11): la cola, las copias de trabajo en CORRIDAS_DIR, el brief de Juan, los pasos
+// de las áreas con Docker y el PR con el token de los agentes.
+mkdirSync(config.carpetaSinRepo, { recursive: true });
+const copias = config.CORRIDAS_DIR
+  ? crearCopiasGit({
+    dir: config.CORRIDAS_DIR, token: config.GITHUB_TOKEN, tokenEscritura: config.GITHUB_TOKEN_AGENTES || undefined,
+    rutaLocal: (repo) => almacen.leerAjuste<Record<string, string>>(AJUSTE_LOCALES)?.[repo] ?? null,
+  })
+  : null;
+// Pantalla de Proyectos de Gerencia (fase 11, parte 4): una vista previa a la vez, en Docker, con
+// el modo de ejemplo del proyecto y sin tokens. Al arrancar se borra la que haya quedado de antes.
+const proyectos = crearProyectos({ ...deps, copias, vista: crearVistaPreviaDocker(), puerto: config.VISTA_PREVIA_PUERTO });
+void proyectos.limpiar();
+const carriles = crearCarriles({
+  ...deps, ia, monitor: monitorClaude, modelos: config.modelos, personajes: config.personajesIA, carriles: config.carriles,
+  copias,
+  contenedor: crearContenedorDocker(),
+  prs: config.GITHUB_TOKEN_AGENTES ? crearPrsGithub(config.GITHUB_TOKEN_AGENTES) : null,
+  stitch: config.STITCH_API_KEY ? crearStitch({ clave: config.STITCH_API_KEY }) : null,
+  archivos: crearArchivosCorrida(config.carpetaCorridas),
+  adjuntos: crearAdjuntos(join(config.carpetaCorridas, 'adjuntos')),
+  importador: crearImportadorZip(),
+  promptTrabajo: config.promptTrabajo, instruccionesBrief: config.instruccionesBrief, instruccionesPasos: config.instruccionesPasos,
+  carpetaSinRepo: config.carpetaSinRepo,
+  alCambiarAcceso: revisarAlertas,
+  sincronizar: () => { void sincronizarGithub?.().catch(() => {}); },
+  procesarPr: (pr) => procesar({ tipo: 'pr', pr }),
+  antesDeLimpiar: (corridaId) => proyectos.alLimpiarCorrida(corridaId),
+});
+alCambiarPrs = (prs) => carriles.alCambiarPrs(prs);
+carriles.retomar();
+// Cada minuto se revisa la cola: el plan se renueva el lunes, vuelve el token o termina una corrida.
+const bombeo = setInterval(() => carriles.bombear(), 60_000);
+// Carpetas locales: si Johan ya fusionó (o borró) la rama que entregó una corrida.
+void carriles.revisarRamasLocales().catch(() => {});
+const ramasLocales = setInterval(() => void carriles.revisarRamasLocales().catch(() => {}), 5 * 60_000);
 const adminHash = config.ADMIN_PASSWORD_HASH;
 const salud = crearSalud({ almacen, version: config.version });
 const carpetaWeb = config.carpetaWeb && existsSync(config.carpetaWeb) ? config.carpetaWeb : undefined;
 
 const { app } = crearServidor({
-  consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos, servidor: monitor.servidor }),
-  despacharDecision: crearDespacharDecision(deps),
+  consultas: crearConsultas({ almacen, reloj: relojReal, alertas: config.alertas, costos: config.costos, servidor: monitor.servidor, ahora: carriles.ahora }),
+  despacharDecision: crearDespacharDecision({ ...deps, acciones: carriles.acciones }),
   iniciarSesion: crearIniciarSesion({ reloj: relojReal, verificar: (c) => verificarHash(c, adminHash) }),
   procesarEventoGithub: recibirAviso,
   secretoSesion: config.SESSION_SECRET,
@@ -90,14 +152,13 @@ const { app } = crearServidor({
       return servidor;
     },
   },
+  carriles,
+  proyectos,
   log: true,
 });
-const detener = config.GITHUB_TOKEN
+const detener = sincronizarGithub
   ? iniciarScheduler({
-    sincronizar: crearSincronizarGithub({
-      git: crearGitGithub(config.GITHUB_TOKEN, config.SESSION_SECRET), almacen, reloj: relojReal, procesar, monitor,
-      seguimiento, lista: config.GITHUB_REPOS,
-    }),
+    sincronizar: sincronizarGithub,
     revisarAlertas,
     avisar: (m) => app.log.warn(m),
   })
@@ -124,6 +185,9 @@ const detenerTareas = iniciarTareasServidor({
   avisar: (m) => app.log.warn(m),
 });
 if (!config.HEALTHCHECK_URL) app.log.info('Aviso de vida desactivado (falta HEALTHCHECK_URL).');
+if (!config.CORRIDAS_DIR) app.log.warn('Falta CORRIDAS_DIR en el .env: los pedidos con repositorio no se aceptan.');
+if (!config.STITCH_API_KEY) app.log.warn('Falta STITCH_API_KEY en el .env: el diseño de Carolina va solo en texto, sin pantallas de Stitch.');
+if (!config.GITHUB_TOKEN_AGENTES) app.log.warn('Falta GITHUB_TOKEN_AGENTES en el .env: las corridas se detienen antes de abrir el PR.');
 
 // La conexión con Claude se comprueba al arrancar solo si la última verificación tiene más de
 // 12 horas (tsx watch reinicia con cada cambio y cada verificación es una llamada).
@@ -132,8 +196,11 @@ void monitorClaude.alArrancar()
   .catch((e) => app.log.warn(`Claude: no se pudo verificar la conexión (${e instanceof Error ? e.message : String(e)}).`));
 
 const cerrar = async () => {
+  clearInterval(bombeo);
+  clearInterval(ramasLocales);
   detener();
   detenerTareas();
+  await proyectos.limpiar();
   await Promise.all([app.close(), webhooks.close()]);
   almacen.cerrar();
   process.exit(0);

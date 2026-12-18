@@ -11,6 +11,7 @@ import { armarContexto, lineasDelArea } from '../../domain/ia/contexto';
 import { formatearHistorial, ventanaHistorial } from '../../domain/ia/historial';
 import { historialJunta } from '../../domain/ia/juntas';
 import { armarResumenJunta, consolidarJunta, contextoPreguntasJunta, decisionDeJunta, historialJuntas, hitoJunta, memoriasDeJunta, pedidoResumenJunta } from '../../domain/ia/juntas';
+import { extraerJson } from '../../domain/ia/json';
 import { memoriasDeResumen, seleccionarMemorias } from '../../domain/ia/memorias';
 import { armarSistema, caracteresDe, sistemaRevision } from '../../domain/ia/prompt';
 import { FUENTES_PENDIENTES } from '../../domain/office/metrics';
@@ -62,14 +63,6 @@ const JSON_OPINION = 'Responde solo con un objeto JSON corto, sin texto antes ni
 const JSON_MATIZ = ' Johan agregó un matiz en <matiz_de_johan>: responde primero ese matiz en "respuestaAlMatiz", en 2 o 3 frases.';
 const REINTENTO_OPINION = 'Hazla más corta: como máximo 3 razones y 3 riesgos de una frase cada uno y una recomendación corta, '
   + 'sin las marcas SUPUESTO, PROPUESTA ni PREGUNTA PARA JOHAN (los supuestos van en "supuestos").';
-
-/** El primer objeto JSON de un texto (la respuesta puede venir entre ```json … ```). */
-function extraerJson(texto: string): unknown {
-  const inicio = texto.indexOf('{');
-  const fin = texto.lastIndexOf('}');
-  if (inicio < 0 || fin <= inicio) return null;
-  try { return JSON.parse(texto.slice(inicio, fin + 1)); } catch { return null; }
-}
 
 /** Eventos de un mensaje a la junta, para el streaming. */
 export interface OpcionesMensajeJunta {

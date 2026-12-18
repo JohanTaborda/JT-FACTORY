@@ -21,3 +21,13 @@ export interface PuertoGit {
   /** Huella del token (nunca el token) y su vencimiento según la última respuesta de GitHub. */
   token(): { huella: string; vence?: string };
 }
+
+/** PRs de las corridas, con el token de escritura de los agentes (GITHUB_TOKEN_AGENTES). */
+export interface PuertoPrs {
+  /** Abre el PR de la rama hacia base (develop). Si ya existe uno abierto, devuelve ese. */
+  crear(o: { repo: string; rama: string; base: string; titulo: string; cuerpo: string }): Promise<{ numero: number; url: string }>;
+  /** Fusiona el PR (merge commit); con sha, solo si el PR sigue en ese commit. */
+  fusionar(repo: string, numero: number, sha?: string): Promise<void>;
+  /** Borra la rama remota de una corrida cerrada (nunca main ni develop). */
+  borrarRama(repo: string, rama: string): Promise<void>;
+}

@@ -14,6 +14,7 @@ import { MeetingMenu } from './MeetingMenu';
 import { MeetingPanel } from './MeetingPanel';
 import { TableroDialog } from './TableroDialog';
 import { BriefDialog } from './BriefDialog';
+import { DocumentoDialog } from './DocumentoDialog';
 import { DetalleContador } from './DetalleContador';
 import { JuntaDialog } from './HistorialJuntas';
 import { ConversacionDialog } from './ConversacionDialog';
@@ -105,6 +106,7 @@ export function Interfaz() {
         <MeetingMenu />
         <TableroDialog />
         <BriefDialog />
+        <DocumentoDialog />
         <DetalleContador />
         <JuntaDialog />
         <ConversacionDialog />

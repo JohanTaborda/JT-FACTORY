@@ -47,7 +47,7 @@ describe('caso de uso: revisar las alertas', () => {
     expect(s.publicador.mensajes).toEqual([]);
   });
 
-  it('PRs estancados: archivada no vuelve al reiniciar ni en la siguiente consulta; vuelve si otro PR pasa el umbral', () => {
+  it('PRs estancados: archivada no vuelve al reiniciar ni en la siguiente consulta; vuelve si otro PR pasa el umbral', async () => {
     const almacen = new AlmacenMemoria();
     const s = arrancar(almacen);
     s.procesar({ tipo: 'pr', pr: viejo(1) }, { inicial: true });
@@ -56,7 +56,7 @@ describe('caso de uso: revisar las alertas', () => {
     const alerta = pendientes(almacen, 'prs_estancados')[0];
     expect(alerta.enlaces).toHaveLength(2);
 
-    expect(s.despachar(alerta.id, 'archivar')).toEqual({ ok: true });
+    expect(await s.despachar(alerta.id, 'archivar')).toEqual({ ok: true });
     s.revisar();
     expect(pendientes(almacen, 'prs_estancados')).toEqual([]);
 
@@ -72,24 +72,24 @@ describe('caso de uso: revisar las alertas', () => {
     expect(pendientes(almacen, 'prs_estancados')).toHaveLength(1);
   });
 
-  it('PRs estancados: "Ya la atendí" la deja resuelta en el historial con la acción ejecutada', () => {
+  it('PRs estancados: "Ya la atendí" la deja resuelta en el historial con la acción ejecutada', async () => {
     const almacen = new AlmacenMemoria();
     const s = arrancar(almacen);
     s.procesar({ tipo: 'pr', pr: viejo(1) }, { inicial: true });
     s.revisar();
     const alerta = pendientes(almacen, 'prs_estancados')[0];
-    expect(s.despachar(alerta.id, 'atender')).toEqual({ ok: true });
+    expect(await s.despachar(alerta.id, 'atender')).toEqual({ ok: true });
     expect(almacen.leerHistorial(10)[0]).toMatchObject({ id: alerta.id, estado: 'resuelta', eleccion: 'atender', resultado: 'Atendida por Johan.' });
   });
 
-  it('token inválido: la alerta llega en cuanto se sabe, y archivada no vuelve aunque el servidor se reinicie con el mismo token', () => {
+  it('token inválido: la alerta llega en cuanto se sabe, y archivada no vuelve aunque el servidor se reinicie con el mismo token', async () => {
     const almacen = new AlmacenMemoria();
     const s = arrancar(almacen);
     s.monitor.actualizar({ estado: 'invalido', huella: 'h1' });
     s.revisar();
     const alerta = pendientes(almacen, 'token_github_acceso')[0];
     expect(alerta).toMatchObject({ prioridad: 'urgente' });
-    expect(s.despachar(alerta.id, 'archivar')).toEqual({ ok: true });
+    expect(await s.despachar(alerta.id, 'archivar')).toEqual({ ok: true });
 
     const otra = arrancar(almacen, undefined, 'r');
     otra.monitor.actualizar({ estado: 'invalido', huella: 'h1' });

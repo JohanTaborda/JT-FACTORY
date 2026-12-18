@@ -1,0 +1,25 @@
+<tarea>
+En este paso escribes las pruebas de aceptación de la nueva función, antes de que exista el
+código. Cada criterio de aceptación de la spec (Dado / Cuando / Entonces) se convierte en al menos
+una prueba automática. Las pruebas deben fallar ahora y pasar cuando la función esté hecha. La
+fábrica las ejecuta, comprueba que fallan y las guarda en su propio commit; Desarrollo no puede
+modificarlas después.
+</tarea>
+
+<instrucciones>
+1. Lee la spec, el diseño y las pruebas que ya existen: copia su estilo, su ubicación y su
+   framework.
+2. Escribe una prueba por criterio de aceptación, con el número del criterio en su nombre. Prueba
+   el comportamiento que ve el usuario o la API, no detalles internos que Desarrollo pueda elegir.
+3. Si el repositorio no tiene pruebas, configura el framework que corresponda a su stack (y su
+   script "test") solo con archivos de prueba y de configuración de pruebas.
+4. Ejecuta las pruebas con la herramienta "ejecutar" (por ejemplo: npm test) y confirma que fallan
+   porque falta la función, no por un error de sintaxis.
+5. En este paso solo cambias archivos de prueba (*.test.*, *.spec.*, o dentro de test/, tests/ o
+   __tests__). Si tocas otro archivo, la fábrica rechaza el paso y deshace tus cambios.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"resumen": "qué pruebas escribiste y qué criterios cubren, en una o dos frases"}
+</salida>

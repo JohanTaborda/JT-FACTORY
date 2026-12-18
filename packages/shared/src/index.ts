@@ -6,3 +6,4 @@ export * from './acciones';
 export * from './ia';
 export * from './propuestas';
 export * from './menciones';
+export * from './carriles';

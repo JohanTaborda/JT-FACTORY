@@ -44,6 +44,20 @@ describe('configuración del entorno', () => {
     }
   });
 
+  it('VISTA_PREVIA_PUERTO: 5180 por defecto, distinto de PORT y de PUERTO_WEBHOOKS', () => {
+    expect(validarEntorno(MINIMO).VISTA_PREVIA_PUERTO).toBe(5180);
+    expect(validarEntorno({ ...MINIMO, VISTA_PREVIA_PUERTO: '5190' }).VISTA_PREVIA_PUERTO).toBe(5190);
+    expect(() => validarEntorno({ ...MINIMO, VISTA_PREVIA_PUERTO: '3001' })).toThrow(/VISTA_PREVIA_PUERTO/);
+    expect(() => validarEntorno({ ...MINIMO, VISTA_PREVIA_PUERTO: 'abc' })).toThrow(/VISTA_PREVIA_PUERTO/);
+  });
+
+  it('CORRIDAS_DIR: opcional; con valor, la carpeta absoluta de las corridas', () => {
+    expect(validarEntorno(MINIMO).CORRIDAS_DIR).toBeUndefined();
+    const dir = resolve('/fabrica-corridas');
+    expect(validarEntorno({ ...MINIMO, CORRIDAS_DIR: dir }).CORRIDAS_DIR).toBe(dir);
+    expect(() => validarEntorno({ ...MINIMO, CORRIDAS_DIR: 'corridas' })).toThrow(/CORRIDAS_DIR/);
+  });
+
   it('GITHUB_REPOS: sin valor, lista vacía (se siguen todos); con valores, dueño/nombre separados por coma', () => {
     expect(validarEntorno(MINIMO).GITHUB_REPOS).toEqual([]);
     expect(validarEntorno({ ...MINIMO, GITHUB_REPOS: ' JohanTaborda/factory-pruebas , JohanTaborda/Iush-Mentor,, ' }).GITHUB_REPOS)

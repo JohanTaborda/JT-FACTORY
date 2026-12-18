@@ -76,9 +76,10 @@ export async function conectar() {
     return reintentar();
   }
   const foto = (await respuesta.json()) as FotoServidor;
-  // Sin corridas nadie trabaja: cada uno, Johan incluido, está sentado en su puesto y quieto. Solo
-  // los mensajes del servidor (personaje.estado, personaje.mover) los ponen a teclear o a caminar.
-  const personajes = personajesOficina().map((p) => ({ ...p, estado: 'inactivo' as const }));
+  // Sin un paso de corrida nadie trabaja: cada uno, Johan incluido, está sentado en su puesto y quieto.
+  // Quien tiene un paso en curso (foto.ahora) teclea; después, los mensajes del servidor
+  // (personaje.estado, personaje.mover) los ponen a teclear o a caminar.
+  const personajes = personajesOficina().map((p) => ({ ...p, estado: foto.ahora[p.id] ? ('trabajando' as const) : ('inactivo' as const) }));
   mundo.cargarFoto({ ...foto, areas: areasOficina, personajes });
   // Si hay una junta en curso, sus participantes están en la sala (sin animar el camino).
   if (foto.junta && foto.junta.estado !== 'terminada') {

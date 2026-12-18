@@ -14,6 +14,8 @@ import type { ResultadoDecision } from '../../../application/despachar-decision'
 import type { Salud } from '../../../application/salud';
 import type { TiempoRealWs } from '../../out/ws/tiempo-real';
 import { registrarWebhookGithub, type ResultadoAviso } from '../webhooks/github';
+import { registrarRutasCarriles, type RutasCarriles } from './carriles';
+import { registrarRutasProyectos, type RutasProyectos } from './proyectos';
 import { registrarRutasIA, type RutasIA } from './ia';
 
 export const COOKIE = 'jt_sesion';
@@ -24,7 +26,7 @@ export const RUTAS_PUBLICAS = new Set(['POST /api/login', 'POST /api/webhooks/gi
 
 export interface DepsServidor {
   consultas: { foto: () => FotoServidor; metricas: () => unknown; historial: () => { decisiones: Decision[] } };
-  despacharDecision: (id: string, opcionId: string) => ResultadoDecision;
+  despacharDecision: (id: string, opcionId: string, instruccion?: string) => ResultadoDecision | Promise<ResultadoDecision>;
   iniciarSesion: (contrasena: string) => ResultadoSesion;
   procesarEventoGithub: (evento: EventoGithub) => ResultadoAviso;
   secretoSesion: string;
@@ -38,6 +40,10 @@ export interface DepsServidor {
   carpetaWeb?: string;
   /** Chat, opinión y juntas con IA (fase 9). */
   ia?: RutasIA;
+  /** Peticiones, repositorios y brief de Juan (fase 11). */
+  carriles?: RutasCarriles;
+  /** La pantalla de Proyectos de Gerencia y su vista previa (fase 11, parte 4). */
+  proyectos?: RutasProyectos;
   ahoraMs?: () => number;
   log?: boolean;
 }
@@ -124,12 +130,14 @@ export function crearServidor(deps: DepsServidor) {
     api.post<{ Params: { id: string } }>('/api/decisiones/:id', async (req, reply) => {
       const cuerpo = esquemaResolverDecision.safeParse(req.body);
       if (!cuerpo.success) return reply.code(400).send({ error: 'Falta la opción elegida.' });
-      const r = deps.despacharDecision(req.params.id, cuerpo.data.opcionId);
+      const r = await deps.despacharDecision(req.params.id, cuerpo.data.opcionId, cuerpo.data.instruccion);
       if (r.ok) return r;
-      return reply.code(r.codigo === 'no_existe' ? 404 : r.codigo === 'opcion_invalida' ? 400 : 409).send(r);
+      return reply.code(r.codigo === 'no_existe' ? 404 : r.codigo === 'opcion_invalida' ? 400 : r.codigo === 'fallo' ? 502 : 409).send(r);
     });
 
     if (deps.ia) registrarRutasIA(api, deps.ia, (m) => app.log.warn(m));
+    if (deps.carriles) registrarRutasCarriles(api, deps.carriles);
+    if (deps.proyectos) registrarRutasProyectos(api, deps.proyectos);
 
     api.get('/api/ws', { websocket: true }, (socket) => deps.tiempoReal.conectar(socket));
   });

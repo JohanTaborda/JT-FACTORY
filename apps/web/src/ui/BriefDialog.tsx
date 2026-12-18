@@ -2,17 +2,18 @@
 // supuestos, preguntas y el brief completo con sus etiquetas XML. Si Johan activó "Revisar
 // brief antes de enviar", el brief se puede editar antes de que llegue al área.
 import { useEffect, useState, type ReactNode } from 'react';
-import { CheckCircle2, FileCode2, ListChecks, MessageCircleQuestion, Route, Send } from 'lucide-react';
-import type { Brief } from '@jt/shared';
+import { CheckCircle2, FileCode2, ListChecks, Loader2, MessageCircleQuestion, Route, Send } from 'lucide-react';
+import type { Brief, Corrida, Peticion } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { accionDePaso, carrilPorId, pasoPorId } from '@/carriles';
+import { accionDePaso, carrilPorId, pasoDe, pasoPorId } from '@/carriles';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { enviarBriefRevisado, responderPreguntas, seguirConSupuestos } from '@/net/api';
+import { DEMOSTRACION } from '@/net/modo';
 import { EtiquetaArea } from './DecisionCards';
 
 const ESTADO: Record<Brief['estado'], { texto: string; clase: string }> = {
@@ -37,6 +38,21 @@ function Seccion({ icono, titulo, children }: { icono: ReactNode; titulo: string
   );
 }
 
+/** Dónde va la corrida después del brief, en una frase (paso, quién lo trabaja o qué espera). */
+function estadoDeCorrida(c: Corrida, peticiones: Peticion[], personajes: Record<string, { nombre: string }>): string {
+  if (c.estado === 'terminada') return 'La corrida terminó: su PR se fusionó.';
+  if (c.estado === 'cancelada') return 'La corrida se canceló.';
+  if (c.estado === 'fallida') return `La corrida falló: ${c.error ?? 'sin detalle'}.`;
+  if (c.prUrl && c.estado === 'esperando_aprobacion' && !c.error) return `El PR #${c.prNumero ?? ''} espera tu revisión.`;
+  if (c.estado === 'esperando_aprobacion' && !c.error && pasoDe(c, peticiones)?.id.endsWith('-aprob-spec')) return 'La spec y el diseño esperan tu aprobación en la bandeja.';
+  if (c.estado === 'esperando_aprobacion') return 'La corrida se detuvo y espera tu decisión en la bandeja.';
+  const paso = pasoDe(c, peticiones);
+  if (!paso) return '';
+  const agente = /-(impl|fix)$/.test(paso.id) && c.especialista ? c.especialista : paso.agenteId;
+  const quien = `${personajes[agente]?.nombre ?? agente} ${accionDePaso(paso.id)}`;
+  return c.estado === 'en_curso' ? `Ahora: ${quien}.` : `Sigue: ${quien}${c.motivoEspera ? ` (${c.motivoEspera})` : ''}.`;
+}
+
 export function BriefDialog() {
   const id = useUi((s) => s.briefAbierto);
   const peticion = useMundo((s) => s.peticiones.find((p) => p.id === id));
@@ -45,13 +61,40 @@ export function BriefDialog() {
   const areaNombre = useMundo((s) => s.areas.find((a) => a.id === peticion?.areaDestinoId)?.nombre ?? '');
   const [respuestas, setRespuestas] = useState<string[]>([]);
   const [prompt, setPrompt] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const corrida = useMundo((s) => s.corridas.find((c) => c.peticionId === id));
+  const peticiones = useMundo((s) => s.peticiones);
+  // Pasos opcionales del carril que Johan puede marcar antes de enviar (los de la ruta, marcados).
+  const opcionales = brief && !DEMOSTRACION && carrilPorId[brief.carrilId]?.pasosOpcionales
+    ? carrilPorId[brief.carrilId].pasos.filter((p) => !p.obligatorio && p.activo !== false) : [];
+  const enRuta = (b: Brief) => b.ruta.filter((r) => r.origen !== 'quitado').map((r) => r.pasoId);
+  const [marcados, setMarcados] = useState<string[]>([]);
+  const editable = brief?.estado === 'esperando_respuestas' || brief?.estado === 'en_revision';
 
+  // Al abrir otra petición, o cuando llega el brief que Juan estaba armando.
   useEffect(() => {
     setRespuestas(brief?.preguntas.map(() => '') ?? []);
     setPrompt(brief?.prompt ?? '');
-    // Solo al abrir otra petición.
+    setMarcados(brief ? enRuta(brief).filter((p) => opcionales.some((o) => o.id === p)) : []);
+    setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, !!brief, brief?.version]);
+
+  /** Lo que Johan marcó, solo si cambió algo respecto de la ruta de Juan. */
+  const elegidos = (): string[] | undefined => {
+    if (!brief || !opcionales.length) return undefined;
+    const antes = enRuta(brief).filter((p) => opcionales.some((o) => o.id === p)).sort().join();
+    return [...marcados].sort().join() === antes ? undefined : marcados;
+  };
+
+  /** Una acción del brief: el cambio llega por WebSocket; si falla, se muestra el motivo. */
+  const accion = async (hacer: () => Promise<string | null>) => {
+    setEnviando(true);
+    setError(null);
+    setError(await hacer());
+    setEnviando(false);
+  };
 
   const cerrar = () => useUi.getState().abrirBrief(null);
 
@@ -59,6 +102,25 @@ export function BriefDialog() {
     <Dialog open={!!peticion} onOpenChange={(v) => !v && cerrar()}>
       <DialogContent onEscapeKeyDown={(e) => e.stopPropagation()}
         className="dark max-w-[760px] border-white/10 bg-neutral-900/95 text-neutral-100 backdrop-blur-md sm:max-w-[760px]">
+        {peticion && !brief && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="text-[16px]">Brief de Juan: «{peticion.texto}»</DialogTitle>
+              <DialogDescription className="text-neutral-400">
+                {corrida?.estado === 'fallida' ? `No se pudo armar el brief: ${corrida.error ?? 'Juan no respondió.'}`
+                  : corrida?.estado === 'en_curso' ? 'Juan está leyendo la petición y el repositorio para armar el brief.'
+                  : corrida?.motivoEspera ?? 'La petición espera en la cola para que Juan arme el brief.'}
+              </DialogDescription>
+            </DialogHeader>
+            {corrida?.estado === 'en_curso' && (
+              <div className="flex items-center gap-2 text-[12px] text-neutral-300"><Loader2 className="size-4 animate-spin" /> Armando el brief… puedes cerrar esta ventana: te avisa en la bandeja si tiene preguntas.</div>
+            )}
+            {corrida?.error && corrida.estado !== 'fallida' && <p className="text-[11.5px] text-amber-200">Último intento: {corrida.error}</p>}
+            <div className="flex justify-end border-t border-white/10 pt-3">
+              <Button variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cerrar</Button>
+            </div>
+          </>
+        )}
         {peticion && brief && (
           <>
             <DialogHeader>
@@ -75,10 +137,12 @@ export function BriefDialog() {
             </DialogHeader>
 
             <div className="max-h-[62vh] space-y-4 overflow-y-auto pr-1">
-              <p className="rounded-md bg-amber-400/10 px-2.5 py-1.5 text-[11.5px] text-amber-100 ring-1 ring-amber-300/25">
-                Brief de ejemplo (Delta Airlines) para ver cómo se ve el panel. Tu petición va por el carril{' '}
-                <b>{carrilPorId[peticion.carrilId].nombre}</b> a <b>{areaNombre}</b>; en la fase 11 Juan arma el brief real con ella.
-              </p>
+              {DEMOSTRACION && (
+                <p className="rounded-md bg-amber-400/10 px-2.5 py-1.5 text-[11.5px] text-amber-100 ring-1 ring-amber-300/25">
+                  Brief de ejemplo (Delta Airlines) del modo Demostración. Tu petición va por el carril{' '}
+                  <b>{carrilPorId[peticion.carrilId].nombre}</b> a <b>{areaNombre}</b>.
+                </p>
+              )}
               {(peticion.repo || peticion.archivos.length > 0) && (
                 <p className="text-[11.5px] text-neutral-400">
                   Material: {[peticion.repo && `repositorio ${peticion.repo}`, ...peticion.archivos.map((a) => a.nombre)].filter(Boolean).join(' · ')}
@@ -107,6 +171,32 @@ export function BriefDialog() {
                     );
                   })}
                 </ol>
+                {brief.avisosRuta?.length ? (
+                  <ul className="mt-2 space-y-0.5 rounded-md bg-amber-400/10 px-2.5 py-1.5 text-[11px] text-amber-100 ring-1 ring-amber-300/25">
+                    {brief.avisosRuta.map((a) => <li key={a}>{a}</li>)}
+                  </ul>
+                ) : null}
+                {editable && opcionales.length > 0 && (
+                  <div className="mt-2.5 rounded-md bg-white/4 p-2.5 ring-1 ring-white/10">
+                    <div className="mb-1.5 text-[11px] text-neutral-400">
+                      Pasos opcionales: marca los que quieres en la ruta. Los obligatorios no se pueden quitar. Se aplica al enviar.
+                    </div>
+                    <div className="space-y-1">
+                      {opcionales.map((p) => (
+                        <label key={p.id} className="flex cursor-pointer items-start gap-2 text-[12px]">
+                          <input type="checkbox" className="mt-0.5 accent-emerald-500" checked={marcados.includes(p.id)}
+                            onChange={(e) => setMarcados((m) => (e.target.checked ? [...m, p.id] : m.filter((x) => x !== p.id)))} />
+                          <span className="min-w-0">
+                            <span className="font-semibold">{personajes[p.agenteId]?.nombre ?? p.agenteId}</span>{' '}
+                            <span className="text-neutral-300">{accionDePaso(p.id)}</span>{' '}
+                            <span className="text-[10px] text-neutral-500">({p.clase === 'consultivo' ? 'consultivo' : 'técnico'})</span>
+                            {p.cuando && <span className="block text-[10.5px] text-neutral-500">{p.cuando.replace(/\s*\((técnico|consultivo)\)\s*$/, '')}</span>}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </Seccion>
 
               <Seccion icono={<ListChecks className="size-3.5" />} titulo="Supuestos">
@@ -141,27 +231,33 @@ export function BriefDialog() {
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
+              {error && <span className="mr-auto text-[11.5px] text-red-300" role="alert">{error}</span>}
               {brief.estado === 'esperando_respuestas' && (
                 <>
                   <Button variant="ghost" className="text-neutral-300 ring-1 ring-white/15 hover:bg-white/10 hover:text-white"
-                    onClick={() => seguirConSupuestos(peticion.id)}>
+                    disabled={enviando} onClick={() => void accion(() => seguirConSupuestos(peticion.id, elegidos()))}>
                     Seguir con los supuestos
                   </Button>
-                  <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={!respuestas.some((r) => r.trim())}
-                    onClick={() => responderPreguntas(peticion.id, respuestas)}>
+                  <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={enviando || !respuestas.some((r) => r.trim())}
+                    onClick={() => void accion(() => responderPreguntas(peticion.id, respuestas, elegidos()))}>
                     <Send /> Responder y enviar
                   </Button>
                 </>
               )}
               {brief.estado === 'en_revision' && (
-                <Button className="bg-emerald-500 text-white hover:bg-emerald-400" onClick={() => enviarBriefRevisado(peticion.id, prompt)}>
+                <Button className="bg-emerald-500 text-white hover:bg-emerald-400" disabled={enviando || !prompt.trim()} onClick={() => void accion(() => enviarBriefRevisado(peticion.id, prompt, elegidos()))}>
                   <Send /> Enviar al área
                 </Button>
               )}
               {brief.estado === 'enviado' && (
                 <span className="flex items-center gap-1.5 text-[12px] text-emerald-300">
-                  <CheckCircle2 className="size-4" /> Juan lo entregó al área. Sigue su avance en la actividad.
+                  <CheckCircle2 className="size-4" /> Juan lo entregó al área.{!DEMOSTRACION && corrida && ` ${estadoDeCorrida(corrida, peticiones, personajes)}`}
                 </span>
+              )}
+              {corrida?.spec && (
+                <Button variant="ghost" className="text-sky-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-sky-200" onClick={() => useUi.getState().abrirDocumento(corrida.id)}>
+                  <FileCode2 /> {corrida.carrilId === 'correccion' ? 'Ver error documentado' : 'Ver spec, diseño y plan'}
+                </Button>
               )}
               <Button variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={cerrar}>Cerrar</Button>
             </div>

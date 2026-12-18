@@ -9,11 +9,15 @@ import type { Salud } from '../../../application/salud';
 import { ErrorAsistente } from '../../../application/ia/asistente';
 import { TiempoRealWs } from '../../out/ws/tiempo-real';
 import type { RutasIA } from './ia';
+import type { RutasCarriles } from './carriles';
+import type { RutasProyectos } from './proyectos';
+import { ErrorProyectos } from '../../../application/proyectos';
+import { ErrorCarriles } from '../../../application/carriles/carriles';
 import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
 
-function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string } = {}) {
+function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles; proyectos?: RutasProyectos } = {}) {
   const resueltas: [string, string][] = [];
   const eventos: unknown[] = [];
   const tiempoReal = new TiempoRealWs();
@@ -32,6 +36,8 @@ function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpet
     salud: opciones.salud ?? (() => ({ estado: 'ok', version: '0.10.0', base: 'ok' })),
     carpetaWeb: opciones.carpetaWeb,
     ahoraMs: opciones.ahoraMs,
+    carriles: opciones.carriles,
+    proyectos: opciones.proyectos,
   });
   return { ...servidor, resueltas, tiempoReal, eventos };
 }
@@ -286,6 +292,165 @@ function web() {
   return dir;
 }
 
+describe('rutas de los carriles', () => {
+  const pedidos: unknown[] = [];
+  const carriles: RutasCarriles = {
+    repos: () => ['johan/tienda'],
+    recibir: (p) => {
+      pedidos.push(p);
+      if (p.repo === 'johan/otro') throw new ErrorCarriles('El repositorio johan/otro no está en el seguimiento de la fábrica.');
+      return { peticion: { id: 'p-1' }, corrida: { id: 'c-1' } } as ReturnType<RutasCarriles['recibir']>;
+    },
+    accionBrief: (id, accion) => {
+      if (id === 'vieja') throw new ErrorCarriles('El brief de esta petición ya salió hacia el área.', 409);
+      return { id, brief: { estado: 'enviado', accion: accion.accion } } as unknown as ReturnType<RutasCarriles['accionBrief']>;
+    },
+    pantalla: async (id, archivo) => (id === 'c-3' && archivo === 'pantalla-1.png' ? new Uint8Array([137, 80, 78, 71]) : null),
+    subirAdjunto: async (nombre, datos) => {
+      if (nombre.endsWith('.exe')) throw new ErrorCarriles(`«${nombre}» no se puede adjuntar.`, 415);
+      return { id: 'a-0000000000000001', nombre, tipo: 'image/png', tamano: datos.length };
+    },
+    adjuntosDelPedido: async (ids) => {
+      if (ids.includes('a-9999999999999999')) throw new ErrorCarriles('Un adjunto ya no está en la fábrica: vuelve a adjuntarlo.');
+      return ids.map((id) => ({ id, nombre: 'captura.png', tipo: 'image/png', tamano: 3 }));
+    },
+    subirZip: async (nombre, datos) => {
+      if (!nombre.endsWith('.zip')) throw new ErrorCarriles(`«${nombre}» no es un .zip.`, 415);
+      return { id: 'a-00000000000000z1', nombre, tipo: 'application/zip', tamano: datos.length };
+    },
+    zipDelPedido: async (id) => ({ id, nombre: 'mi-app.zip', tipo: 'application/zip', tamano: 4 }),
+    carpetasLocales: () => [{ repo: 'local:mi-app', ruta: 'C:/proyectos/mi-app' }],
+    agregarCarpetaLocal: async (ruta) => {
+      if (ruta.includes('sin-git')) throw new ErrorCarriles('La carpeta no es un repositorio Git.');
+      return { repo: 'local:mi-app', ruta };
+    },
+  };
+
+  it('POST /api/adjuntos recibe el archivo crudo con su nombre, con sesión', async () => {
+    const s = (abierto = montar({ carriles }));
+    const sin = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { 'content-type': 'application/octet-stream', 'x-nombre': 'a.png' }, payload: Buffer.from([1, 2, 3]) });
+    expect(sin.statusCode).toBe(401);
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': encodeURIComponent('Captura ñ.png') }, payload: Buffer.from([1, 2, 3]) });
+    expect([ok.statusCode, ok.json()]).toEqual([201, { adjunto: { id: 'a-0000000000000001', nombre: 'Captura ñ.png', tipo: 'image/png', tamano: 3 } }]);
+    const exe = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'a.exe' }, payload: Buffer.from([1]) });
+    expect([exe.statusCode, exe.json()]).toEqual([415, { error: '«a.exe» no se puede adjuntar.' }]);
+    const sinNombre = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream' }, payload: Buffer.from([1]) });
+    expect(sinNombre.statusCode).toBe(400);
+    const cincoMb = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'm.png' }, payload: Buffer.alloc(5 * 1024 * 1024) });
+    expect(cincoMb.statusCode).toBe(201);
+    const grande = await s.app.inject({ method: 'POST', url: '/api/adjuntos', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'g.png' }, payload: Buffer.alloc(10 * 1024 * 1024 + 2) });
+    expect([grande.statusCode, grande.json().error]).toEqual([413, expect.stringContaining('10 MB')]);
+  });
+
+  it('POST /api/peticiones junta los adjuntos subidos por su id', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Mira la captura', modo: 'ajuste', repo: 'johan/tienda', adjuntos: ['a-0000000000000001'] } });
+    expect(ok.statusCode).toBe(201);
+    expect(pedidos.at(-1)).toEqual({ texto: 'Mira la captura', modo: 'ajuste', repo: 'johan/tienda', revisar: false, archivos: [{ id: 'a-0000000000000001', nombre: 'captura.png', tipo: 'image/png', tamano: 3 }] });
+    const vieja = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'x', modo: 'ajuste', repo: 'johan/tienda', adjuntos: ['a-9999999999999999'] } });
+    expect([vieja.statusCode, vieja.json().error]).toEqual([400, expect.stringContaining('vuelve a adjuntarlo')]);
+  });
+
+  it('POST /api/zip recibe el ZIP crudo y el pedido lo junta por su id', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/zip', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'mi-app.zip' }, payload: Buffer.from([80, 75, 3, 4]) });
+    expect([ok.statusCode, ok.json().zip]).toEqual([201, { id: 'a-00000000000000z1', nombre: 'mi-app.zip', tipo: 'application/zip', tamano: 4 }]);
+    const rar = await s.app.inject({ method: 'POST', url: '/api/zip', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'a.rar' }, payload: Buffer.from([1]) });
+    expect(rar.statusCode).toBe(415);
+    const grande = await s.app.inject({ method: 'POST', url: '/api/zip', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'g.zip' }, payload: Buffer.alloc(100 * 1024 * 1024 + 2) });
+    expect([grande.statusCode, grande.json().error]).toEqual([413, expect.stringContaining('100 MB')]);
+    const pedido = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Importa', modo: 'nuevo', repo: 'johan/tienda', zip: 'a-00000000000000z1' } });
+    expect(pedido.statusCode).toBe(201);
+    expect(pedidos.at(-1)).toMatchObject({ zip: { id: 'a-00000000000000z1', nombre: 'mi-app.zip' } });
+  });
+
+  it('carpetas locales: se listan, se registran con su ruta y un pedido puede ir a una de ellas', async () => {
+    const s = (abierto = montar({ carriles }));
+    expect((await s.app.inject({ method: 'GET', url: '/api/carpetas-locales' })).statusCode).toBe(401);
+    const cookie = await entrar(s);
+    const lista = await s.app.inject({ method: 'GET', url: '/api/carpetas-locales', headers: { cookie } });
+    expect(lista.json()).toEqual({ carpetas: [{ repo: 'local:mi-app', ruta: 'C:/proyectos/mi-app' }] });
+    const ok = await s.app.inject({ method: 'POST', url: '/api/carpetas-locales', headers: { cookie }, payload: { ruta: 'C:/proyectos/mi-app' } });
+    expect([ok.statusCode, ok.json()]).toEqual([201, { carpeta: { repo: 'local:mi-app', ruta: 'C:/proyectos/mi-app' } }]);
+    const mala = await s.app.inject({ method: 'POST', url: '/api/carpetas-locales', headers: { cookie }, payload: { ruta: 'C:/sin-git' } });
+    expect([mala.statusCode, mala.json()]).toEqual([400, { error: 'La carpeta no es un repositorio Git.' }]);
+    const vacia = await s.app.inject({ method: 'POST', url: '/api/carpetas-locales', headers: { cookie }, payload: {} });
+    expect(vacia.statusCode).toBe(400);
+    const pedido = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Algo', modo: 'ajuste', repo: 'local:mi-app' } });
+    expect(pedido.statusCode).toBe(201);
+  });
+
+  it('GET /api/corridas/:id/pantallas/:archivo sirve la imagen del diseño, con sesión y solo nombres válidos', async () => {
+    const s = (abierto = montar({ carriles }));
+    expect((await s.app.inject({ method: 'GET', url: '/api/corridas/c-3/pantallas/pantalla-1.png' })).statusCode).toBe(401);
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'GET', url: '/api/corridas/c-3/pantallas/pantalla-1.png', headers: { cookie } });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toBe('image/png');
+    expect(r.rawPayload).toEqual(Buffer.from([137, 80, 78, 71]));
+    for (const url of ['/api/corridas/c-3/pantallas/pantalla-2.png', '/api/corridas/c-3/pantallas/..%2F..%2Ffabrica.db', '/api/corridas/x/pantallas/pantalla-1.png']) {
+      expect((await s.app.inject({ method: 'GET', url, headers: { cookie } })).statusCode, url).toBe(404);
+    }
+  });
+
+  it('todas exigen la sesión', async () => {
+    const s = (abierto = montar({ carriles }));
+    for (const [method, url] of [['GET', '/api/repos'], ['POST', '/api/peticiones'], ['POST', '/api/peticiones/p-1/brief']] as const) {
+      expect((await s.app.inject({ method, url, payload: method === 'POST' ? {} : undefined })).statusCode, url).toBe(401);
+    }
+  });
+
+  it('GET /api/repos devuelve los repositorios para elegir', async () => {
+    const s = (abierto = montar({ carriles }));
+    const r = await s.app.inject({ method: 'GET', url: '/api/repos', headers: { cookie: await entrar(s) } });
+    expect(r.json()).toEqual({ repos: ['johan/tienda'] });
+  });
+
+  it('POST /api/peticiones valida el cuerpo, crea la petición (201) y explica los rechazos', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: ' Arreglar el pago ', modo: 'ajuste', repo: 'johan/tienda' } });
+    expect([ok.statusCode, ok.json()]).toEqual([201, { peticion: { id: 'p-1' }, corrida: { id: 'c-1' } }]);
+    expect(pedidos.at(-1)).toEqual({ texto: 'Arreglar el pago', modo: 'ajuste', repo: 'johan/tienda', revisar: false });
+    const vacio = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: '  ', modo: 'nuevo' } });
+    expect(vacio.statusCode).toBe(400);
+    const otro = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'x', modo: 'ajuste', repo: 'johan/otro' } });
+    expect([otro.statusCode, otro.json()]).toEqual([400, { error: 'El repositorio johan/otro no está en el seguimiento de la fábrica.' }]);
+  });
+
+  it('POST /api/peticiones acepta todos los carriles que se piden desde la oficina, también Corrección', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    for (const carrilId of ['nueva_funcion', 'ajuste', 'correccion', 'investigar', 'campana']) {
+      const r = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'La taza sube al agregar café', modo: 'nuevo', carrilId, repo: 'johan/tienda' } });
+      expect([carrilId, r.statusCode]).toEqual([carrilId, 201]);
+      expect(pedidos.at(-1)).toMatchObject({ carrilId });
+    }
+  });
+
+  it('POST /api/peticiones explica qué campo está mal, no siempre el texto', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Algo', modo: 'nuevo', carrilId: 'no-existe' } });
+    expect([r.statusCode, r.json().error]).toEqual([400, 'La oficina no reconoce el carril «no-existe».']);
+    const largo = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'x'.repeat(4001), modo: 'nuevo' } });
+    expect(largo.json().error).toBe('Escribe qué necesitas (hasta 4000 caracteres).');
+  });
+
+  it('POST /api/peticiones/:id/brief responde, sigue con supuestos o envía el brief revisado', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const r = await s.app.inject({ method: 'POST', url: '/api/peticiones/p-1/brief', headers: { cookie }, payload: { accion: 'responder', respuestas: ['Chrome'] } });
+    expect([r.statusCode, r.json()]).toEqual([200, { peticion: { id: 'p-1', brief: { estado: 'enviado', accion: 'responder' } } }]);
+    expect((await s.app.inject({ method: 'POST', url: '/api/peticiones/p-1/brief', headers: { cookie }, payload: { accion: 'otra' } })).statusCode).toBe(400);
+    const vieja = await s.app.inject({ method: 'POST', url: '/api/peticiones/vieja/brief', headers: { cookie }, payload: { accion: 'supuestos' } });
+    expect([vieja.statusCode, vieja.json()]).toEqual([409, { error: 'El brief de esta petición ya salió hacia el área.' }]);
+  });
+});
+
 describe('producción: un solo origen para la web, la API y el WebSocket', () => {
   it('en producción la cookie de sesión lleva Secure (Tailscale da HTTPS)', async () => {
     const s = (abierto = montar({ produccion: true }));
@@ -390,5 +555,49 @@ describe('POST /api/webhooks/github en el puerto principal', () => {
     const r = await s.app.inject({ method: 'GET', url: '/api/estado', headers: { 'x-hub-signature-256': firma(SECRETO) } });
     expect(r.statusCode).toBe(401);
     expect(r.json()).toEqual({ error: 'Inicia sesión.' });
+  });
+});
+
+describe('rutas de la pantalla de Proyectos', () => {
+  const pedidos: unknown[] = [];
+  const proyectos: RutasProyectos = {
+    listar: async () => ({ proyectos: [{ id: 'p:johan/tienda', tipo: 'proyecto', repo: 'johan/tienda', enCarpeta: true, modoEjemplo: true }], vista: { estado: 'apagada' } }),
+    traer: async (repo) => {
+      if (repo !== 'johan/tienda') throw new ErrorProyectos(`El repositorio ${repo} no está en el seguimiento de la fábrica.`);
+      return { id: 'p:johan/tienda', tipo: 'proyecto', repo, enCarpeta: true, modoEjemplo: false };
+    },
+    abrir: async (id) => {
+      pedidos.push(id);
+      if (id === 'c:c-99') throw new ErrorProyectos('El proyecto c:c-99 no está en la lista.', 404);
+      return { estado: 'arrancando', proyectoId: id };
+    },
+    cerrar: async () => ({ estado: 'apagada' }),
+  };
+
+  it('piden la sesión', async () => {
+    const s = (abierto = montar({ proyectos }));
+    for (const [method, url] of [['GET', '/api/proyectos'], ['POST', '/api/proyectos/traer'], ['POST', '/api/vista-previa'], ['DELETE', '/api/vista-previa']] as const) {
+      expect((await s.app.inject({ method, url })).statusCode).toBe(401);
+    }
+  });
+
+  it('listan, traen de GitHub, abren y cierran la vista previa', async () => {
+    const s = (abierto = montar({ proyectos }));
+    const cookie = await entrar(s);
+    const lista = await s.app.inject({ method: 'GET', url: '/api/proyectos', headers: { cookie } });
+    expect(lista.json()).toMatchObject({ proyectos: [{ id: 'p:johan/tienda' }], vista: { estado: 'apagada' } });
+    const traido = await s.app.inject({ method: 'POST', url: '/api/proyectos/traer', headers: { cookie }, payload: { repo: 'johan/tienda' } });
+    expect(traido.json()).toMatchObject({ proyecto: { id: 'p:johan/tienda', enCarpeta: true } });
+    const ajeno = await s.app.inject({ method: 'POST', url: '/api/proyectos/traer', headers: { cookie }, payload: { repo: 'johan/otro' } });
+    expect([ajeno.statusCode, ajeno.json().error]).toEqual([400, 'El repositorio johan/otro no está en el seguimiento de la fábrica.']);
+    const abrir = await s.app.inject({ method: 'POST', url: '/api/vista-previa', headers: { cookie }, payload: { id: 'p:johan/tienda' } });
+    expect(abrir.json()).toEqual({ vista: { estado: 'arrancando', proyectoId: 'p:johan/tienda' } });
+    const otro = await s.app.inject({ method: 'POST', url: '/api/vista-previa', headers: { cookie }, payload: { id: 'c:c-99' } });
+    expect(otro.statusCode).toBe(404);
+    const malo = await s.app.inject({ method: 'POST', url: '/api/vista-previa', headers: { cookie }, payload: { id: '../../etc' } });
+    expect(malo.statusCode).toBe(400);
+    const cerrar = await s.app.inject({ method: 'DELETE', url: '/api/vista-previa', headers: { cookie } });
+    expect(cerrar.json()).toEqual({ vista: { estado: 'apagada' } });
+    expect(pedidos).toEqual(['p:johan/tienda', 'c:c-99']);
   });
 });

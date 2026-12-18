@@ -166,6 +166,8 @@ function Hallazgos() {
 
 const USOS: Record<UsoIA, string> = {
   conversacion: 'Chat', junta: 'Juntas', opinion: 'Opinión formal', memoria: 'Memoria y resúmenes', bandeja: 'Textos de la bandeja', verificacion: 'Verificación de la conexión',
+  brief: 'Brief de Juan', spec: 'Spec de Producto', implementacion: 'Implementación', escalado: 'Implementación (Opus)', revision: 'Revisión de código', suite: 'Suite de Calidad', pr: 'Apertura del PR', aporte: 'Aportes de las áreas',
+  diseno: 'Diseño de Carolina', pruebas: 'Pruebas de aceptación', plan: 'Plan técnico de Asley', seguridad: 'Seguridad de Samuel', hallazgo: 'Error documentado por Martín',
 };
 const miles = (n: number) => (n >= 10_000 ? `${(n / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil` : n.toLocaleString('es-CO'));
 
@@ -261,7 +263,7 @@ function UsoEjemplo() {
             <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2.5 py-1.5 text-[12px] ring-1 ring-white/8">
               <span className="font-semibold">{c.nombre}</span>
               <span className="text-neutral-400 tabular-nums">
-                {deCarril.length} de {c.topeSemanal} corridas · {(tokens / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil tokens
+                {c.topeSemanal != null ? `${deCarril.length} de ${c.topeSemanal}` : deCarril.length} corridas · {(tokens / 1000).toLocaleString('es-CO', { maximumFractionDigits: 0 })} mil tokens
               </span>
             </div>
           );

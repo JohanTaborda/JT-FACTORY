@@ -12,7 +12,20 @@
     "opinion": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
     "memoria": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
     "bandeja": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
-    "verificacion": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" }
+    "verificacion": { "modelo": "claude-haiku-5-5", "esfuerzo": "low" },
+    "brief": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
+    "spec": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
+    "implementacion": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
+    "escalado": { "modelo": "claude-opus-5-5", "esfuerzo": "medium", "respaldo": ["claude-sonnet-5-5"] },
+    "revision": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
+    "suite": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" },
+    "pr": { "modelo": "claude-sonnet-5-5", "esfuerzo": "low", "respaldo": ["claude-haiku-5-5"] },
+    "aporte": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] },
+    "diseno": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" },
+    "pruebas": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" },
+    "plan": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
+    "seguridad": { "modelo": "claude-opus-5-5", "esfuerzo": "high", "respaldo": ["claude-sonnet-5-5"] },
+    "hallazgo": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" }
   },
   "presupuesto": {
     "sistema": 1200,

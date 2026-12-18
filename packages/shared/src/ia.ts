@@ -7,7 +7,9 @@ import { z } from 'zod';
 export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
-export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion';
+export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief'
+  | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte'
+  | 'diseno' | 'pruebas' | 'plan' | 'seguridad' | 'hallazgo';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */
@@ -143,4 +145,93 @@ export const esquemaRevisionPropuestas = z.object({
     texto: z.string().trim().min(1).max(2000).optional(),
     motivo: z.string().trim().min(1).max(300).optional(),
   }).refine((p) => (p.cambia === false ? !!p.motivo : !!p.texto), 'si cambia, "texto" completo; si no, "motivo" en una frase')).min(1),
+});
+
+/**
+ * Lo que devuelve Juan al armar el brief (sección "El brief de Juan"): el carril y el área con su
+ * motivo, la ruta, los supuestos, hasta 3 preguntas para Johan y el brief completo con sus etiquetas.
+ */
+export const esquemaBriefIA = z.object({
+  carrilId: z.enum(['nueva_funcion', 'ajuste', 'correccion', 'investigar', 'campana']),
+  areaId: z.enum(['gerencia', 'producto', 'desarrollo', 'qa', 'auditoria', 'devsecops', 'revops', 'administracion']),
+  motivo: z.string().trim().min(1).max(400),
+  ruta: z.array(z.object({
+    pasoId: z.string().min(1),
+    origen: z.enum(['base', 'agregado', 'quitado']),
+    motivo: z.string().trim().max(400).nullish(),
+  })).default([]),
+  supuestos: z.array(z.string().trim().min(1).max(600)).max(10).default([]),
+  preguntas: z.array(z.string().trim().min(1).max(600)).max(3).default([]),
+  prompt: z.string().trim().min(40).max(30_000),
+});
+
+export type BriefIA = z.infer<typeof esquemaBriefIA>;
+
+// Respuestas de los pasos de un carril (fase 11, parte 2). Cada agente termina con un JSON.
+
+/** Spec de Tiffanni: la spec en Markdown y quién de Desarrollo implementa. */
+export const esquemaSpecIA = z.object({
+  spec: z.string().trim().min(40).max(30_000),
+  especialista: z.enum(['camila', 'johnatan', 'andres']),
+  resumen: z.string().trim().min(1).max(400),
+});
+
+/** Implementación (la prueba primero o el código): qué hizo. */
+export const esquemaImplIA = z.object({
+  resumen: z.string().trim().min(1).max(600),
+});
+
+/** Revisión de código de Asley. */
+export const esquemaRevisionIA = z.object({
+  aprobado: z.boolean(),
+  comentarios: z.string().trim().max(4000).default(''),
+  resumen: z.string().trim().min(1).max(600),
+});
+
+/** Suite de Brayan: la revisión exploratoria sobre lo que las pruebas no cubren. */
+export const esquemaSuiteIA = z.object({
+  verde: z.boolean(),
+  resumen: z.string().trim().min(1).max(600),
+  observaciones: z.string().trim().max(4000).default(''),
+});
+
+/** PR de Luisa: título (Conventional Commits) y resumen para la descripción. */
+export const esquemaPrIA = z.object({
+  titulo: z.string().trim().min(5).max(72),
+  resumen: z.string().trim().min(1).max(6000),
+});
+
+/** Aporte de un paso consultivo o técnico opcional (voz del cliente, legal, diseño, datos…). */
+export const esquemaAporteIA = z.object({
+  resumen: z.string().trim().min(1).max(600),
+  aporte: z.string().trim().min(1).max(10_000),
+});
+
+// Pasos de Nueva función (fase 11, parte 3).
+
+/** Máximo de pantallas de Stitch por corrida (cada una tarda alrededor de un minuto). */
+export const MAX_PANTALLAS = 4;
+
+/** Diseño de Carolina: la descripción en Markdown y las pantallas que generó en Stitch. */
+export const esquemaDisenoIA = z.object({
+  diseno: z.string().trim().min(40).max(30_000),
+  pantallas: z.array(z.object({
+    titulo: z.string().trim().min(1).max(120),
+    pantalla: z.string().trim().regex(/^projects\/[^/]+\/screens\/[^/]+$/, 'el nombre completo de la pantalla: projects/<p>/screens/<s>'),
+  })).default([]),
+  resumen: z.string().trim().min(1).max(400),
+});
+
+/** Plan técnico de Asley: cómo se construye y quién de Desarrollo trabaja (en este orden: datos, backend, frontend). */
+export const esquemaPlanIA = z.object({
+  plan: z.string().trim().min(40).max(30_000),
+  especialistas: z.array(z.enum(['andres', 'johnatan', 'camila'])).min(1).max(3),
+  resumen: z.string().trim().min(1).max(400),
+});
+
+/** Revisión de seguridad de Samuel: si encuentra algo, vuelve a Desarrollo con sus hallazgos. */
+export const esquemaSeguridadIA = z.object({
+  aprobado: z.boolean(),
+  hallazgos: z.string().trim().max(6000).default(''),
+  resumen: z.string().trim().min(1).max(600),
 });

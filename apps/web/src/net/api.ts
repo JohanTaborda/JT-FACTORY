@@ -3,7 +3,7 @@
 // las muestra deshabilitadas con su fase). En modo Demostración se resuelven en el navegador con
 // los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
-import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Conversacion, Corrida, Decision, EstadoServidor, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion } from '@jt/shared';
+import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Conversacion, Corrida, Decision, EstadoServidor, EstadoVistaPrevia, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion, ProyectoLocal } from '@jt/shared';
 import { ahora, mencionesDe, msDe, turnosDe } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
@@ -67,6 +67,15 @@ export async function cerrarSesion() {
  * WebSocket; devuelve el motivo si no se pudo (por ejemplo, una acción de una fase posterior).
  */
 export async function resolverDecision(id: string, opcionId: string, instruccion?: string): Promise<string | null> {
+  // Responder las preguntas de Juan (o revisar su brief) abre el brief de la petición: la tarjeta
+  // se resuelve cuando Johan lo envía desde ahí.
+  const d = s().decisiones.find((x) => x.id === id);
+  if (d?.opciones.find((o) => o.id === opcionId)?.accion === 'responder_brief') {
+    const peticionId = s().corridas.find((c) => c.id === d.corridaId)?.peticionId;
+    if (!peticionId) return 'No se encontró la petición de esta tarjeta.';
+    useUi.getState().abrirBrief(peticionId);
+    return null;
+  }
   if (DEMOSTRACION) {
     resolverDecisionEjemplo(id, opcionId, instruccion);
     return null;
@@ -380,18 +389,61 @@ export async function verificarClaude(): Promise<string | null> {
  * Es solo una sugerencia: Juan decide el carril al enviar (en la Etapa B, con IA).
  */
 export function carrilParaTexto(texto: string, modo: Peticion['modo']): CarrilId {
-  return modo === 'ajuste' ? 'ajuste' : sugerirCarril(texto);
+  if (modo === 'ajuste') return 'ajuste';
+  // Un carril en pausa (sus áreas no participan en las corridas) no se sugiere.
+  const sugerido = sugerirCarril(texto);
+  return carrilPorId[sugerido]?.activo === false ? 'nueva_funcion' : sugerido;
 }
 
 export interface PedidoNuevo {
   texto: string;
   carrilId: CarrilId;
+  /** Johan eligió el carril con un botón (si no, Juan decide). */
+  elegido: boolean;
   modo: Peticion['modo'];
   repo?: string;
   zip?: ArchivoAdjunto;
   archivos: ArchivoAdjunto[];
+  /** Con el servidor: el ZIP del proyecto, que se sube antes del pedido. */
+  subirZip?: File;
+  /** Con el servidor: los archivos de apoyo, que se suben antes del pedido. */
+  subir?: File[];
   /** "Revisar brief antes de enviar": el brief queda en revisión para editarlo. */
   revisar: boolean;
+}
+
+/** Registra una carpeta del PC como repositorio (POST /api/carpetas-locales): su id "local:<nombre>" o el motivo. */
+export async function agregarCarpetaLocal(ruta: string): Promise<{ repo: string } | { error: string }> {
+  try {
+    const r = await fetch('/api/carpetas-locales', {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ruta }),
+    });
+    if (r.status === 401) { s().setSesion('requerida'); return { error: 'Tu sesión venció.' }; }
+    const datos = (await r.json().catch(() => null)) as { carpeta?: { repo: string }; error?: string } | null;
+    if (!r.ok || !datos?.carpeta) return { error: datos?.error ?? 'No se pudo registrar la carpeta.' };
+    const repos = s().repos;
+    if (!repos.includes(datos.carpeta.repo)) useMundo.setState({ repos: [...repos, datos.carpeta.repo] });
+    return { repo: datos.carpeta.repo };
+  } catch {
+    return { error: 'El servidor no responde.' };
+  }
+}
+
+/** Sube un adjunto (POST /api/adjuntos) o el ZIP (POST /api/zip) en crudo; devuelve su id, o el motivo si no se aceptó. */
+async function subirAdjunto(archivo: File, ruta: 'adjuntos' | 'zip' = 'adjuntos'): Promise<{ id: string } | { error: string }> {
+  try {
+    const r = await fetch(`/api/${ruta}`, {
+      method: 'POST', credentials: 'same-origin', body: archivo,
+      headers: { 'content-type': 'application/octet-stream', 'x-nombre': encodeURIComponent(archivo.name) },
+    });
+    if (r.status === 401) { s().setSesion('requerida'); return { error: 'Tu sesión venció.' }; }
+    const datos = (await r.json().catch(() => null)) as { adjunto?: { id: string }; zip?: { id: string }; error?: string } | null;
+    const subido = datos?.adjunto ?? datos?.zip;
+    if (!r.ok || !subido) return { error: datos?.error ?? `No se pudo subir «${archivo.name}».` };
+    return { id: subido.id };
+  } catch {
+    return { error: 'El servidor no responde.' };
+  }
 }
 
 /**
@@ -400,7 +452,40 @@ export interface PedidoNuevo {
  * De los adjuntos y del ZIP solo se guardan nombre, tipo y tamaño: no se sube ningún archivo.
  * Devuelve el id de la petición para mostrar su brief.
  */
-export function enviarPedido({ texto, carrilId, modo, repo, zip, archivos, revisar }: PedidoNuevo): string | null {
+export async function enviarPedido(pedido: PedidoNuevo): Promise<{ id: string } | { error: string }> {
+  if (!pedido.texto.trim()) return { error: 'Escribe qué necesitas.' };
+  if (DEMOSTRACION) {
+    const id = enviarPedidoEjemplo(pedido);
+    return id ? { id } : { error: 'No se pudo enviar.' };
+  }
+  // Los adjuntos se suben primero, uno por uno; el pedido los usa por su id.
+  const adjuntos: string[] = [];
+  for (const archivo of pedido.subir ?? []) {
+    const a = await subirAdjunto(archivo);
+    if ('error' in a) return a;
+    adjuntos.push(a.id);
+  }
+  // El ZIP del proyecto también se sube antes (hasta 100 MB); el servidor lo revisa entero.
+  let zip: string | undefined;
+  if (pedido.subirZip) {
+    const z = await subirAdjunto(pedido.subirZip, 'zip');
+    if ('error' in z) return z;
+    zip = z.id;
+  }
+  // Juan arma el brief en el servidor; la petición, la corrida y la tarjeta llegan por WebSocket.
+  const r = await enviarJson<{ peticion: Peticion; corrida: Corrida }>('/api/peticiones', {
+    texto: pedido.texto.trim(), modo: pedido.modo, revisar: pedido.revisar,
+    ...(pedido.elegido ? { carrilId: pedido.carrilId } : {}), ...(pedido.repo ? { repo: pedido.repo } : {}),
+    ...(adjuntos.length ? { adjuntos } : {}), ...(zip ? { zip } : {}),
+  });
+  if (!r.ok) return { error: r.error };
+  emitir({ tipo: 'peticion.actualizada', peticion: r.datos.peticion });
+  emitir({ tipo: 'corrida.actualizada', corrida: r.datos.corrida });
+  return { id: r.datos.peticion.id };
+}
+
+/** Modo Demostración: Juan arma el brief de ejemplo de Delta en el navegador. */
+function enviarPedidoEjemplo({ texto, carrilId, modo, repo, zip, archivos, revisar }: PedidoNuevo): string | null {
   const limpio = texto.trim();
   if (!limpio || faseDe('peticiones')) return null;
   const id = `pet-${Date.now().toString(36).slice(-4)}`;
@@ -461,28 +546,42 @@ function cerrarDecisionDelBrief(peticionId: string, accion: 'responder_brief' | 
   liberarEspera(d.id, emitir);
 }
 
+/** Acción del brief en el servidor (POST /api/peticiones/:id/brief); el cambio vuelve por WebSocket. */
+async function accionBriefReal(id: string, cuerpo: Record<string, unknown>): Promise<string | null> {
+  const r = await enviarJson<{ peticion: Peticion }>(`/api/peticiones/${encodeURIComponent(id)}/brief`, cuerpo);
+  if (!r.ok) return r.error;
+  emitir({ tipo: 'peticion.actualizada', peticion: r.datos.peticion });
+  return null;
+}
+
 /** Johan responde las preguntas de Juan: el brief sube de versión y sale hacia el área. */
-export function responderPreguntas(id: string, respuestas: string[]) {
+export async function responderPreguntas(id: string, respuestas: string[], opcionales?: string[]): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'responder', respuestas: respuestas.map((r) => r.trim()), ...(opcionales ? { opcionales } : {}) });
   const p = s().peticiones.find((x) => x.id === id);
-  if (!p?.brief) return;
+  if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'responder_brief');
   enviarBrief(p, { respuestas, version: p.brief.version + 1 });
+  return null;
 }
 
 /** "Seguir con los supuestos": el brief sale tal como está. */
-export function seguirConSupuestos(id: string) {
+export async function seguirConSupuestos(id: string, opcionales?: string[]): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'supuestos', ...(opcionales ? { opcionales } : {}) });
   const p = s().peticiones.find((x) => x.id === id);
-  if (!p?.brief) return;
+  if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'seguir_con_supuestos');
   enviarBrief(p, {});
+  return null;
 }
 
 /** "Revisar brief antes de enviar": Johan edita el prompt y lo envía. */
-export function enviarBriefRevisado(id: string, prompt: string) {
+export async function enviarBriefRevisado(id: string, prompt: string, opcionales?: string[]): Promise<string | null> {
+  if (!DEMOSTRACION) return accionBriefReal(id, { accion: 'enviar', prompt, ...(opcionales ? { opcionales } : {}) });
   const p = s().peticiones.find((x) => x.id === id);
-  if (!p?.brief) return;
+  if (!p?.brief) return null;
   cerrarDecisionDelBrief(id, 'responder_brief');
   enviarBrief(p, { prompt, version: p.brief.version + (prompt !== p.brief.prompt ? 1 : 0) });
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -764,4 +863,53 @@ export async function cargarJunta(id: string) {
   if (DEMOSTRACION) return local ? { ok: true as const, datos: local } : { ok: false as const, error: 'La junta no existe.' };
   const r = await leerJson<{ junta: Junta }>(`/api/juntas/${encodeURIComponent(id)}`);
   return r.ok ? { ok: true as const, datos: r.datos.junta } : r;
+}
+
+// ---------------------------------------------------------------------------------------
+// Pantalla de Proyectos de Gerencia (GET /api/proyectos, POST y DELETE /api/vista-previa)
+// ---------------------------------------------------------------------------------------
+
+/** En la Demostración no hay proyectos: la vista previa corre en Docker, en el PC con el servidor. */
+const SIN_DEMO = 'La pantalla de Proyectos necesita el servidor: en la Demostración no hay proyectos.';
+
+/** Pide la lista de proyectos y el estado de la vista previa. Devuelve el error, o null. */
+export async function cargarProyectos(): Promise<string | null> {
+  if (DEMOSTRACION) return SIN_DEMO;
+  const r = await leerJson<{ proyectos: ProyectoLocal[]; vista: EstadoVistaPrevia }>('/api/proyectos');
+  if (!r.ok) return r.error;
+  s().setProyectos(r.datos.proyectos, r.datos.vista);
+  return null;
+}
+
+/** "Traer de GitHub": crea la carpeta proyecto con develop. */
+export async function traerProyecto(repo: string): Promise<string | null> {
+  if (DEMOSTRACION) return SIN_DEMO;
+  const r = await enviarJson<{ proyecto: ProyectoLocal }>('/api/proyectos/traer', { repo });
+  if (!r.ok) return r.error;
+  s().setProyectos(s().proyectos.map((p) => (p.id === r.datos.proyecto.id ? r.datos.proyecto : p)));
+  return null;
+}
+
+/** Arranca la vista previa de un proyecto (la anterior se detiene). El avance llega por WebSocket. */
+export async function abrirVistaPrevia(id: string): Promise<string | null> {
+  if (DEMOSTRACION) return SIN_DEMO;
+  const r = await enviarJson<{ vista: EstadoVistaPrevia }>('/api/vista-previa', { id });
+  if (!r.ok) return r.error;
+  emitir({ tipo: 'vista.estado', vista: r.datos.vista });
+  return null;
+}
+
+/** Detiene la vista previa. */
+export async function cerrarVistaPrevia(): Promise<string | null> {
+  if (DEMOSTRACION) return null;
+  try {
+    const r = await fetch('/api/vista-previa', { method: 'DELETE', credentials: 'same-origin' });
+    if (r.status === 401) { s().setSesion('requerida'); return 'Tu sesión venció.'; }
+    if (!r.ok) return 'No se pudo detener la vista previa.';
+    const datos = (await r.json()) as { vista: EstadoVistaPrevia };
+    emitir({ tipo: 'vista.estado', vista: datos.vista });
+    return null;
+  } catch {
+    return 'El servidor no responde.';
+  }
 }

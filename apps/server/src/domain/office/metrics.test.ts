@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Corrida } from '@jt/shared';
 import { AHORA, decision, prGuardado } from '../../../test/datos';
 import { calcularMetricas, FUENTES_PENDIENTES, ritmoEntregas } from './metrics';
 
@@ -38,8 +39,14 @@ describe('métricas de la barra superior', () => {
     expect(calcularMetricas({ prs: [], decisiones }, AHORA).esperanAJohan).toBe(2);
   });
 
-  it('marca las fuentes que se conectan en fases posteriores (Uso del plan ya está conectado)', () => {
-    expect(FUENTES_PENDIENTES).toEqual({ curso: 11, errores: 13, hallazgos: 13 });
+  it('En curso: las corridas trabajando ahora y las que esperan en cola (no las que esperan a Johan ni las cerradas)', () => {
+    const corrida = (id: string, estado: Corrida['estado']): Corrida => ({ id, carrilId: 'ajuste', pasoActual: 0, intentosPaso: 0, estado, tokens: 0, inicio: AHORA });
+    const corridas = [corrida('c-1', 'en_curso'), corrida('c-2', 'en_cola'), corrida('c-3', 'en_cola'), corrida('c-4', 'esperando_aprobacion'), corrida('c-5', 'terminada')];
+    expect(calcularMetricas({ prs: [], decisiones: [], corridas }, AHORA)).toMatchObject({ corridasEnCurso: 1, corridasEnCola: 2 });
+  });
+
+  it('marca las fuentes que se conectan en fases posteriores (En curso y Uso del plan ya están conectados)', () => {
+    expect(FUENTES_PENDIENTES).toEqual({ errores: 13, hallazgos: 13 });
   });
 
   it('Uso del plan: el porcentaje del consumo de la semana', () => {

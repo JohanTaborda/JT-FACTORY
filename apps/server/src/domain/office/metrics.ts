@@ -1,28 +1,30 @@
 // Contadores de la barra superior, calculados con datos reales (sección "Interfaz de usuario").
-// GitHub, la bandeja y el uso del plan; el resto de fuentes se conecta después.
-import type { Decision, FuentesPendientes, Metricas, PullRequest, SemanaEntregas } from '@jt/shared';
+// GitHub, la bandeja, el uso del plan y la cola de carriles; el resto de fuentes se conecta después.
+import type { Corrida, Decision, FuentesPendientes, Metricas, PullRequest, SemanaEntregas } from '@jt/shared';
 import { horasEntre, lunesDe } from '@jt/shared';
 
 /** Contadores sin fuente todavía, con la fase en que se conectan: muestran "—". */
-export const FUENTES_PENDIENTES: FuentesPendientes = { curso: 11, errores: 13, hallazgos: 13 };
+export const FUENTES_PENDIENTES: FuentesPendientes = { errores: 13, hallazgos: 13 };
 
 export interface DatosMetricas {
   prs: PullRequest[];
   decisiones: Decision[];
   /** Porcentaje del consumo de la semana frente al tope (ver domain/ia/consumo.ts). */
   usoPlan?: number;
+  /** Las corridas abiertas de los carriles (En curso). */
+  corridas?: Corrida[];
 }
 
 /** PRs que esperan revisión: abiertos y sin borradores, sin importar el CI. */
 export const porRevisar = (prs: PullRequest[]) => prs.filter((p) => p.estado === 'abierto' && !p.borrador);
 
-export function calcularMetricas({ prs, decisiones, usoPlan = 0 }: DatosMetricas, ahora: string): Metricas {
+export function calcularMetricas({ prs, decisiones, usoPlan = 0, corridas = [] }: DatosMetricas, ahora: string): Metricas {
   const abiertos = porRevisar(prs);
   const lunes = lunesDe(ahora);
   return {
     fecha: ahora,
-    corridasEnCurso: 0,
-    corridasEnCola: 0,
+    corridasEnCurso: corridas.filter((c) => c.estado === 'en_curso').length,
+    corridasEnCola: corridas.filter((c) => c.estado === 'en_cola').length,
     prsPorRevisar: abiertos.length,
     prMasAntiguoDias: Math.floor(Math.max(0, ...abiertos.map((p) => horasEntre(p.abierto, ahora))) / 24),
     entregadoSemana: prs.filter((p) => p.estado === 'fusionado' && (p.fusionado ?? '') >= lunes).length,

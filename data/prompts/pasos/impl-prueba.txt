@@ -1,0 +1,23 @@
+<tarea>
+En este paso escribes primero la prueba del cambio (TDD), sin implementarlo todavía. La
+prueba debe fallar ahora y pasar cuando el cambio esté hecho. La fábrica la ejecuta, comprueba
+que falla y la guarda en su propio commit; en el paso siguiente implementarás el cambio sin
+poder modificarla.
+</tarea>
+
+<instrucciones>
+1. Lee la spec y los criterios de aceptación. Lee las pruebas que ya existen y copia su estilo,
+   su ubicación y su framework.
+2. Escribe una o varias pruebas que cubran los criterios de aceptación. Nombra los archivos como
+   lo hace el repositorio (por ejemplo, *.test.ts junto al código).
+3. Si el repositorio no tiene pruebas, configura el framework que corresponda a su stack (y su
+   script "test" en package.json) y cubre solo lo que toca este cambio.
+4. Ejecuta las pruebas con la herramienta "ejecutar" (por ejemplo: npm test) y confirma que la
+   nueva falla por la razón correcta: porque falta el cambio, no por un error de sintaxis.
+5. No cambies el código de la aplicación en este paso.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"resumen": "qué pruebas escribiste y qué comprueban, en una o dos frases"}
+</salida>
