@@ -16,6 +16,7 @@ import { Panel } from './Panel';
 import { textoContadores } from './contadores';
 import { fechaConAnio, fechaCorta } from './formato';
 import { useNiveles, useReloj, type Nivel } from './reglas';
+import { preferirVistaPc, usePrefierePc } from '@/movil/vista';
 
 /** Colores de cada nivel: fondo, valor y textos pequeños. */
 const COLOR: Record<'rojo' | 'ambar', [string, string, string]> = {
@@ -70,10 +71,10 @@ const INSIGNIA = {
 } as const;
 
 const vence = (f?: string) => (f ? `vence el ${fechaConAnio(f)}` : undefined);
-const GITHUB: Record<EstadoServidor['github'], string> = {
+export const GITHUB: Record<EstadoServidor['github'], string> = {
   revisando: 'Revisando…', ok: 'Funciona', sin_token: 'Sin token', invalido: 'Rechaza el token', sin_acceso: 'Sin acceso',
 };
-const CLAUDE: Record<NonNullable<EstadoServidor['claude']>, string> = {
+export const CLAUDE: Record<NonNullable<EstadoServidor['claude']>, string> = {
   revisando: 'Sin verificar', ok: 'Funciona', sin_token: 'Sin token', invalido: 'Rechaza el token', api_key: 'Desactivado (ANTHROPIC_API_KEY)',
 };
 
@@ -109,6 +110,8 @@ export function EstadoServidorInsignia({ grande }: { grande?: boolean } = {}) {
     setAbierto(!abierto);
   };
   const [verificando, setVerificando] = useState(false);
+  // En un celular que eligió "Ver versión de PC", el camino de vuelta.
+  const prefierePc = usePrefierePc();
   const [error, setError] = useState<string | null>(null);
   const githubMal = servidor.github === 'invalido' || servidor.github === 'sin_acceso';
   const claudeMal = servidor.claude === 'invalido' || servidor.claude === 'api_key';
@@ -152,6 +155,11 @@ export function EstadoServidorInsignia({ grande }: { grande?: boolean } = {}) {
           </Button>
           <p className="text-[10.5px] leading-snug text-neutral-500">Hace una llamada mínima con Haiku; cuenta en el uso del plan.</p>
           {error && <p className="text-[11px] text-amber-300">{error}</p>}
+          {prefierePc && (
+            <button className="text-[11px] font-semibold text-sky-300 hover:text-sky-200" onClick={() => preferirVistaPc(false)}>
+              Volver a la versión del celular
+            </button>
+          )}
         </div>,
         document.body,
       )}

@@ -171,3 +171,9 @@ html.es-movil [data-slot="dialog-close"] { top: max(env(safe-area-inset-top), 8p
 .tarjeta-grande h3 { font-size: 16px; }
 .tarjeta-grande > p, .tarjeta-grande > div > p { font-size: 13.5px; }
 .tarjeta-grande > div:not(:first-child) { font-size: 13px; }
+/* Actividad en el celular: letra legible sin zoom y más aire entre líneas. */
+.actividad-grande { font-size: 14px; }
+.actividad-grande > div > div, .actividad-grande > div > div > button { padding-block: 8px; border-bottom: 1px solid rgb(255 255 255 / 6%); }
+.actividad-grande span.font-mono { font-size: 12.5px; }
+.actividad-grande span.leading-snug { font-size: 14.5px; line-height: 1.45; }
+.actividad-grande span.leading-snug > span:first-child { zoom: 1.2; }

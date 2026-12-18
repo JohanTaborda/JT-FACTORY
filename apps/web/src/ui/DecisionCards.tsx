@@ -6,7 +6,7 @@ import { useState, type MouseEvent, type ReactNode } from 'react';
 import { ChevronRight, Pencil } from 'lucide-react';
 import {
   AlertTriangle, Bug, ChevronDown, ExternalLink, FileCheck2, FileSearch, GitPullRequest, Megaphone, MessageCircleQuestion,
-  MessagesSquare, RotateCcw, ScrollText, Send, Lightbulb,
+  MessagesSquare, MonitorPlay, RotateCcw, ScrollText, Send, Lightbulb,
 } from 'lucide-react';
 import type { Decision, TipoDecision } from '@jt/shared';
 import { accionPendiente, haceCuanto, hora, temaReservado } from '@jt/shared';
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
 import { historialDecisiones, ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
+import { useMovil } from '@/movil/estado';
 import { corregirSupuestoTarjeta, pedirOpinionTarjeta, resolverDecision, revisarSupuestoTarjeta } from '@/net/api';
 import { Input } from '@/components/ui/input';
 import { TarjetaOpinion } from './Chat';
@@ -441,6 +442,12 @@ export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta
           <BotonEnlace url={d.prUrl} className={cn('flex-[1.4]', PRINCIPAL)}>Ver en GitHub</BotonEnlace>
           {fusionar.map((o) => opcion(o, SECUNDARIO, !!motivo, motivo))}
         </div>
+        {/* En el celular: ver la app de la corrida antes de fusionar, desde Proyectos. */}
+        {grande && (
+          <Button size="sm" onClick={() => useMovil.getState().abrir('proyectos')} className={cn('h-8 w-full text-[11.5px] font-semibold', SECUNDARIO)}>
+            <MonitorPlay /> Ver app
+          </Button>
+        )}
         <div className="flex gap-1.5">
           {resto.map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}
         </div>
