@@ -10,7 +10,7 @@ import { armarSistema, estimarTokens, sistemaRevision } from './prompt';
 
 const PRESUPUESTO: PresupuestoTokens = { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 };
 const metricas = (cambios: Partial<Metricas> = {}): Metricas => ({ ...calcularMetricas({ prs: [], decisiones: [] }, AHORA), ...cambios });
-const PENDIENTES = { curso: 11, errores: 13, hallazgos: 13 };
+const PENDIENTES = { errores: 13, hallazgos: 13 };
 
 describe('prompt de sistema: prompt base de conversación + perfil', () => {
   it('reemplaza nombre y cargo y pega el perfil con sus dos bloques', () => {
@@ -74,16 +74,17 @@ describe('contexto de la fábrica (plantilla de contexto)', () => {
     memorias: [] as Memoria[], decisiones: [] as Decision[], ...cambios,
   });
 
-  it('trae las métricas reales y dice "sin dato" (con su fase) para lo que la fábrica no sabe, sin inventar', () => {
+  it('trae las métricas reales y dice "sin dato" para lo que la fábrica no sabe, sin fases ni inventos', () => {
     const c = armarContexto(datos(), PRESUPUESTO);
     expect(c).toContain('<fabrica>');
     expect(c).toContain('Hora: martes 20 de octubre, 10:00.');
     expect(c).toContain('PRs por revisar: 2.');
     expect(c).toContain('Entregado esta semana: 3.');
     expect(c).toContain('Uso del plan: 12 % del tope semanal de la fábrica.');
-    expect(c).toContain('En curso: sin dato (los carriles llegan en la fase 11).');
-    expect(c).toContain('Errores en producción: sin dato (Sentry se conecta en la fase 13).');
-    expect(c).toContain('Hallazgos abiertos: sin dato (Auditoría se conecta en la fase 13).');
+    expect(c).toContain('En curso: 0 (0 en cola).');
+    expect(c).toContain('Errores en producción: sin dato (Sentry todavía no está conectado).');
+    expect(c).toContain('Hallazgos abiertos: sin dato (Auditoría todavía no está conectada).');
+    expect(c).not.toMatch(/fase \d/i);
     expect(c).not.toMatch(/Errores en producción: 0/);
   });
 
@@ -112,6 +113,16 @@ describe('contexto de la fábrica (plantilla de contexto)', () => {
     expect(recientes).not.toContain('Pendiente');
   });
 
+  it('trae <tu_trabajo> con las corridas del personaje y lo recorta a su presupuesto', () => {
+    const trabajo = Array.from({ length: 80 }, (_, i) => `- c-${i} · Ajuste · johan/prueba · terminada · 17 dic: «pedido número ${i} con texto»`);
+    const c = armarContexto(datos({ trabajo }), { ...PRESUPUESTO, trabajo: 300 });
+    const bloque = c.slice(c.indexOf('<tu_trabajo>'), c.indexOf('</tu_trabajo>'));
+    expect(bloque).toContain('- c-0 · Ajuste');
+    expect(bloque).toContain('(y ');
+    expect(estimarTokens(bloque)).toBeLessThanOrEqual(300);
+    expect(armarContexto(datos(), PRESUPUESTO)).toContain('<tu_trabajo>\n- Tu área no ha trabajado en corridas todavía.\n</tu_trabajo>');
+  });
+
   it('sin memorias ni decisiones lo dice, en lugar de dejar el bloque vacío', () => {
     const c = armarContexto(datos(), PRESUPUESTO);
     expect(c).toContain('<memorias>\n- Sin memorias todavía.\n</memorias>');
@@ -134,17 +145,18 @@ describe('contexto de la fábrica (plantilla de contexto)', () => {
 describe('lo del área en el contexto', () => {
   it('DevSecOps (Luisa) ve los PRs abiertos reales, con días y CI', () => {
     const prs = [prGuardado({ abierto: '2026-10-17T10:00', ci: 'rojo' }), prGuardado({ numero: 8, borrador: true }), prGuardado({ numero: 9, estado: 'fusionado' })];
-    expect(lineasDelArea('devsecops', { prs, decisiones: [], ahora: AHORA })).toEqual([
-      '- Sin corridas: los carriles llegan en la fase 11.',
+    expect(lineasDelArea('devsecops', { prs, decisiones: [], ahora: AHORA, corridas: ['- Corridas en la fábrica ahora: ninguna en curso ni en cola.'] })).toEqual([
+      '- Corridas en la fábrica ahora: ninguna en curso ni en cola.',
       '- PR #7 en johan/prueba: «Agregar botón de exportar», abierto hace 3 días, CI en rojo.',
     ]);
     expect(lineasDelArea('devsecops', { prs: [], decisiones: [], ahora: AHORA })).toContain('- No hay PRs abiertos.');
   });
 
-  it('Gerencia (Juan) ve la bandeja; las demás áreas, que todavía no hay corridas', () => {
+  it('Gerencia (Juan) ve la bandeja; todas las áreas, las corridas reales de ahora y nunca una fase', () => {
     const g = lineasDelArea('gerencia', { prs: [], decisiones: [decision({ prioridad: 'urgente' }), decision({ id: 'd-2' })], ahora: AHORA });
     expect(g).toContain('- Bandeja: 2 decisiones esperan a Johan (1 urgente).');
-    expect(lineasDelArea('revops', { prs: [], decisiones: [], ahora: AHORA })).toEqual(['- Sin corridas: los carriles llegan en la fase 11.']);
+    expect(lineasDelArea('revops', { prs: [], decisiones: [], ahora: AHORA, corridas: ['- c-9 en curso.'] })).toEqual(['- c-9 en curso.']);
+    expect(lineasDelArea('revops', { prs: [], decisiones: [], ahora: AHORA }).join('\n')).not.toMatch(/fase/i);
   });
 });
 
@@ -226,8 +238,14 @@ describe('uso del plan: consumo propio de la fábrica en la semana', () => {
       semana: '2026-10-19T00:00', tope: 10_000, usados: 3150, porcentaje: 31.5, cacheLectura: 10_000,
       porUso: { conversacion: 1500, junta: 1500, memoria: 150 },
       porPersonaje: { mariana: 1500, luisa: 1500, fabrica: 150 },
+      porDia: [1500, 3150 - 1500, 0, 0, 0, 0, 0],
       carrilesEnPausa: false,
     });
+  });
+
+  it('reparte el consumo por día de la semana, de lunes a domingo', () => {
+    const c = calcularConsumo([r('2026-10-19T08:00'), r('2026-10-21T10:00'), r('2026-10-25T23:59'), r('2026-10-26T00:00')], '2026-10-25T23:59', { tope: 10_000, pausa: 100 });
+    expect(c.porDia).toEqual([1500, 0, 1500, 0, 0, 0, 1500]);
   });
 
   it('al 100 % del tope quedan en pausa los carriles', () => {

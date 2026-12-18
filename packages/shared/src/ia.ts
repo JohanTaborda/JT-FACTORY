@@ -28,6 +28,8 @@ export interface PresupuestoTokens {
   historial: number;
   maxMensajes: number;
   respuesta: number;
+  /** <tu_trabajo>: las corridas del personaje y su área (por defecto 1.500). */
+  trabajo?: number;
 }
 
 /** Aclaraciones entre áreas en una junta (entrada `junta` de data/modelos.json). */
@@ -63,7 +65,9 @@ export interface ConsumoPlan {
   porUso: Partial<Record<UsoIA, number>>;
   /** Por personaje (id); las llamadas sin personaje van en "fabrica". */
   porPersonaje: Record<string, number>;
-  /** Al 100 % los carriles quedan en pausa (llegan en la fase 11); el chat sigue. */
+  /** Tokens por día de la semana, de lunes [0] a domingo [6]. */
+  porDia: number[];
+  /** Al 100 % los carriles quedan en pausa hasta el lunes; el chat sigue. */
   carrilesEnPausa: boolean;
 }
 
@@ -208,9 +212,6 @@ export const esquemaAporteIA = z.object({
 });
 
 // Pasos de Nueva función (fase 11, parte 3).
-
-/** Máximo de pantallas de Stitch por corrida (cada una tarda alrededor de un minuto). */
-export const MAX_PANTALLAS = 4;
 
 /** Diseño de Carolina: la descripción en Markdown y las pantallas que generó en Stitch. */
 export const esquemaDisenoIA = z.object({

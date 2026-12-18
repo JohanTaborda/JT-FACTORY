@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AccionDecision, Decision, TipoDecision } from '@jt/shared';
+import type { AccionDecision, Decision, Peticion, TipoDecision } from '@jt/shared';
 import { ALERTAS, AHORA, decision, ids, prRemoto } from '../../test/datos';
 import { AlmacenMemoria, PublicadorMemoria, RelojFijo } from '../../test/dobles';
 import { crearDespacharDecision, type DepsDespachar } from './despachar-decision';
@@ -15,6 +15,8 @@ function montar(decisiones: Decision[] = [], acciones: DepsDespachar['acciones']
   publicador.mensajes = [];
   return { almacen, publicador, procesar, despachar: crearDespacharDecision({ ...deps, acciones }) };
 }
+
+const peticion = (id: string): Peticion => ({ id, texto: 'Pedido', modo: 'ajuste', archivos: [], carrilId: 'ajuste', areaDestinoId: 'gerencia', estado: 'recibida', fecha: AHORA });
 
 const alerta = (cambios: Partial<Decision> = {}) => decision({
   id: 'a-1', tipo: 'alerta', titulo: '2 PRs llevan más de 2 días esperando', prUrl: undefined,
@@ -36,35 +38,92 @@ describe('despachador: "Propuestas de la junta", una por una o todas', () => {
     ...cambios,
   });
 
-  it('archivar una propuesta la marca y la tarjeta sigue pendiente con las demás', async () => {
+  it('rechazar una propuesta la marca y la tarjeta sigue pendiente con las demás', async () => {
     const { almacen, publicador, despachar } = montar([tarjeta()]);
-    expect(await despachar('pj', 'item:a:archivar')).toEqual({ ok: true });
+    expect(await despachar('pj', 'item:a:rechazar')).toEqual({ ok: true });
     const d = almacen.decisiones.find((x) => x.id === 'pj')!;
     expect(d.estado).toBe('pendiente');
-    expect(d.items!.map((i) => i.estado)).toEqual(['archivada', 'pendiente']);
-    expect(publicador.ultimo('decision.actualizada')!.decision.items![0].estado).toBe('archivada');
+    expect(d.items!.map((i) => i.estado)).toEqual(['rechazada', 'pendiente']);
+    expect(publicador.ultimo('decision.actualizada')!.decision.items![0].estado).toBe('rechazada');
   });
 
-  it('al archivar la última (sin preguntas pendientes) la tarjeta queda archivada', async () => {
+  it('al decidir la última (sin preguntas pendientes) la tarjeta queda resuelta, aunque hubiera archivadas de antes', async () => {
     const { almacen, publicador, despachar } = montar([tarjeta({ items: [item('a', 'archivada'), item('b')] })]);
-    expect(await despachar('pj', 'item:b:archivar')).toEqual({ ok: true });
-    expect(almacen.decisiones.find((x) => x.id === 'pj')).toMatchObject({ estado: 'archivada', resultado: 'Johan archivó todas las propuestas.' });
-    expect(publicador.ultimo('decision.resuelta')).toMatchObject({ id: 'pj', estado: 'archivada' });
+    expect(await despachar('pj', 'item:b:aprobar')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((x) => x.id === 'pj')).toMatchObject({ estado: 'resuelta', resultado: 'Johan resolvió todas las propuestas.' });
+    expect(publicador.ultimo('decision.resuelta')).toMatchObject({ id: 'pj', estado: 'resuelta' });
   });
 
   it('con preguntas pendientes la tarjeta sigue aunque no queden propuestas; "Archivar todas" la cierra', async () => {
     const conPregunta = tarjeta({ items: [item('a', 'archivada'), item('b')], preguntas: [{ indice: 2, autorId: 'luisa', texto: '¿Sí?' }] });
     const { almacen, despachar } = montar([conPregunta]);
-    await despachar('pj', 'item:b:archivar');
+    await despachar('pj', 'item:b:rechazar');
     expect(almacen.decisiones.find((x) => x.id === 'pj')!.estado).toBe('pendiente');
     expect(await despachar('pj', 'archivar')).toEqual({ ok: true });
     expect(almacen.decisiones.find((x) => x.id === 'pj')!.estado).toBe('archivada');
   });
 
-  it('"A petición" de una propuesta llega en la fase 11; una propuesta ya archivada no se vuelve a archivar', async () => {
+  it('"Pedir a la oficina" solo se resuelve con una petición real; una propuesta ya resuelta no se vuelve a resolver', async () => {
     const { despachar } = montar([tarjeta({ items: [item('a', 'archivada'), item('b')] })]);
-    expect(await despachar('pj', 'item:b:peticion')).toMatchObject({ ok: false, codigo: 'no_disponible', fase: 11 });
-    expect(await despachar('pj', 'item:a:archivar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+    expect(await despachar('pj', 'item:b:peticion')).toMatchObject({ ok: false, codigo: 'opcion_invalida' });
+    expect(await despachar('pj', 'item:b:peticion', 'p-no-existe')).toMatchObject({ ok: false, codigo: 'opcion_invalida' });
+    expect(await despachar('pj', 'item:a:aprobar')).toMatchObject({ ok: false, codigo: 'ya_resuelta' });
+  });
+
+  it('Aprobar, Rechazar y Pedir a la oficina, una por una: cada autor lo recuerda; al terminar la tarjeta queda resuelta', async () => {
+    const { almacen, despachar } = montar([tarjeta({ items: [item('a'), item('b'), { ...item('c'), autores: ['luisa', 'samuel'] }] })]);
+    almacen.guardar({ peticiones: [peticion('p-7')] });
+    expect(await despachar('pj', 'item:a:aprobar')).toEqual({ ok: true });
+    expect(await despachar('pj', 'item:b:rechazar', 'No es prioridad este mes.')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((x) => x.id === 'pj')!.estado).toBe('pendiente');
+    expect(await despachar('pj', 'item:c:peticion', 'p-7')).toEqual({ ok: true });
+    const d = almacen.decisiones.find((x) => x.id === 'pj')!;
+    expect(d.items!.map((i) => [i.estado, i.motivo, i.peticionId])).toEqual([
+      ['aprobada', undefined, undefined], ['rechazada', 'No es prioridad este mes.', undefined], ['peticion', undefined, 'p-7'],
+    ]);
+    expect(d).toMatchObject({ estado: 'resuelta', resultado: 'Johan resolvió todas las propuestas.' });
+    expect(almacen.memorias.map((m) => [m.coordinadorId, m.contenido])).toEqual([
+      ['mariana', 'Johan aprobó tu propuesta «Propuesta a».'],
+      ['mariana', 'Johan rechazó tu propuesta «Propuesta b». Motivo: No es prioridad este mes.'],
+      ['luisa', 'Johan pasó tu propuesta «Propuesta c» a la petición p-7.'],
+      ['samuel', 'Johan pasó tu propuesta «Propuesta c» a la petición p-7.'],
+    ]);
+  });
+});
+
+describe('despachador: la propuesta de un personaje (Aprobar, Rechazar o Pedir a la oficina)', () => {
+  const TEXTO = 'Permiso de escritura en docs/specs/ en el diseño de los Ajustes.';
+  // Guardada con los botones viejos: igual recibe los nuevos.
+  const propuesta = () => decision({
+    id: 'pp', tipo: 'propuesta', titulo: `Propuesta de Carolina: ${TEXTO}`, prUrl: undefined, areaOrigenId: 'producto',
+    opciones: [{ id: 'crear_peticion', texto: 'A petición', accion: 'crear_peticion' }, { id: 'archivar', texto: 'Archivar', accion: 'archivar' }],
+    propuesta: { clave: 'propuesta:carolina:x', autorId: 'carolina', texto: TEXTO },
+  });
+
+  it('Aprobar la deja resuelta y Carolina lo recuerda', async () => {
+    const { almacen, despachar } = montar([propuesta()]);
+    expect(await despachar('pp', 'aprobar')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((x) => x.id === 'pp')).toMatchObject({ estado: 'resuelta', eleccion: 'aprobar', resultado: 'Johan aprobó la propuesta.' });
+    expect(almacen.memorias).toMatchObject([{ coordinadorId: 'carolina', tipo: 'decision', contenido: `Johan aprobó tu propuesta «${TEXTO}».` }]);
+  });
+
+  it('Rechazar guarda el motivo, si lo hay', async () => {
+    const { almacen, despachar } = montar([propuesta()]);
+    expect(await despachar('pp', 'rechazar', '  Por ahora no.  ')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((x) => x.id === 'pp')).toMatchObject({ estado: 'resuelta', resultado: 'Johan rechazó la propuesta. Motivo: Por ahora no.' });
+    expect(almacen.memorias[0].contenido).toBe(`Johan rechazó tu propuesta «${TEXTO}». Motivo: Por ahora no.`);
+    const otra = montar([propuesta()]);
+    await otra.despachar('pp', 'rechazar');
+    expect(otra.almacen.decisiones.find((x) => x.id === 'pp')!.resultado).toBe('Johan rechazó la propuesta.');
+  });
+
+  it('Pedir a la oficina la cierra con la petición que se creó', async () => {
+    const { almacen, despachar } = montar([propuesta()]);
+    expect(await despachar('pp', 'crear_peticion')).toMatchObject({ ok: false, codigo: 'opcion_invalida' });
+    almacen.guardar({ peticiones: [peticion('p-3')] });
+    expect(await despachar('pp', 'crear_peticion', 'p-3')).toEqual({ ok: true });
+    expect(almacen.decisiones.find((x) => x.id === 'pp')).toMatchObject({ estado: 'resuelta', resultado: 'Pasó a la petición p-3.' });
+    expect(almacen.memorias[0].contenido).toBe(`Johan pasó tu propuesta «${TEXTO}» a la petición p-3.`);
   });
 });
 
@@ -127,18 +186,22 @@ describe('despachador: cada acción de una tarjeta ejecuta su caso de uso', () =
     expect(almacen.decisiones.find((d) => d.id === 'd-1')).toMatchObject({ estado: 'resuelta', resultado: 'PR #8 fusionado desde la bandeja.' });
   });
 
-  it('las acciones de fases futuras responden con su fase y nunca tocan la decisión', async () => {
-    const casos: [TipoDecision, AccionDecision, number][] = [
-      // Sin los carriles conectados (por ejemplo, en estas pruebas), Seguir con supuestos espera su fase.
-      ['preguntas_brief', 'seguir_con_supuestos', 11],
-      ['aprobar_spec', 'aprobar_paso', 11], ['aprobar_spec', 'pedir_cambios', 11],
-      ['revisar_pr', 'pedir_cambios', 11], ['revisar_pr', 'cancelar_corrida', 11],
-      ['reintentos_agotados', 'cancelar_corrida', 11], ['propuesta', 'crear_peticion', 11],
-      ['hallazgo', 'abrir_correccion', 13], ['hallazgo', 'descartar_hallazgo', 13],
+  it('las acciones que todavía no funcionan lo dicen sin inventar una fase y nunca tocan la decisión', async () => {
+    const casos: [TipoDecision, AccionDecision, { fase?: number; mensaje: string }][] = [
+      // Sin el caso conectado (como en estas pruebas): solo "todavía no está conectada", sin fase.
+      ['preguntas_brief', 'seguir_con_supuestos', { mensaje: 'Esta acción todavía no está conectada.' }],
+      ['aprobar_spec', 'aprobar_paso', { mensaje: 'Esta acción todavía no está conectada.' }],
+      ['revisar_pr', 'cancelar_corrida', { mensaje: 'Esta acción todavía no está conectada.' }],
+      // El carril Campaña está en pausa por decisión de Johan: tampoco tiene fase.
+      ['aprobar_campana', 'aprobar_paso', { mensaje: 'El carril Campaña está en pausa por decisión de Johan.' }],
+      // Los hallazgos sí tienen fase: llegan con Auditoría y Sentry.
+      ['hallazgo', 'abrir_correccion', { fase: 13, mensaje: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' }],
+      ['hallazgo', 'descartar_hallazgo', { fase: 13, mensaje: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' }],
     ];
-    for (const [tipo, accion, fase] of casos) {
+    for (const [tipo, accion, esperado] of casos) {
       const { almacen, despachar } = montar([decision({ id: 'x', tipo, opciones: [{ id: 'o', texto: 'O', accion }] })]);
-      expect(await despachar('x', 'o'), `${tipo} · ${accion}`).toMatchObject({ ok: false, codigo: 'no_disponible', fase });
+      const r = await despachar('x', 'o');
+      expect(r, `${tipo} · ${accion}`).toEqual({ ok: false, codigo: 'no_disponible', ...esperado });
       expect(almacen.decisiones.find((d) => d.id === 'x')!.estado).toBe('pendiente');
     }
   });

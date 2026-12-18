@@ -2,6 +2,52 @@
 
 Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 13 cierra en `v1.0.0`.
 
+## [v0.12.0] · 2026-12-18 · Fase 12: versión para celular
+
+La oficina tiene una interfaz propia para el celular, con los mismos datos y el mismo servidor. Se abre por Tailscale con el PC encendido, sin el servidor de Contabo. La interfaz del PC no cambia.
+
+### feat
+
+**Base y decisiones en el celular** (#30)
+- **web:** la misma dirección muestra la interfaz del celular cuando el lado corto de la pantalla mide menos de 600 px. Encabezado con el estado del servidor, franja con Esperan a Johan, En curso y PRs por revisar, y 5 pestañas abajo.
+- **web:** Decisiones como pantalla de inicio, con tarjetas grandes y todas sus acciones; el brief, la spec y el detalle de los contadores se abren a pantalla completa. Enlace directo a una tarjeta.
+- **server:** `pnpm oficina` compila la web y la sirve desde el servidor de la fábrica (`--servir-web`), para publicarla con `tailscale serve`.
+
+**Pedir, corridas, actividad, conversar y proyectos** (#31)
+- **web:** el botón + abre «Pedirle algo» a pantalla completa, con fotos de la cámara como adjuntos. Corridas agrupadas en En marcha, En cola y Terminadas hoy; Actividad por día; Conversar con los coordinadores.
+- **web:** Proyectos en el celular: Ver app arranca la vista previa y Abrir la app la abre por Tailscale en el puerto 8443.
+
+**Cámara de vigilancia, música y avisos** (#32)
+- **web:** cámara de vigilancia: la oficina 3D en vivo a pantalla completa, solo para mirar. La escena solo se descarga al abrirla.
+- **web:** música tranquila: 4 piezas de piano de dominio público (Satie y Chopin), en bucle aleatorio y a volumen bajo, con un botón en el PC y en el celular.
+- **server:** avisos al celular con Web Push para lo que espera a Johan (preguntas del brief, aprobar, PR, corrida detenida y alertas urgentes), con claves VAPID generadas solas. Ícono y manifest para agregar la oficina a la pantalla de inicio.
+- **web:** se quita «Ver versión de PC» del celular.
+
+**Números, memoria de las corridas y zoom de la cámara** (#33)
+- **web:** pestaña Números con datos reales y gráficas en SVG: uso del plan, consumo por día, corridas de la semana, gasto por carril, consumo por uso y por personaje, entregas y bandeja.
+- **server:** los personajes recuerdan su trabajo en las corridas (`<tu_trabajo>`) y consultan el detalle con la herramienta de solo lectura `consultar_corrida`, en el chat y en las juntas. Sale el texto fijo de fases del contexto.
+- **data:** el tope semanal de Uso del plan pasa de 2.000.000 a 4.000.000 tokens.
+- **web:** el zoom de la cámara de vigilancia es nítido: mueve la cámara 3D en lugar de agrandar la página.
+
+**Propuestas que se deciden y vista previa más rápida** (#34)
+- **server:** las propuestas del chat y de las juntas tienen Aprobar, Rechazar (con motivo opcional) y Pedir a la oficina; el autor recuerda lo que decidió Johan.
+- **server:** la vista previa solo reinstala dependencias si cambió el archivo de bloqueo del proyecto: de unos 10 s a 1 s en `factory-pruebas`.
+
+**El diseño queda junto al código** (#35)
+- **server:** al aprobar la spec (o, en Ajuste, cuando Carolina participa), la fábrica guarda `diseno.md` y las pantallas en `docs/diseno/<rama>/` de la rama de la corrida, con un commit propio.
+- **server:** Carolina genera en Stitch todas las pantallas que pida la spec, sin tope.
+
+**Pendientes de fases anteriores** (#36)
+- **server:** tiempo de ciclo y Pruebas en verde con las corridas de los últimos 30 días, en el detalle de Entregado (semana), en Números y en la pantalla «Ritmo de entregas».
+- **ci:** script `scripts/repos/preparar-repo.sh`, que crea `develop` y protege `main` y `develop` en un repositorio nuevo, con pruebas y shellcheck en el CI.
+- **web:** las acciones que aún no funcionan dicen «fase 13» o «en pausa».
+
+### build
+- **deps:** `web-push` para los avisos al celular.
+
+### docs
+- `docs/oficina-factory.md`: decisiones de cada parte de la fase 12 y el documento al día con las fases 11 y 12 (#37).
+
 ## [v0.11.0] · 2026-12-17 · Fase 11: carriles con agentes
 
 La fábrica corre en el PC de Johan (el servidor de Contabo está apagado, con su configuración intacta). Toda petición pasa por Juan y termina en un PR que Johan fusiona.

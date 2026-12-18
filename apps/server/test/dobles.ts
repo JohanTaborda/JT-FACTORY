@@ -20,6 +20,8 @@ import type { PuertoImportador } from '../src/ports/importador';
 import type { EntradaZip, PlanImportacion } from '../src/domain/carriles/zip';
 import type { ArchivosProyecto } from '../src/domain/carriles/proyecto';
 import { AHORA } from './datos';
+import type { PuertoAvisos, SuscripcionPush } from '../src/ports/avisos';
+import type { Aviso } from '../src/domain/avisos';
 
 export class AlmacenMemoria implements Almacen {
   prs: PullRequest[] = [];
@@ -92,6 +94,8 @@ export class AlmacenMemoria implements Almacen {
  */
 export class IaFalsa implements PuertoIA {
   llamadas: LlamadaIA[] = [];
+  /** Las llamadas tal cual, con sus funciones (consultarCorrida): para usarlas en las pruebas. */
+  originales: LlamadaIA[] = [];
   /** Respuestas en orden; cuando se acaban, repite `porDefecto`. Una función recibe la llamada. */
   respuestas: (string | ((l: LlamadaIA) => string) | Error)[] = [];
   porDefecto = 'Respuesta de prueba.';
@@ -103,7 +107,13 @@ export class IaFalsa implements PuertoIA {
   async responder(l: LlamadaIA, alFragmento?: (t: string) => void): Promise<RespuestaIA> {
     // La función "ejecutar" (Docker) no se puede clonar: se anota que estaba, sin la función.
     const { ejecutar, ...herramientas } = l.herramientas ?? {};
-    this.llamadas.push(structuredClone(l.herramientas ? { ...l, herramientas: { ...herramientas, ...(ejecutar ? { conEjecutar: true } : {}) } as LlamadaIA['herramientas'] } : l));
+    const { consultarCorrida, ...resto } = l;
+    this.originales.push(l);
+    this.llamadas.push(structuredClone({
+      ...resto,
+      ...(l.herramientas ? { herramientas: { ...herramientas, ...(ejecutar ? { conEjecutar: true } : {}) } as LlamadaIA['herramientas'] } : {}),
+      ...(consultarCorrida ? { conConsulta: true } : {}),
+    } as LlamadaIA));
     const r = this.respuestas.shift() ?? this.porDefecto;
     if (r instanceof Error) throw r;
     const texto = typeof r === 'function' ? r(l) : r;
@@ -297,6 +307,10 @@ export class ArchivosFalsos implements PuertoArchivosCorrida {
   async guardar(corridaId: string, archivo: string, datos: Uint8Array) { this.archivos.set(`${corridaId}/${archivo}`, datos); }
   async leer(corridaId: string, archivo: string) { return this.archivos.get(`${corridaId}/${archivo}`) ?? null; }
   async copiarALaCopia(corridaId: string, carpeta: string) { this.copias.push({ corridaId, carpeta }); return '.fabrica/diseno'; }
+  /** Lo escrito en la copia (el diseño en docs/diseno/); `alEscribir` lo avisa a las copias falsas para el commit. */
+  escritos: { carpeta: string; ruta: string; datos: Uint8Array }[] = [];
+  alEscribir: (ruta: string) => void = () => {};
+  async escribirEnLaCopia(carpeta: string, ruta: string, datos: Uint8Array) { this.escritos.push({ carpeta, ruta, datos }); this.alEscribir(ruta); }
 }
 
 /** Doble de los adjuntos: en memoria, con ids correlativos. */
@@ -350,4 +364,15 @@ export class VistaFalsa implements PuertoVistaPrevia {
   async corriendo() { return this.sigueCorriendo; }
   async salida() { return this.texto; }
   async responde() { this.consultas++; return this.consultas > this.respondeTras; }
+}
+
+/** Avisos al celular falsos: anota cada envío y responde lo que diga `respuestas` por endpoint. */
+export class PuertoAvisosFalso implements PuertoAvisos {
+  enviados: { endpoint: string; aviso: Aviso }[] = [];
+  respuestas: Record<string, 'ok' | 'vencida' | 'error'> = {};
+  async enviar(s: SuscripcionPush, aviso: Aviso) {
+    this.enviados.push({ endpoint: s.endpoint, aviso });
+    return this.respuestas[s.endpoint] ?? 'ok';
+  }
+  clavePublica() { return 'clave-publica-de-prueba'; }
 }

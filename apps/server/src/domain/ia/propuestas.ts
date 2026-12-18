@@ -1,7 +1,7 @@
 // Propuestas (tabla "Qué llega": "Un coordinador propuso algo en el chat"): cada línea PROPUESTA de
 // un personaje se vuelve una decisión de la bandeja, del área de quien la hizo, con el enlace a la
 // conversación o la junta donde nació. Una misma propuesta no se repite.
-import type { AreaId, Decision } from '@jt/shared';
+import { OPCIONES_PROPUESTA, type AreaId, type Decision } from '@jt/shared';
 
 const MAX_TITULO = 120;
 
@@ -43,10 +43,7 @@ export function decisionesDePropuestas(
       areaOrigenId: autor.areaId,
       titulo: recortar(`Propuesta de ${autor.nombre}: ${texto}`, MAX_TITULO),
       contexto: `${autor.nombre} lo propuso en ${donde}. Necesita tu aprobación.`,
-      opciones: [
-        { id: 'crear_peticion', texto: 'A petición', accion: 'crear_peticion' },
-        { id: 'archivar', texto: 'Archivar', accion: 'archivar' },
-      ],
+      opciones: [...OPCIONES_PROPUESTA],
       propuesta: { clave, autorId: autor.id, texto },
       origen,
     });

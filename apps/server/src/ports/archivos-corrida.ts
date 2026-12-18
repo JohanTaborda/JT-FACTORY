@@ -11,4 +11,9 @@ export interface PuertoArchivosCorrida {
    * entra en los commits) para que Desarrollo las vea; devuelve la carpeta relativa a la copia.
    */
   copiarALaCopia(corridaId: string, carpetaCopia: string): Promise<string>;
+  /**
+   * Escribe un archivo dentro de la copia (el diseño en docs/diseno/, que sí entra en el commit).
+   * `ruta` es relativa a la copia y no puede salir de ella.
+   */
+  escribirEnLaCopia(carpetaCopia: string, ruta: string, datos: Uint8Array): Promise<void>;
 }

@@ -214,8 +214,8 @@ El servidor guarda y decide todo; el navegador envía tus acciones y dibuja los 
 - **Motor de la oficina:** escucha los eventos reales (corridas, GitHub, Sentry y tus decisiones), los traduce en el estado de la escena, recalcula los contadores y aplica las reglas de alerta. Guarda todo en SQLite.
 - **Integraciones:** GitHub y Sentry avisan por webhook (PRs, resultado del CI y errores); si un aviso se pierde, una consulta periódica a GitHub corrige el estado.
 - **Coordinadores IA:** arman el contexto de cada personaje (perfil, estado real de la fábrica y memorias), llaman a Claude con el Agent SDK usando el token de tu plan y guardan las memorias nuevas en SQLite.
-- **Cola de carriles:** recibe peticiones y hallazgos, crea corridas, respeta los topes semanales y ejecuta como máximo 2 a la vez.
-- **Agentes:** ejecutan cada paso de una corrida con sus herramientas, sobre un clon del repositorio en una carpeta aislada, y terminan con una rama y un pull request en GitHub.
+- **Cola de carriles:** recibe peticiones (y, desde la fase 13, hallazgos), crea corridas, respeta el tope semanal de uso del plan y el tope de tokens de cada corrida, y ejecuta como máximo 2 a la vez. No hay tope de corridas por semana.
+- **Agentes:** ejecutan cada paso de una corrida con sus herramientas, sobre una copia del repositorio en su propia carpeta de `CORRIDAS_DIR`, con los comandos dentro de Docker, y terminan con una rama y un pull request en GitHub (o, con una carpeta local, con una rama en esa carpeta).
 - **Auditoría:** convierte los avisos de Sentry en hallazgos y revisa cada semana los cambios del código; sus hallazgos llegan a tu bandeja.
 - **Estado del cliente y escena 3D:** el estado recibe la foto inicial y los cambios; la escena lee ese estado y anima a los personajes.
 
@@ -352,7 +352,7 @@ interface ArchivoAdjunto { nombre: string; tipo: string; tamano: number; ruta?: 
 interface Peticion {
   id: string;
   texto: string;
-  modo: 'nuevo' | 'ajuste';       // crear algo nuevo o ajustar una aplicación existente
+  modo: 'nuevo' | 'ajuste';       // sale del carril (Ajuste → 'ajuste'); la interfaz ya no lo pregunta
   archivos: ArchivoAdjunto[];
   repo?: string;                  // repositorio de GitHub a ajustar (dueño/nombre)
   carrilId: CarrilId;
@@ -616,11 +616,13 @@ Todo lo que necesita tu decisión llega aquí. Son decisiones reales: cada una a
 | --- | --- | --- |
 | Preguntas del brief | Juan necesita datos para armar el brief | Responder o seguir con los supuestos |
 | Aprobar spec | La spec de una Nueva función está lista | Aprobar o pedir cambios |
-| Revisar PR | Luisa abrió el PR con el CI en verde | Verlo en GitHub (botón principal), fusionarlo si el CI está en verde, pedir cambios, cancelar la corrida o archivarla. Archivar quita la tarjeta y deja de contar en Esperan a Johan, pero el PR sigue en PRs por revisar mientras esté abierto; si recibe commits nuevos, la tarjeta vuelve. Mientras el token de GitHub sea de solo lectura (fases 7 a 10), Fusionar queda deshabilitado y se fusiona en GitHub; Pedir cambios y Cancelar corrida llegan con las corridas (fase 11) |
+| Revisar PR | Luisa abrió el PR con el CI en verde | Verlo en GitHub (botón principal), fusionarlo si el CI está en verde (con merge commit, usando `GITHUB_TOKEN_AGENTES`), cancelar la corrida o archivarla. Archivar quita la tarjeta y deja de contar en Esperan a Johan, pero el PR sigue en PRs por revisar mientras esté abierto; si recibe commits nuevos, la tarjeta vuelve. Pedir cambios después del PR todavía no reanuda la corrida: se pide un Ajuste nuevo |
+| Revisar la rama local | Una corrida sobre una carpeta local dejó su rama en esa carpeta | Fusionarla con git (la tarjeta trae el comando) o Descartar, que cancela la corrida y borra solo esa rama |
+| Aprobar la corrección | Martín documentó el error de una Corrección | Aprobar, pedir cambios (vuelve a Martín) o cancelar la corrida |
 | Hallazgo | Auditoría o Sentry encontraron un problema | Abrir una Corrección o descartarlo |
-| Aprobar campaña | Emanuel revisó el costo de una campaña | Aprobar o pedir cambios |
-| Reintentos agotados | Una corrida falló 3 veces en el mismo paso | Ver el detalle, darle otra instrucción o cancelarla |
-| Propuesta | Un coordinador propuso algo en el chat | Pasarla "A petición" (fase 11) o archivarla. En una junta, las propuestas llegan juntas al terminar, en la tarjeta "Propuestas de la junta" |
+| Aprobar campaña | Emanuel revisó el costo de una campaña (el carril Campaña está en pausa) | Aprobar o pedir cambios |
+| La corrida se detuvo | Una corrida agotó los 3 intentos de un paso, sus 2 vueltas a Desarrollo o su tope de tokens (en el código, "Reintentos agotados") | Reintentar desde el mismo paso, con intentos, vueltas y tope de nuevo, o cancelarla |
+| Propuesta | Un coordinador propuso algo en el chat | Aprobarla, rechazarla (con un motivo opcional) o "Pedir a la oficina", que abre Pedirle algo con su texto y la cierra al enviar la petición. Su autor recuerda lo que decidió Johan. En una junta, las propuestas llegan juntas al terminar, en la tarjeta "Propuestas de la junta", con los mismos botones por propuesta y "Archivar todas" |
 | Alerta | El plan está cerca del tope, el token por vencer o un PR lleva días esperando | Atenderla o archivarla |
 
 ### Cómo funciona
@@ -629,7 +631,7 @@ Todo lo que necesita tu decisión llega aquí. Son decisiones reales: cada una a
 2. Juan la ordena por urgencia e impacto y la resume en una línea.
 3. Antes de decidir, puedes pedir la opinión de cualquier coordinador o especialista.
 4. Al elegir, el servidor ejecuta la acción real: la corrida sigue, vuelve a un paso, se cancela o se crea una corrida nueva.
-5. Los PR se fusionan en GitHub. Cuando el webhook avisa que se fusionó, la tarjeta se cierra sola y sube el contador de entregas.
+5. Los PR se fusionan desde la tarjeta (con el CI en verde) o en GitHub. Cuando la fábrica ve la fusión (por webhook en el servidor, o en la consulta de cada 5 minutos en el PC), la tarjeta se cierra sola y sube el contador de entregas.
 6. Cada decisión queda en el historial y en la memoria de los coordinadores afectados.
 
 ### En la oficina
@@ -814,7 +816,7 @@ La interfaz sigue la distribución de la imagen de referencia: la escena ocupa t
 
 - Izquierda: el nombre JT Factory, una línea de descripción y la insignia de estado del servidor: "En línea" en verde o "Sin conexión" en rojo. Un clic en la insignia abre el panel de conexiones (servidor, GitHub y Claude, con la fecha de vencimiento de cada token, año incluido, y el botón Verificar conexión), siempre por encima de la barra superior y de los demás paneles.
 - Centro: los contadores de la tabla de abajo, en fila. Un clic en cualquiera abre su detalle; por ejemplo, "PRs por revisar" muestra la lista con el enlace a cada PR en GitHub.
-- Derecha: botones Vista general y Contemplar.
+- Derecha: botones Vista general, Contemplar y Música (prende o apaga la música tranquila; ver la fase 12).
 
 | Contador | Qué muestra | De dónde sale | Se pone en rojo cuando |
 | --- | --- | --- | --- |
@@ -824,22 +826,22 @@ La interfaz sigue la distribución de la imagen de referencia: la escena ocupa t
 | Entregado (semana) | PRs fusionados desde el lunes | GitHub | Nunca; es tu ritmo |
 | Errores en producción | Issues de Sentry abiertos y usuarios afectados en las últimas 24 horas | Sentry | Hay uno sobre el umbral |
 | Hallazgos abiertos | Hallazgos de Auditoría sin resolver, con los críticos destacados | Auditoría | Hay alguno crítico |
-| Uso del plan | Consumo propio de la fábrica en la semana (tokens de entrada, de salida y escritura de caché) frente a usoPlanTopeSemanal de data/alertas.json, 2.000.000 al inicio. Las lecturas de caché se muestran aparte y no cuentan. El detalle lo separa por uso y por personaje | Cada llamada a Claude (chat, juntas, memoria, verificación y, desde la fase 11, las corridas) | Pasa del 80 % |
+| Uso del plan | Consumo propio de la fábrica en la semana (tokens de entrada, de salida y escritura de caché) frente a usoPlanTopeSemanal de data/alertas.json (2.000.000 al inicio; 4.000.000 desde diciembre de 2026, decisión de Johan). Las lecturas de caché se muestran aparte y no cuentan. El detalle lo separa por uso y por personaje | Cada llamada a Claude (chat, juntas, memoria, verificación y, desde la fase 11, las corridas) | Pasa del 80 % |
 | Esperan a Johan | Decisiones pendientes en tu bandeja | La bandeja | Hay una urgente o con más de 24 h (umbral en data/alertas.json); si solo hay pendientes normales, va en ámbar |
 
-Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (cuánto tarda en promedio una petición hasta tener el PR listo) y **Pruebas en verde** (qué porcentaje de corridas pasa las pruebas a la primera). En la Etapa A, todos los contadores muestran valores de ejemplo.
+Además se miden el **tiempo de ciclo** (cuánto tarda en promedio una petición hasta tener el PR listo) y **Pruebas en verde** (qué porcentaje de corridas pasa las pruebas a la primera), con las corridas de los últimos 30 días. No son contadores de la barra, que sigue con 8: se ven en el detalle de Entregado (semana), en Números del celular y en la pantalla "Ritmo de entregas" de RevOps (ver la fase 12). En la Etapa A, todos los contadores muestran valores de ejemplo.
 
 **Columna izquierda: decisiones pendientes**
 
 - Tarjetas apiladas, una por decisión, en el orden que define Juan; las urgentes van primero.
 - Cada tarjeta se muestra compacta: la etiqueta del área con su color, el tipo, la marca "Espera a Johan", el título, una línea de contexto y los botones de sus opciones. Un clic en la tarjeta despliega el detalle (traza, archivo, usuarios afectados y enlaces); solo una queda desplegada a la vez. En Revisar PR, el botón principal es "Ver en GitHub", para que revises el código antes de fusionar; "Fusionar" es secundario y queda deshabilitado mientras el CI no esté en verde.
-- En la fase de agentes, una tarjeta puede incluir una vista previa del trabajo a aprobar.
+- Desde la fase 11, la tarjeta Revisar PR permite ver la app de la corrida funcionando antes de fusionar, con la pantalla de Proyectos (en el celular, con su botón Ver app).
 
 **Columna derecha**
 
-1. **Pedirle algo a la oficina:** campo de texto, selector de modo (Crear algo nuevo o Ajustar una aplicación existente), botón para adjuntar archivos o elegir un repositorio de GitHub, y botones de carril (Nueva función, Ajuste, Investigar, Campaña). Mientras escribes aparece "Sugerencia rápida · Juan decide al enviar" con el carril y el área, solo cuando hay texto en el campo. Sale de reglas simples en el navegador, sin IA, guardadas en un archivo propio para poder ajustarlas: el modo Ajustar una app existente (o un repositorio elegido) sugiere Ajuste; un botón de carril pulsado manda sobre todo; y en Crear algo nuevo se leen palabras clave: campaña, publicidad, anuncio, redes o lanzamiento sugieren Campaña → RevOps; investigar, competencia, mercado, comparar o tendencias sugieren Investigar → RevOps; cualquier otro texto, Nueva función → Producto y Diseño. Es solo una pista: la decisión real la toma Juan con IA al enviar, y puede corregirla. Al enviar, Juan arma el brief y el panel lo muestra con el carril, el área, los supuestos y las preguntas, si las hay. Con la opción "Revisar brief antes de enviar" puedes editarlo antes de que llegue al área.
+1. **Pedirle algo a la oficina:** botones de carril (Nueva función, Ajuste y Corrección; Investigar y Campaña aparecen en pausa), la ruta completa del carril, el selector de repositorio (obligatorio, con las carpetas locales registradas y la opción de agregar una), el campo de texto, los adjuntos, la importación de un ZIP para un repositorio vacío y "Revisar brief antes de enviar". Así quedó en la fase 11; el selector de modo de la Etapa A ya no existe: el modo sale del carril. Lo que sigue describe la sugerencia rápida tal como se diseñó. Mientras escribes aparece "Sugerencia rápida · Juan decide al enviar" con el carril y el área, solo cuando hay texto en el campo. Sale de reglas simples en el navegador, sin IA, guardadas en un archivo propio para poder ajustarlas: el modo Ajustar una app existente (o un repositorio elegido) sugiere Ajuste; un botón de carril pulsado manda sobre todo; y en Crear algo nuevo se leen palabras clave: campaña, publicidad, anuncio, redes o lanzamiento sugieren Campaña → RevOps; investigar, competencia, mercado, comparar o tendencias sugieren Investigar → RevOps; cualquier otro texto, Nueva función → Producto y Diseño. Es solo una pista: la decisión real la toma Juan con IA al enviar, y puede corregirla. Al enviar, Juan arma el brief y el panel lo muestra con el carril, el área, los supuestos y las preguntas, si las hay. Con la opción "Revisar brief antes de enviar" puedes editarlo antes de que llegue al área.
 2. **Personaje seleccionado:** aparece al hacer clic en una figura o un área. Muestra la figura, nombre, cargo, chip del modelo de IA, estado, qué hace ahora y un registro con hora. Con un coordinador aparecen los botones Chatear y Pedir opinión formal, y el chat se abre en este mismo panel. Mientras la IA escribe, el texto aparece por palabras a un ritmo constante, con un cursor y sin saltos (antes del primer texto se ve una burbuja con tres puntos y "Nombre está escribiendo…"; en la junta, la del participante que sigue en orden, con el color de su área): burbuja de ancho fijo, letra de 15 px, interlineado amplio y buen contraste; el scroll sigue la respuesta solo si estás al final. Un botón Expandir abre el chat en un panel grande (unos 720 px de ancho y alto completo, sobre la escena atenuada); Esc o el mismo botón lo devuelve a su tamaño. Lo mismo vale para el chat de la junta. Al hacer clic en un área se selecciona su coordinador y el panel suma las pestañas Equipo, Corridas, Historial y En vivo (ver Panel del área seleccionada).
-3. **Actividad:** registro en vivo de los hitos de la fábrica, con hora, área en su color y etiquetas como IMPORTANTE. Solo entran hitos: una corrida iniciada, terminada (PR fusionado), cancelada o fallida; una corrida que cambia de área, incluida la que vuelve por una decisión tuya; una decisión nueva; una corrección abierta; un PR abierto o fusionado; un error de Sentry; un hallazgo; y el aviso de tope semanal de un carril, que explica por qué una petición no arranca. Las cancelaciones se escriben como resultado ("Corrida #14 cancelada"), no como acción tuya. Tus elecciones ("Johan eligió…") no entran: quedan en el Historial del área, y el detalle de cada paso va en la pestaña En vivo. Las líneas se agrupan por día con un separador de fecha en el centro («Hoy · 22/10/2026», «Ayer · 21/10/2026» y luego dd/mm/aaaa), igual que en las pestañas En vivo e Historial del área y en el Historial de la bandeja. Al hacer clic en una línea, la cámara va al área.
+3. **Actividad:** registro en vivo de los hitos de la fábrica, con hora, área en su color y etiquetas como IMPORTANTE. Solo entran hitos: una corrida iniciada, terminada (PR fusionado), cancelada o fallida; una corrida que cambia de área, incluida la que vuelve por una decisión tuya; una decisión nueva; una corrección abierta; un PR abierto o fusionado; un error de Sentry; un hallazgo; y el aviso de tope semanal de uso del plan, que explica por qué una petición no arranca (los carriles no tienen tope de corridas por semana). Las cancelaciones se escriben como resultado ("Corrida #14 cancelada"), no como acción tuya. Tus elecciones ("Johan eligió…") no entran: quedan en el Historial del área, y el detalle de cada paso va en la pestaña En vivo. Las líneas se agrupan por día con un separador de fecha en el centro («Hoy · 22/10/2026», «Ayer · 21/10/2026» y luego dd/mm/aaaa), igual que en las pestañas En vivo e Historial del área y en el Historial de la bandeja. Al hacer clic en una línea, la cámara va al área.
 
 **Panel del área seleccionada**
 
@@ -855,8 +857,8 @@ Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (c
 
 **Adjuntar archivos y ajustar aplicaciones existentes**
 
-- Hay dos modos: Crear algo nuevo y Ajustar una aplicación existente.
-- Para ajustar, eliges uno de tus repositorios de GitHub en una lista. Si la aplicación no está en GitHub, subes un ZIP del proyecto y el servidor crea con él un repositorio privado nuevo antes de empezar.
+- En la Etapa A había dos modos (Crear algo nuevo y Ajustar una aplicación existente); desde la fase 11 el modo sale del carril y el repositorio es obligatorio en los tres carriles.
+- Eliges uno de tus repositorios de GitHub en una lista, o una carpeta local registrada. Si la aplicación no está en GitHub, creas tú el repositorio vacío (la fábrica no crea repositorios) y subes un ZIP: la fábrica abre un PR de importación antes de empezar (ver la fase 11).
 - También puedes adjuntar archivos de apoyo (capturas, documentos, ejemplos). Cada adjunto aparece como una ficha con nombre, tipo y tamaño, y se puede quitar antes de enviar.
 - En la Etapa A la lista de repositorios es de ejemplo y de los adjuntos solo se leen nombre, tipo y tamaño; no se sube ni se modifica ningún archivo.
 - En la Etapa B los agentes trabajan en un clon del repositorio, en una rama nueva, y entregan un pull request. Tus ramas main y develop solo cambian si apruebas y fusionas el PR.
@@ -865,7 +867,7 @@ Cuando haya historial suficiente se suman dos contadores: **Tiempo de ciclo** (c
 
 **Paneles de cada área:** cada área tiene pizarras y pantallas donde se registra su trabajo. Primero se hace clic en el área; después, un clic en uno de sus paneles muestra la información que contiene. Así los nombres y los detalles solo aparecen cuando los buscas, y la vista general se mantiene limpia.
 
-La tecla Esc cierra el chat o la selección y devuelve la cámara a la vista general. La versión para celular llega en la fase 12.
+La tecla Esc cierra el chat o la selección y devuelve la cámara a la vista general. La versión para celular es una interfaz propia, descrita en la fase 12.
 
 **Sin conexión con el servidor:** si el WebSocket se cae, la insignia pasa a "Sin conexión" de inmediato y se deshabilitan los botones que llaman al servidor. Si no reconecta en unos 10 segundos (`MARGEN_SIN_CONEXION_MS`), el navegador borra de su memoria todos los datos del servidor (personajes, bandeja, historial, actividad, PRs, chats, juntas y métricas) y muestra la misma pantalla que al abrir sin servidor: oficina sin personajes, contadores en "—" y el aviso "No hay conexión con el servidor" (la pista de `pnpm` solo en desarrollo). Al reconectar se pide el estado completo. Un 401 o cerrar sesión borran de inmediato. Ningún dato del servidor se guarda en el almacenamiento del navegador; solo la preferencia del modo Demostración.
 
@@ -1112,22 +1114,28 @@ El cliente pide una foto completa del mundo al conectarse y después solo recibe
 
 | Método | Ruta | Uso |
 | --- | --- | --- |
-| POST | `/api/login` | Inicia tu sesión; el resto de rutas la exige |
-| GET | `/api/estado` | Foto completa de la oficina al cargar o reconectar |
-| GET | `/api/metricas` | Contadores de la barra superior y su detalle |
-| POST | `/api/chat/:coordinadorId` | Envía un mensaje; la respuesta llega por streaming (SSE) |
-| POST | `/api/chat/:coordinadorId/opinion` | Pide la evaluación formal de una idea |
-| POST | `/api/chat/:coordinadorId/cerrar` | Cierra la conversación y genera su memoria |
-| POST | `/api/decisiones/:id` | Ejecuta la acción de la opción elegida |
+| POST | `/api/login` y `/api/logout` | Inicia y cierra tu sesión; el resto de rutas la exige. `GET /api/sesion` dice si sigue abierta |
+| GET | `/api/estado` | Foto completa de la oficina al cargar o reconectar, con las corridas y las peticiones |
+| GET | `/api/ws` | El WebSocket de los cambios en vivo |
+| GET | `/api/metricas` | Contadores de la barra superior y su detalle (incluidos el tiempo de ciclo, Pruebas en verde y el consumo por día) |
+| POST | `/api/chat/:id` | Envía un mensaje; la respuesta llega por streaming (SSE) |
+| POST | `/api/chat/:id/opinion` | Pide la evaluación formal de una idea |
+| POST | `/api/chat/:id/cerrar` | Cierra la conversación y genera su memoria; `GET /api/conversaciones/:id` trae una conversación abierta |
+| POST | `/api/decisiones/:id` | Ejecuta la acción de la opción elegida: aprobar, rechazar, pedir cambios, fusionar, reintentar, cancelar, archivar… |
+| POST | `/api/decisiones/:id/supuestos/:indice/corregir` y `…/revisar` | Corrige un supuesto de una junta, o pide que su autor revise la propuesta |
 | GET | `/api/historial` | Registro de eventos y decisiones |
-| GET | `/api/repos` | Los repositorios que sigue la fábrica (GITHUB_REPOS), para el selector de "Pedirle algo" |
-| GET | `/api/corridas` | Corridas de los carriles con su paso y estado |
-| POST | `/api/corridas/:id/aprobar` | Aprueba el paso detenido y la corrida sigue |
-| POST | `/api/corridas/:id/cancelar` | Cancela una corrida |
-| GET | `/api/hallazgos` | Hallazgos de Auditoría y de Sentry |
-| POST | `/api/hallazgos/:id` | Aprueba la corrección o descarta el hallazgo |
-| POST | `/api/webhooks/github` | Recibe los avisos de GitHub: PRs y CI (se verifica su firma) |
-| POST | `/api/webhooks/sentry` | Recibe los avisos de Sentry (se verifica su firma) |
+| GET | `/api/repos` | Los repositorios que sigue la fábrica (GITHUB_REPOS) y las carpetas locales, para el selector de "Pedirle algo" |
+| GET / POST | `/api/carpetas-locales` | Lista o registra una carpeta local |
+| POST | `/api/adjuntos` y `/api/zip` | Sube un adjunto, o el ZIP de un proyecto, antes de enviar la petición |
+| GET | `/api/corridas/:id/pantallas/:archivo` | Una pantalla de Stitch de la corrida, para el visor |
+| POST | `/api/servidor/verificar-claude` | Verificar conexión: prueba el token de Claude |
+| GET / POST / DELETE | `/api/avisos/clave` y `/api/avisos/suscripcion` | La clave pública de los avisos y la suscripción de un dispositivo |
+| GET | `/salud` | Salud y versión del servidor, sin sesión |
+| POST | `/api/webhooks/github` | Recibe los avisos de GitHub: PRs y CI (se verifica su firma). En el servidor llegan por Funnel a `/webhooks/github`, en el puerto de webhooks (3001) |
+| POST | `/api/webhooks/sentry` | Recibe los avisos de Sentry (fase 13) |
+| GET / POST | `/api/hallazgos` y `/api/hallazgos/:id` | Hallazgos de Auditoría y de Sentry, y aprobar su corrección o descartarlos (fase 13) |
+
+Las corridas no tienen rutas propias: viajan en `/api/estado` y en `corrida.actualizada`, y se aprueban, reintentan o cancelan con la acción de su tarjeta en `/api/decisiones/:id`.
 
 ### Mensajes del servidor al cliente (WebSocket)
 
@@ -1149,25 +1157,25 @@ Si la conexión se cae, el cliente vuelve a pedir `/api/estado` y coloca a cada 
 
 Para la sala de juntas y las peticiones con archivos se suman:
 
-- `POST /api/juntas` para convocar, `POST /api/juntas/:id/mensajes` para el chat grupal (por streaming) y `POST /api/juntas/:id/terminar`.
-- `POST /api/peticiones` con el texto, el modo, el carril (solo si lo elegiste), el repositorio y si quieres revisar el brief; responde con la petición y su corrida. Desde la parte 1 de la fase 11 va en JSON; los archivos y el ZIP (en `multipart/form-data`) llegan en la parte 5.
+- `POST /api/juntas` para convocar, `POST /api/juntas/:id/mensajes` para el chat grupal (por streaming), `POST /api/juntas/:id/terminar`, `POST /api/juntas/:id/resumen` para volver a generar el resumen, `GET /api/juntas` y `GET /api/juntas/:id` para el historial y `DELETE /api/juntas/:id` para eliminar una junta.
+- `POST /api/peticiones` con el texto, el modo, el carril (solo si lo elegiste), el repositorio, los adjuntos y el ZIP ya subidos y si quieres revisar el brief; responde con la petición y su corrida. Va en JSON: los archivos se suben antes, uno por uno, con `POST /api/adjuntos` y `POST /api/zip`.
 - `POST /api/peticiones/:id/brief` para responder las preguntas de Juan, seguir con sus supuestos o enviar el brief que revisaste.
-- Los mensajes WebSocket `junta.actualizada` y `peticion.actualizada`.
+- Los mensajes WebSocket `junta.actualizada`, `junta.eliminada` y `peticion.actualizada`, además de `decision.actualizada`, `personaje.ahora`, `consumo.actualizado`, `prs.retirados` (un repositorio sale del seguimiento) y `hallazgo.actualizado`.
 - Para la pantalla de Proyectos (parte 4 de la fase 11): `GET /api/proyectos` (la lista y el estado de la vista previa), `POST /api/proyectos/traer` ("Traer de GitHub"), `POST /api/vista-previa` (arranca la de un proyecto) y `DELETE /api/vista-previa` (la detiene), con el mensaje WebSocket `vista.estado`.
 
 ## Carriles y agentes (SDD)
 
-Los agentes trabajan con desarrollo guiado por especificaciones (SDD): nada se programa sin una spec aprobada, y cada tipo de trabajo recorre un carril fijo de pasos. El carril define quién hace cada paso, con qué modelo y herramientas, dónde se detiene a esperar tu aprobación y cuántas corridas puede tener por semana. Lo que ves en la oficina es este trabajo: cuando una corrida avanza un paso, quien terminó lleva el trabajo al área siguiente y quien lo recibe se pone a trabajar.
+Los agentes trabajan con desarrollo guiado por especificaciones (SDD): nada se programa sin una spec aprobada, y cada tipo de trabajo recorre un carril fijo de pasos. El carril define quién hace cada paso, con qué modelo y herramientas, dónde se detiene a esperar tu aprobación y cuántos tokens puede gastar cada corrida. Lo que ves en la oficina es este trabajo: cuando una corrida avanza un paso, quien terminó lleva el trabajo al área siguiente y quien lo recibe se pone a trabajar.
 
 ### Carriles
 
 | Carril | Cuándo se usa | Pasos | Tu aprobación |
 | --- | --- | --- | --- |
-| Nueva función | Algo nuevo en una aplicación, o una aplicación nueva | Juan arma el brief → Jimena valida la demanda y el contexto → Tiffanni escribe la spec con criterios de aceptación y Carolina diseña → Brayan convierte los criterios en pruebas (en rojo) → Desarrollo implementa con TDD hasta ponerlas en verde (Asley planea y revisa; Andrés diseña los datos si hace falta, Johnatan hace el backend y Camila el frontend) → Brayan corre toda la suite → Samuel revisa la seguridad → Luisa abre el PR con el CI en verde | Al aprobar la spec y al fusionar el PR |
+| Nueva función | Algo nuevo en una aplicación, o una aplicación nueva | Juan arma el brief → Jimena valida la demanda y el contexto (en pausa junto con RevOps; hoy la ruta va directo a la spec) → Tiffanni escribe la spec con criterios de aceptación y Carolina diseña → Brayan convierte los criterios en pruebas (en rojo) → Desarrollo implementa con TDD hasta ponerlas en verde (Asley planea y revisa; Andrés diseña los datos si hace falta, Johnatan hace el backend y Camila el frontend) → Brayan corre toda la suite → Samuel revisa la seguridad → Luisa abre el PR con el CI en verde | Al aprobar la spec y al fusionar el PR |
 | Ajuste | Un cambio pequeño en una aplicación existente | Juan arma el brief → Tiffanni escribe la spec del cambio → Desarrollo escribe la prueba primero e implementa (Camila o Johnatan, según el cambio, con Andrés si toca datos; Asley revisa) → Brayan corre toda la suite → Luisa abre el PR | Al fusionar el PR |
 | Corrección | Un error que reporta Johan en "Pedirle algo" (desde la fase 13, también un hallazgo de Auditoría o de Sentry) | Juan arma el brief → Martín documenta el error y elige quién lo corrige → Brayan escribe la prueba que reproduce el error → Desarrollo corrige hasta que pasa → Brayan corre toda la suite → Luisa abre el PR | Al aprobar la corrección y al fusionar el PR |
-| Investigar | Una pregunta de mercado o de competencia | Juan arma el brief → Jimena busca en la web y entrega un informe | No; el informe llega a tu bandeja |
-| Campaña | Una campaña de marketing | Juan arma el brief → Mariana propone la campaña y sus textos → Emanuel revisa el costo | Al aprobar la campaña revisada |
+| Investigar | Una pregunta de mercado o de competencia (en pausa por decisión de Johan) | Juan arma el brief → Jimena busca en la web y entrega un informe | No; el informe llega a tu bandeja |
+| Campaña | Una campaña de marketing (en pausa por decisión de Johan) | Juan arma el brief → Mariana propone la campaña y sus textos → Emanuel revisa el costo | Al aprobar la campaña revisada |
 
 Si el brief de Juan tiene preguntas que cambian el resultado, la corrida espera tus respuestas antes del segundo paso (ver El brief de Juan).
 
@@ -1243,18 +1251,18 @@ Un mismo personaje puede ser coordinador en el chat y agente en un carril: son d
 
 ### Reglas de los agentes
 
-- Cada corrida trabaja en un clon del repositorio en su propia carpeta del servidor, nunca sobre otra corrida ni sobre tu PC. La carpeta se borra al terminar.
+- Cada corrida trabaja en una copia del repositorio en su propia carpeta de `CORRIDAS_DIR` (en el PC o en el servidor, donde corra la fábrica), nunca sobre otra corrida ni sobre tus archivos. Los comandos (instalar, probar, compilar) corren dentro de Docker, sin tokens. La copia se borra al cerrar la corrida.
 - Los agentes nunca hacen push a `main` ni a `develop`. Cada corrida termina en una rama propia que sigue Gitflow (`feature/corrida-<id>-<resumen>` o `bugfix/corrida-<id>-<resumen>`, ver Flujo de Git) y un pull request; tú decides si se fusiona.
 - Cada paso tiene un límite de turnos (`maxTurns`) y la corrida un límite de tokens. Si se pasa, se detiene y te avisa.
-- Si las pruebas fallan, la corrida vuelve a Desarrollo hasta 2 veces. A la tercera te llega una decisión.
+- Si la revisión, la suite o la seguridad no pasan, la corrida vuelve a Desarrollo hasta 2 veces. Cada paso tiene 3 intentos y Desarrollo escala a Opus a la segunda falla seguida. Al agotar intentos, vueltas o el tope de tokens, te llega la tarjeta "La corrida se detuvo".
 - Todo queda registrado: qué hizo cada agente, qué archivos cambió y cuántos tokens usó. Lo ves en el panel del área y en el historial.
 
 ### Ajustar una aplicación existente
 
-- En "Pedirle algo" eliges Ajustar una aplicación existente, eliges el repositorio de GitHub (o subes un ZIP) y describes el cambio.
+- En "Pedirle algo" eliges el carril (o dejas que Juan lo elija), el repositorio de GitHub o la carpeta local (o subes un ZIP para un repositorio vacío) y describes el cambio.
 - Juan arma el brief y elige el carril: Ajuste si es pequeño, Nueva función si cambia lo que hace la aplicación, Corrección si es un error.
 - El servidor clona el repositorio, crea la rama y la corrida recorre los pasos de su carril.
-- Te llega una tarjeta con el resumen, el enlace al PR y los cambios por archivo. Si estás de acuerdo, fusionas el PR en GitHub; si no, lo cierras y la rama se borra.
+- Te llega una tarjeta con el resumen y el enlace al PR. Puedes ver la app funcionando en la pantalla de Proyectos; si estás de acuerdo, fusionas el PR desde la tarjeta o en GitHub; si no, lo cierras y la fábrica borra la rama.
 
 ## El brief de Juan
 
@@ -1536,7 +1544,9 @@ Auditoría busca problemas antes de que los vean tus usuarios y te avisa de los 
 
 ## Despliegue 24/7
 
-La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verdad del código, así que tu PC solo hace falta para la configuración inicial; después puede estar apagado. La oficina es privada: solo se abre desde tus dispositivos, a través de Tailscale, y desde internet solo se alcanzan los webhooks. No hace falta dominio propio.
+La fábrica está pensada para un servidor siempre encendido. GitHub es la fuente de verdad del código, así que tu PC solo hace falta para la configuración inicial; después puede estar apagado.
+
+**Estado actual (diciembre de 2026):** el VPS de Contabo está apagado porque Johan dejó de pagarlo; nada de su configuración se quitó, para retomarlo cuando vuelva. Mientras tanto la fábrica corre en el PC de Johan con `pnpm oficina` y trabaja solo con el PC encendido. Desde el celular se entra por Tailscale al PC (`tailscale serve`, ver la fase 12). En el PC no llegan webhooks: GitHub se consulta cada 5 minutos. Si se retoma el servidor, además de lo de esta sección necesita Docker, `CORRIDAS_DIR`, `GITHUB_TOKEN_AGENTES` y, si se quiere, `STITCH_API_KEY`. La oficina es privada: solo se abre desde tus dispositivos, a través de Tailscale, y desde internet solo se alcanzan los webhooks. No hace falta dominio propio.
 
 ### Servidor
 
@@ -1600,7 +1610,7 @@ La fábrica corre en un servidor siempre encendido. GitHub es la fuente de verda
 
 ### Operación diaria
 
-Estado actual: el servidor corre la etiqueta `v0.10.1` (desplegada el 27 de octubre de 2026). Los repositorios en seguimiento, con webhook y en `GITHUB_REPOS`, son `factory-pruebas`, `Registro_vehiculos` e `Iush-Mentor`. Los comandos completos, con su explicación, están en la guía "Llave SSH y servidor en Contabo".
+Último estado del servidor antes de apagarlo: corría la etiqueta `v0.10.1` (desplegada el 27 de octubre de 2026). Los repositorios en seguimiento, con webhook y en `GITHUB_REPOS`, son `factory-pruebas`, `Registro_vehiculos` e `Iush-Mentor`. Los comandos completos, con su explicación, están en la guía "Llave SSH y servidor en Contabo".
 
 | Tarea | Cómo |
 | --- | --- |
@@ -1653,7 +1663,7 @@ Empieza cuando el diseño esté aprobado.
 - **Fase 7. Servidor y motor de la oficina (terminada)**
   - Entregable: servidor Fastify, SQLite, WebSocket e inicio de sesión; el motor que traduce eventos reales en el estado de la escena, los contadores de la barra y las reglas de alerta, con TDD en Vitest; y la conexión con tu GitHub (webhook y consulta periódica) para PRs y CI. Los datos de ejemplo de GitHub se reemplazan por datos reales. Los contadores cuya fuente se conecta en una fase posterior (En curso, Uso del plan, Errores en producción y Hallazgos abiertos) muestran "—" y, al pasar el mouse, la fase en que se conectan; nunca un valor inventado. La escena puede reproducir el guion de la Etapa A en un modo Demostración, apagado por defecto y marcado con una insignia en la barra superior. En el PC, GitHub se lee con la consulta cada 5 minutos; el webhook queda implementado y probado, y se activa en la fase 10, cuando el servidor tenga su dirección pública de Tailscale Funnel. El token de GitHub de esta fase es de solo lectura y solo ve los repositorios que elijas.
   - Terminado cuando: abres un PR de prueba en uno de tus repositorios, "PRs por revisar" sube y llega la tarjeta a la bandeja; al fusionarlo, "Entregado (semana)" sube y la tarjeta se cierra sola.
-- **Fase 8. Bandeja de decisiones real**
+- **Fase 8. Bandeja de decisiones real (terminada)**
   - Entregable: un despachador de acciones (cada acción de una tarjeta ejecuta su caso de uso; las que dependen de fases futuras quedan deshabilitadas con su fase), el orden de Juan por reglas (urgentes y críticas primero, luego por antigüedad), el historial global de decisiones (resueltas y archivadas, con la acción ejecutada y la fecha) y las alertas reales de esta fase: PRs estancados (una sola alerta que agrupa los PRs que pasan el umbral, no una por PR), CI en rojo en un PR (hito en Actividad), token de GitHub por vencer (la fecha sale de la respuesta de GitHub) y token de GitHub inválido o sin acceso. Una alerta archivada o atendida no vuelve a menos que su condición cambie (por ejemplo, un PR nuevo pasa el umbral). Si la condición de una alerta pendiente desaparece por un evento real (fusionas o cierras los PRs estancados, el token vuelve a funcionar), la tarjeta queda cerrada y el historial dice por qué. En las fases 7 a 10 no hay corridas, así que en modo real nadie teclea. Las reglas de uso del plan y del token de Claude se escriben y prueban con TDD aquí, pero reciben datos en la fase 9. También la quietud por defecto: fuera del modo Demostración nadie camina ni teclea sin un evento real; se quitan la vida en la oficina y los paseos de los figurantes.
   - Terminado cuando: la alerta real de PRs estancados llega a la bandeja, la resuelves y queda en el historial con la acción que se ejecutó; al archivarla no vuelve mientras no cambie la condición; un token de GitHub inválido produce su alerta en vez de un error silencioso; y, con el servidor conectado y sin corridas, todos los personajes están sentados en su puesto, quietos y sin teclear.
 - **Fase 9. Coordinadores con IA (tu plan) (terminada)**
@@ -1662,10 +1672,10 @@ Empieza cuando el diseño esté aprobado.
 - **Fase 10. Despliegue 24/7 (terminada; v0.10.0 desplegada el 25 de octubre de 2026 y el parche v0.10.1 el 27)**
   - Entregable: la fábrica en el VPS de Contabo (Ubuntu 24.04), privada detrás de Tailscale con HTTPS y con Funnel solo para los webhooks; el webhook de GitHub activado; el servidor endurecido (usuario sin privilegios, SSH solo con llave, ufw y actualizaciones automáticas); tokens propios del servidor; servicio de systemd con reinicio automático; los scripts para preparar el servidor, desplegar una versión y traer respaldos; respaldo nocturno de SQLite con 7 copias y aviso de caída con Healthchecks.io. La base de datos empieza vacía.
   - Terminado cuando: apagas tu PC, abres la oficina desde el celular con Tailscale, inicias sesión y muestra el estado real (el diseño para celular llega en la fase 12); abres un PR de prueba y la tarjeta llega en segundos por el webhook; desde un dispositivo sin Tailscale la oficina no responde y por Funnel solo responde `/webhooks/`; reinicias el servidor y la fábrica vuelve sola; y existe el respaldo de la noche.
-- **Fase 11. Carriles y agentes**
+- **Fase 11. Carriles y agentes (terminada; v0.11.0)**
   - Entregable: el brief de Juan para cada petición, los pasos opcionales (se activan al final, cuando los carriles fijos ya funcionen), selector de repositorios e importación por ZIP, cola de corridas con topes, los 5 carriles con sus pasos y aprobaciones, y un PR al final de cada corrida.
   - Terminado cuando: pides un Ajuste sobre uno de tus repositorios, ves a Tiffanni, Asley, Camila o Johnatan y Brayan trabajar en su turno, y te llega una tarjeta con el enlace al PR; en su historial, la prueba aparece antes que el código.
-  - Revisar con Johan al empezar la fase (proyectos desde cero): la fábrica no crea repositorios ni cambia su configuración, porque eso exigiría permisos de administración sobre la cuenta. Johan crea el repositorio vacío (con README, para que exista `main`) y lo agrega al token; un script `preparar-repo`, que Johan corre desde su PC con su propia sesión de `gh`, crea `develop`, pone las reglas de la rama principal y agrega el webhook. Los repositorios nuevos siguen Gitflow; según el proyecto empiezan vacíos o con una plantilla base, que la fábrica construye en su primera corrida y llega como PR.
+  - Revisar con Johan al empezar la fase (proyectos desde cero): la fábrica no crea repositorios ni cambia su configuración, porque eso exigiría permisos de administración sobre la cuenta. Johan crea el repositorio vacío (con README, para que exista `main`) y lo agrega al token; el script `scripts/repos/preparar-repo.sh` (fase 12), que Johan corre desde su PC con su propia sesión de `gh`, crea `develop` desde `main` y deja `main` y `develop` solo por pull request, sin force push ni borrado, también para los administradores. No agrega webhook: con la fábrica en el PC, GitHub se consulta cada 5 minutos. Si el plan de GitHub no permite reglas en un repositorio privado, termina en INCOMPLETO con `develop` creada. Los repositorios nuevos siguen Gitflow; según el proyecto empiezan vacíos o con una plantilla base, que la fábrica construye en su primera corrida y llega como PR.
   - Decisiones de Johan al empezar la fase (16 de diciembre de 2026):
     - **La fábrica corre en el PC.** El VPS de Contabo se dio de baja por ahora, pero su configuración, scripts y guía se conservan para volver a él. Las corridas trabajan en el PC, que debe estar encendido (y sin suspenderse) para que avancen; al volver a arrancar, cada corrida se retoma desde su último paso terminado.
     - **Carpeta de las corridas.** `CORRIDAS_DIR` (en el `.env`) es la carpeta donde se clonan los repositorios: `CORRIDAS_DIR\<proyecto>\corrida-<n>-<resumen>` para cada corrida, que se borra cuando su PR se fusiona o se cierra, y `CORRIDAS_DIR\<proyecto>\proyecto` con la última versión de `develop`, que la fábrica actualiza (`git pull --ff-only`) después de cada fusión. Si Johan editó esa copia, la fábrica no la toca y lo avisa. Nunca se trabaja sobre la carpeta de Johan.
@@ -1692,8 +1702,9 @@ Empieza cuando el diseño esté aprobado.
     - **Aprobar spec.** Después del diseño llega la tarjeta "Aprobar spec" con Ver spec y diseño, Aprobar, Pedir cambios (con una instrucción que leen Tiffanni y Carolina al repetir sus pasos) y Cancelar corrida. Nadie escribe pruebas antes de la aprobación.
     - **Pruebas de aceptación protegidas.** Brayan solo cambia archivos de prueba; deben fallar sin el código y quedan en su commit `test:`. Ningún especialista puede cambiarlas (si las toca, el paso se deshace).
     - **Asley elige los especialistas.** Su plan dice quién trabaja, en orden: Andrés (datos), Johnatan (backend) y Camila (frontend). Los pasos de quien no está en el plan quedan en el registro como omitidos, sin llamar a nadie. Cada especialista hace su parte con TDD unitario; solo el último debe dejar toda la suite en verde (los anteriores dejan su commit y el resultado de la suite en el registro). Una revisión, la suite o un hallazgo de Samuel devuelven la corrida al último especialista que trabajó.
-    - **Stitch para Carolina.** Con `STITCH_API_KEY` en el `.env`, la fábrica crea un proyecto privado en Stitch por corrida ("JT Factory · corrida #n") y Carolina genera hasta 4 pantallas con el MCP oficial de Stitch, solo con las herramientas de generar, editar, listar y consultar pantallas (nunca borrar ni cambiar la visibilidad). La fábrica descarga las imágenes y las guarda en `data/corridas/<corrida>/diseno/`, fuera de Git; se ven en el visor de documentos y Camila las recibe como referencia en `.fabrica/diseno` dentro de la copia, excluida de los commits. Sin la clave, o si Stitch falla, el diseño va solo en texto y la corrida sigue.
-    - **Visor de documentos.** La spec, el diseño (con sus pantallas) y el plan se ven en un visor con formato simple y se descargan en `.md`; se abre desde la tarjeta "Aprobar spec" y desde el brief. Los documentos viven en la fábrica y van en la descripción del PR, no en el repositorio.
+    - **Stitch para Carolina.** Con `STITCH_API_KEY` en el `.env`, la fábrica crea un proyecto privado en Stitch por corrida ("JT Factory · corrida #n") y Carolina genera las pantallas que pida la spec, sin tope (decisión de Johan: una aplicación completa necesita muchas), con el MCP oficial de Stitch, solo con las herramientas de generar, editar, listar y consultar pantallas (nunca borrar ni cambiar la visibilidad). La fábrica descarga las imágenes y las guarda en `data/corridas/<corrida>/diseno/`, fuera de Git; se ven en el visor de documentos y Camila las recibe como referencia en `.fabrica/diseno` dentro de la copia, excluida de los commits. Sin la clave, o si Stitch falla, el diseño va solo en texto y la corrida sigue.
+    - **El diseño queda junto al código (fase 12).** Decisión de Johan, que cambia la de la parte 3: la fábrica guarda el diseño en la rama de la corrida, en `docs/diseno/<rama>/`, con `diseno.md` (el pedido, la spec de Tiffanni y el diseño de Carolina) y las pantallas de Stitch en PNG, en su propio commit `docs(diseno): …`. Lo hace antes del primer paso que trabaja en la copia después del diseño: en Nueva función, después de que Johan aprueba la spec (nunca un borrador); en Ajuste, cuando Juan suma a Carolina. El paso de Carolina sigue siendo de solo lectura. El HTML de Stitch no se guarda (trae textos de relleno). Si el diseño cambia, se vuelve a guardar; si no, no se repite.
+    - **Visor de documentos.** La spec, el diseño (con sus pantallas) y el plan se ven en un visor con formato simple y se descargan en `.md`; se abre desde la tarjeta "Aprobar spec" y desde el brief. Los documentos viven en la fábrica y van en la descripción del PR; la spec y el diseño, con sus pantallas, también quedan en `docs/diseno/` del repositorio, y el plan solo en la fábrica.
     - **Topes por corrida.** Nueva función, 1.200.000 tokens; Ajuste y Corrección, 600.000. El tope semanal de "Uso del plan" sigue en 2.000.000.
     - **Corrección nace de un pedido** (segundo PR de la parte 3): Juan, Martín documenta el error, Johan lo aprueba, Brayan escribe la prueba que lo reproduce, el especialista que elige Martín lo corrige, la suite y el PR en `bugfix/`. Los hallazgos automáticos de Auditoría siguen en la fase 13.
       - El carril empieza con un paso de Juan (`co-brief`) antes de Martín. Martín solo lee el repositorio: documenta qué pasa, cómo reproducirlo, la causa probable, qué debe pasar, los criterios y los riesgos, y elige quién corrige: Camila si es de interfaz, Johnatan si es de código o lógica, Andrés si es de datos. Su documento se guarda como la spec de la corrida y en el visor y el PR aparece como "Error documentado".
@@ -1720,9 +1731,25 @@ Empieza cuando el diseño esté aprobado.
       - Al construirlo: el ZIP (hasta 100 MB) se sube antes del pedido por `POST /api/zip` y se revisa entero en ese momento (que sea ZIP, rutas, enlaces y que quede algo para importar); se guarda con los adjuntos y se borra con la corrida. Si el ZIP trae una sola carpeta raíz (`mi-app/…`), se quita. El repositorio cuenta como vacío si en su raíz solo hay README, licencia, `.gitignore` o `.gitattributes`; si no, la corrida falla con el motivo, sin PR. La importación va en el paso 0, antes del brief: rama `feature/corrida-<n>-importar`, un commit `chore: importar proyecto desde <zip>` y el PR, con lo excluido en su descripción (necesita `GITHUB_TOKEN_AGENTES`). Al fusionarlo, la fábrica borra la copia y Juan arma el brief sobre `develop` ya importado; si se cierra sin fusionar, la corrida queda cancelada y su rama se borra. Las reglas están en `domain/carriles/zip.ts`.
     - **Carpeta local (5c).** Johan agrega la ruta de un repositorio Git de su PC con `develop` (fuera de `CORRIDAS_DIR`); la corrida lo clona completo y entrega una rama nueva en ese repositorio, sin tocar sus archivos ni la rama en la que esté. En lugar de PR llega la tarjeta "Revisar rama local"; la fábrica revisa cada 5 minutos si la rama se fusionó en `develop` (terminada) o se borró sin fusionar (cancelada). "Descartar" cancela la corrida y borra solo esa rama. Las carpetas locales también aparecen en la pantalla de Proyectos.
       - Al construirla: Johan la registra desde «Pedirle algo» (opción «Agregar una carpeta local…» del selector de repositorio). Queda como `local:<nombre>` en los ajustes de la base (`carpetas.locales`, con su ruta) y sus copias en `CORRIDAS_DIR\local-<nombre>\`, para no chocar con un repositorio de GitHub del mismo nombre. La entrega no usa `GITHUB_TOKEN_AGENTES`: Luisa escribe el título y el resumen como siempre y la rama se envía con git al repositorio de la carpeta. La tarjeta es de tipo "Revisar PR", sin enlace, con el comando de git para fusionar y solo la opción **Descartar**. La corrida queda terminada cuando su último commit ya está en `develop` de la carpeta (aunque Johan haya borrado después la rama).
-- **Fase 12. Versión para celular**
+- **Fase 12. Versión para celular (terminada)**
   - Entregable: una interfaz propia para el celular, no una versión encogida de la del computador, con su diseño definido junto con Johan antes de empezar. Debe permitir revisar la bandeja y resolver decisiones, conversar con los personajes, seguir la actividad y ver el estado de la oficina. La escena 3D, los datos y el servidor son los mismos; solo cambia la presentación.
   - Terminado cuando: abres la oficina en el celular con Tailscale y puedes revisar y resolver una decisión, conversar con un personaje y seguir la actividad cómodamente, sin hacer zoom ni desplazarte de lado; y en el computador todo sigue igual.
+  - Decisiones (dic-2026), tomadas con Johan:
+    - **Para qué.** El celular sirve para resolver rápido lo que espera a Johan cuando no está en el PC: decidir, pedir trabajo, seguir corridas y actividad, conversar y ver una app antes de fusionarla. Lo importante es la agilidad, no mirar la oficina.
+    - **Detección.** La misma dirección muestra la interfaz del celular cuando el lado corto de la pantalla mide menos de 600 px (un iPhone, en vertical u horizontal); un iPad o el PC muestran la de siempre. En el celular no hay "Ver versión de PC" (Johan la quitó en la 12c porque se ve mal). La interfaz del PC no cambia.
+    - **Sin escena en el celular.** La escena 3D no se carga en el celular. Su lugar lo toma una **cámara de vigilancia**: un ícono que abre la oficina en vivo a pantalla completa, en la vista general fija, solo para mirar: con un dedo se mueve y con dos se acerca (el zoom es de la cámara 3D, nítido), pero no se toca a nadie ni se abren paneles; al cerrarla se libera. "Ver el estado de la oficina" se cumple con datos: corridas, actividad y contadores.
+    - **Distribución.** Encabezado con el estado del servidor, música y cámara; una franja con Esperan a Johan, En curso y PRs por revisar; 5 pestañas abajo (Decisiones, Corridas, Actividad, Números y Más) y un botón + para pedir. Decisiones es la pantalla de inicio. Más reúne Conversar, Proyectos, Conexión, avisos y música. Botones de al menos 44 px.
+    - **Solo en el PC:** convocar juntas, agregar carpetas locales, importar un ZIP, el panel del área con sus pestañas y los paneles de las pizarras.
+    - **Acceso sin el servidor de Contabo.** Tailscale une el iPhone con el PC. En el PC, `pnpm oficina` compila la web y la sirve desde el servidor de la fábrica (`--servir-web`, sin pasar a modo producción), y `tailscale serve` la publica con HTTPS en `https://<pc>.<tailnet>.ts.net`; la vista previa de Proyectos va en el puerto 8443 de esa dirección. Solo funciona con el PC encendido, y nada queda abierto a internet.
+    - **Música.** Excepción de Johan a "sin efectos": no finge datos ni eventos, solo acompaña. Pistas de dominio público que Johan escucha y aprueba, en bucle aleatorio y a volumen bajo, con un botón para prenderla y apagarla en el PC (junto a Contemplar) y en el celular. Solo se descargan al prenderla; el navegador exige un toque para que suene.
+    - **Avisos.** Notificaciones web (`web-push`, sin costo) cuando llega algo que espera a Johan: preguntas del brief, aprobar spec o la corrección, PR para revisar, corrida detenida y alertas urgentes. Nunca por la actividad normal. Llevan solo el tipo, el título y el área, sin código ni tokens; al tocar una se abre esa tarjeta. En el iPhone requieren agregar la oficina a la pantalla de inicio. Las claves VAPID se generan solas y se guardan en la base de la fábrica.
+    - **Números (12d).** Una pestaña con datos reales: Uso del plan con su estado (bien, aviso o tope, con ícono y etiqueta), consumo por día de la semana, corridas de la semana por estado, lo que gasta en promedio cada carril, consumo por uso y por personaje, entregas por semana y la bandeja. Gráficas en SVG propio de un solo color; el servidor agrega el consumo por día a Uso del plan.
+    - **Tope semanal (12d).** Decisión de Johan: usoPlanTopeSemanal pasa de 2.000.000 a 4.000.000 tokens.
+    - **Los personajes recuerdan su trabajo (12d).** El texto fijo de fases ("los carriles llegan en la fase 11") sale del contexto; lo que la fábrica aún no tiene se dice como "todavía no está conectado". Cada chat y junta lleva `<tu_trabajo>`: las corridas donde trabajó el área del personaje (Gerencia, todas), de la más reciente a la más vieja, con el pedido, el estado, el PR y lo que hizo cada uno según el registro real (hasta 10 corridas y 1.500 tokens, en `presupuesto.trabajo` de data/modelos.json). `<tu_area>` trae las corridas de ahora. Para el detalle, la IA usa la herramienta `consultar_corrida` (solo lectura, máximo 4 turnos): resumen con archivos y commits, brief, spec, diseño, plan o PR. Va en el chat y en los turnos de las juntas.
+    - **Propuestas que se deciden (12e).** Las propuestas de los personajes y de las juntas tienen Aprobar, Rechazar (con motivo opcional) y Pedir a la oficina, en el PC y en el celular. Pedir a la oficina abre Pedirle algo con el texto de la propuesta; al enviar la petición, la propuesta queda resuelta con "Pasó a la petición p-n". El autor guarda una memoria con lo que decidió Johan (y el motivo del rechazo), para no repetirla igual. Las propuestas guardadas antes con "A petición" y "Archivar" reciben los botones nuevos. Una propuesta que pide cambiar la propia fábrica (por ejemplo, los permisos de un paso) no la hace una corrida: si Johan la aprueba, se la pide aparte a quien mantiene la fábrica.
+    - **Vista previa más rápida (12e).** La vista previa ya no reinstala las dependencias en cada apertura: una marca en el volumen de `node_modules` guarda el archivo de bloqueo con el que se instaló, y solo se reinstala si cambió. Así se conserva también la caché de Vite. Medido con `factory-pruebas`: de unos 10 s a 1 s hasta que responde. Un proyecto sin archivo de bloqueo instala siempre.
+    - **Pendientes de fases anteriores (cierre de la fase 12).** El tiempo de ciclo (promedio de horas del pedido al PR listo) y Pruebas en verde (porcentaje de corridas cuya suite pasa a la primera; un error técnico del paso no cuenta) se calculan con las corridas de los últimos 30 días, y el ritmo de entregas lleva el tiempo de ciclo de cada semana. Sin corridas que los midan, muestran "—". La barra superior sigue con sus 8 contadores: los dos se ven en Números del celular, en el detalle de Entregado (semana) y en la pantalla "Ritmo de entregas" de RevOps. Las acciones que todavía no funcionan ya no dicen "fase 11": las de Campaña dicen que el carril está en pausa y las de los hallazgos, fase 13. El script `preparar-repo` queda hecho (ver la fase 11).
+    - **Se construye en 5 PRs:** base y decisiones (12a); pedir, corridas, actividad, conversar y proyectos (12b); cámara, música y avisos (12c); Números, memoria de las corridas, tope semanal y zoom de la cámara (12d); propuestas que se deciden y vista previa más rápida (12e).
 - **Fase 13. Auditoría y Sentry**
   - Entregable: revisión semanal de cambios por Martín, webhook de Sentry con umbral, el contador "Errores en producción" con datos reales, hallazgos en la bandeja y carril Corrección conectado.
   - Terminado cuando: un error de prueba en Sentry que supera el umbral aparece como hallazgo, lo apruebas y termina en un PR con la corrección.
@@ -1733,12 +1760,12 @@ Los riesgos principales son el consumo del plan, depender de la cuenta de la emp
 
 | Riesgo | Mitigación |
 | --- | --- |
-| El consumo del plan se dispara | Topes semanales por carril, máximo 2 corridas a la vez, Haiku para tareas menores, historial limitado y uso del plan visible en el HUD |
-| La fábrica te quita margen para programar | Topes bajos al principio; los trabajos pesados corren de noche |
+| El consumo del plan se dispara | Tope semanal de uso del plan (al 100 % se pausan los carriles; las corridas por semana no tienen tope, por decisión de Johan), tope de tokens por corrida, máximo 2 corridas a la vez, Haiku para tareas menores, historial limitado y uso del plan visible en el HUD |
+| La fábrica te quita margen para programar | Tope semanal de uso del plan visible en la barra y en Números, tope de tokens por corrida y los trabajos pesados de noche |
 | Depender de la cuenta de la empresa | El token del plan se cambia en el `.env`; GitHub y Sentry van con cuentas personales; los datos viven en la base de la fábrica |
 | El token del plan vence | Dura un año; la fábrica guarda la fecha y avisa 30 días antes |
 | El alcance crece sin control | Fases con criterio de terminado, carriles con pasos fijos e ideas nuevas a una lista para después |
-| Tokens expuestos | Solo en el `.env` del servidor, excluido de Git; la interfaz exige tu inicio de sesión |
+| Tokens expuestos | Solo en el `.env` (del PC o del servidor), excluido de Git; la interfaz exige tu inicio de sesión; los contenedores de las corridas y de la vista previa no reciben tokens |
 | Un agente rompe una aplicación | Trabaja en un clon y una rama propia; nunca hace push a la rama principal; cada corrida termina en un PR que tú apruebas |
 | Sentry genera demasiados hallazgos | Solo issues nuevos o en regresión que superan el umbral de usuarios afectados |
 | Los coordinadores siempre te dan la razón | Prioridades que chocan, instrucción de discrepar y riesgo obligatorio en cada evaluación |
@@ -1747,16 +1774,17 @@ Los riesgos principales son el consumo del plan, depender de la cuenta de la emp
 | La animación y el estado se desincronizan | El estado manda; al reconectar se recoloca a cada personaje |
 | Escena lenta | Instancing, modelos comprimidos, pocas etiquetas HTML visibles a la vez |
 | Assets que no combinan | Un solo estilo low-poly y la menor cantidad posible de packs |
-| La oficina queda expuesta en internet | Acceso solo por Tailscale; Funnel expone únicamente /webhooks/, con la firma verificada; SSH cerrado hacia internet |
+| La oficina queda expuesta en internet | Acceso solo por Tailscale (también desde el celular al PC); Funnel expone únicamente /webhooks/, con la firma verificada; SSH cerrado hacia internet |
+| El PC se apaga y la fábrica se detiene | Mientras no haya servidor, las corridas retoman desde el último paso terminado al volver a arrancar; Docker Desktop arranca con la sesión y el PC no se suspende enchufado |
 | El servidor se cae o se pierde | systemd reinicia la fábrica, Healthchecks.io avisa por correo, respaldo nocturno de 7 días, copia semanal en tu PC y un script para rehacer el servidor |
 
 ## Próximos pasos
 
 Las 8 áreas, los nombres y el plano ya están definidos. Cada paso pendiente tiene su detalle en las secciones siguientes.
 
-1. Fase 11: crear la cuenta de GitHub para los agentes, sus reglas en los repositorios de tus aplicaciones y los carriles.
-2. Fase 12: diseñar con Johan la versión para celular y construirla.
-3. Fase 13: crear la cuenta de Sentry, conectar una aplicación y la Auditoría.
+1. Publicar la `v0.12.0` con la fase 12 cuando Johan la pida.
+2. Fase 13: crear la cuenta de Sentry, conectar una aplicación y la Auditoría. Antes de empezar, decidir con Johan cómo llegan los avisos de Sentry mientras la fábrica corra en el PC: por Tailscale Funnel desde el PC o consultando Sentry cada pocos minutos.
+3. Si Johan retoma el servidor: instalar ahí la última release, con Docker y las variables nuevas de las fases 11 y 12.
 
 **Ideas para después** (fuera del alcance de las fases actuales, se retoman cuando toque):
 
@@ -2624,13 +2652,13 @@ Ejecútalo con `pnpm tsx src/ai/prueba.ts`. Debe responder Mariana y mostrar el 
 ### Límites y uso personal
 
 - El uso de la fábrica cuenta contra los límites de tu plan, igual que Claude Code. Si la fábrica gasta mucho, te queda menos margen para programar, y al revés.
-- Por eso los carriles tienen topes semanales, los trabajos pesados corren de noche y el HUD muestra el uso del plan.
+- Por eso la fábrica tiene un tope semanal de uso del plan (4.000.000 tokens) y un tope de tokens por corrida, los trabajos pesados corren de noche y el HUD muestra el uso del plan. Las corridas por semana no tienen tope, por decisión de Johan.
 - Si llegas al límite, los carriles se pausan hasta que se renueve; la oficina sigue mostrando el estado real (GitHub, Sentry y la bandeja) sin IA.
 - Es para uso personal: la fábrica es solo tuya y no se ofrece a otras personas.
 
 ### Cambiar de cuenta
 
-Todo lo que depende de una cuenta está en el `.env` del servidor; los datos, las memorias y el historial están en la base de datos de la fábrica. Si algún día sales de la empresa:
+Todo lo que depende de una cuenta está en el `.env` (del PC o del servidor); los datos, las memorias y el historial están en la base de datos de la fábrica. Si algún día sales de la empresa:
 
 1. Inicia sesión en Claude Code con tu nueva cuenta y genera otro token con `claude setup-token`.
 2. Reemplaza `CLAUDE_CODE_OAUTH_TOKEN` y `CLAUDE_TOKEN_FECHA` en el `.env`.

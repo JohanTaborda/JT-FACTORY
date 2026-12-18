@@ -71,3 +71,46 @@ describe('ritmo de entregas', () => {
     ]);
   });
 });
+
+describe('tiempo de ciclo y pruebas en verde (con las corridas reales)', () => {
+  type Paso = [pasoId: string, resultado: 'ok' | 'rechazado' | 'fallo', fin: string];
+  const corrida = (id: string, inicio: string, pasos: Paso[]): Corrida => ({
+    id, carrilId: 'ajuste', pasoActual: 0, intentosPaso: 0, estado: 'terminada', tokens: 0, inicio,
+    registro: pasos.map(([pasoId, resultado, fin]) => ({ pasoId, agenteId: 'brayan', inicio, fin, resultado, resumen: '', archivos: [], tokens: 0 })),
+  });
+  const CORRIDAS = [
+    // 6 h del pedido al PR; la suite pasa a la primera.
+    corrida('c-1', '2026-10-15T10:00', [['aj-suite', 'ok', '2026-10-15T14:00'], ['aj-pr', 'ok', '2026-10-15T16:00']]),
+    // 24 h; la suite falla una vez (un error técnico del agente no cuenta) y pasa a la segunda.
+    corrida('c-2', '2026-10-10T08:00', [['nf-suite', 'fallo', '2026-10-10T20:00'], ['nf-suite', 'rechazado', '2026-10-10T21:00'], ['nf-suite', 'ok', '2026-10-11T06:00'], ['nf-pr', 'ok', '2026-10-11T08:00']]),
+    // Su PR quedó listo hace más de 30 días: no cuenta para el ciclo; su suite tampoco.
+    corrida('c-3', '2026-09-01T08:00', [['co-suite', 'ok', '2026-09-01T09:00'], ['co-pr', 'ok', '2026-09-01T10:00']]),
+    // Pasó la suite a la primera, pero todavía no tiene PR.
+    corrida('c-4', '2026-10-19T08:00', [['aj-suite', 'ok', '2026-10-19T09:00']]),
+    // Sin suite ni PR: no cuenta.
+    corrida('c-5', '2026-10-19T08:00', []),
+  ];
+
+  it('tiempo de ciclo: promedio de horas del pedido al PR listo, en los últimos 30 días', () => {
+    expect(calcularMetricas({ prs: [], decisiones: [], corridas: CORRIDAS }, AHORA).tiempoCicloHoras).toBe(15);
+  });
+
+  it('pruebas en verde: el porcentaje de corridas cuya suite pasó a la primera, en los últimos 30 días', () => {
+    expect(calcularMetricas({ prs: [], decisiones: [], corridas: CORRIDAS }, AHORA).pruebasVerdePrimera).toBe(67);
+  });
+
+  it('sin corridas con PR ni suite, los dos quedan sin valor (se muestra "—", nunca un número inventado)', () => {
+    const m = calcularMetricas({ prs: [], decisiones: [], corridas: [CORRIDAS[4]] }, AHORA);
+    expect(m.tiempoCicloHoras).toBeUndefined();
+    expect(m.pruebasVerdePrimera).toBeUndefined();
+  });
+
+  it('el ritmo de entregas lleva el tiempo de ciclo de cada semana en que hubo PRs listos', () => {
+    const prs = [prGuardado({ numero: 1, estado: 'fusionado', fusionado: '2026-10-12T10:00' })];
+    expect(ritmoEntregas(prs, AHORA, 3, CORRIDAS)).toEqual([
+      { inicio: '2026-09-28', fusionados: 0 },
+      { inicio: '2026-10-05', fusionados: 0, cicloHoras: 24 },
+      { inicio: '2026-10-12', fusionados: 1, cicloHoras: 6 },
+    ]);
+  });
+});

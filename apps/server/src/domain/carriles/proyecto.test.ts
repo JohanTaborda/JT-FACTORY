@@ -16,6 +16,17 @@ describe('cómo se instala y se prueba un proyecto', () => {
     expect(comandoVistaPrevia(configProyecto({ fabrica: '{"vistaPrevia":"node server.js"}', bloqueos: [] }), 5180)).toBe('node server.js');
   });
 
+  it('la vista previa solo reinstala cuando cambia el archivo de bloqueo (y conserva la caché de Vite)', () => {
+    const c = configProyecto({ fabrica: '{"vistaPrevia":"npx vite --port {puerto}"}', packageJson: '{}', bloqueos: ['package-lock.json'] });
+    expect(comandoVistaPrevia(c, 5180, ['package-lock.json'])).toBe(
+      "if [ -f node_modules/.jtf-bloqueo ] && cmp -s package-lock.json node_modules/.jtf-bloqueo; then echo 'Dependencias al día: no se reinstalan.'; "
+      + 'else npm ci && cp package-lock.json node_modules/.jtf-bloqueo; fi && npx vite --port 5180');
+    const pnpm = configProyecto({ fabrica: '{"vistaPrevia":"pnpm dev"}', packageJson: '{}', bloqueos: ['pnpm-lock.yaml'] });
+    expect(comandoVistaPrevia(pnpm, 5180, ['pnpm-lock.yaml'])).toContain('cmp -s pnpm-lock.yaml node_modules/.jtf-bloqueo');
+    // Sin archivo de bloqueo no hay con qué comparar: instala siempre.
+    expect(comandoVistaPrevia(configProyecto({ fabrica: '{"vistaPrevia":"npx vite"}', packageJson: '{}', bloqueos: [] }), 5180, [])).toBe('npm install && npx vite');
+  });
+
   it('sin fabrica.json se detecta por el archivo de bloqueo y el script test', () => {
     const pkg = JSON.stringify({ scripts: { test: 'vitest run' } });
     expect(configProyecto({ packageJson: pkg, bloqueos: ['package-lock.json'] })).toEqual({ imagen: IMAGEN_BASE, instalar: 'npm ci', pruebas: 'npm test', vistaPrevia: null });

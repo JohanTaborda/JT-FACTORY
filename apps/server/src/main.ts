@@ -38,6 +38,8 @@ import { crearAlmacenSqlite } from './adapters/out/sqlite/almacen';
 import { crearCopiasGit } from './adapters/out/copias/git';
 import { TiempoRealWs } from './adapters/out/ws/tiempo-real';
 import { cargarConfig } from './config';
+import { conAvisos, crearAvisos } from './application/avisos';
+import { crearPuertoAvisos } from './adapters/out/avisos/web-push';
 
 let config;
 try {
@@ -53,9 +55,12 @@ if (config.apiKeyAnthropic) {
 
 const almacen = crearAlmacenSqlite(config.DATABASE_PATH);
 const tiempoReal = new TiempoRealWs();
+// Avisos al celular: lo que nace como decisión y espera a Johan también le llega al teléfono.
+const avisos = crearAvisos({ almacen, puerto: crearPuertoAvisos({ almacen, contacto: config.AVISOS_CONTACTO }), log: (m) => console.warn(m) });
+const publicador = conAvisos(tiempoReal, avisos);
 const { coordinadores } = config;
 const deps = {
-  almacen, publicador: tiempoReal, reloj: relojReal, alertas: config.alertas, nuevoId: randomUUID,
+  almacen, publicador, reloj: relojReal, alertas: config.alertas, nuevoId: randomUUID,
   coordinadorDe: (areaId: keyof typeof coordinadores) => coordinadores[areaId] ?? null,
 };
 // Cada cambio de PR pasa por el motor y, después, por los carriles (el PR de una corrida la cierra).
@@ -69,14 +74,14 @@ const procesar: ProcesarEventoPr = (evento, opciones) => {
 // Los repositorios que se siguen (GITHUB_REPOS limita los que ve el token); los webhooks de los demás se ignoran.
 const seguimiento = crearSeguimientoRepos(deps);
 const recibirAviso = crearRecibirAvisoGithub({ procesar, seguimiento });
-const monitor = crearMonitorGithub({ publicador: tiempoReal, tieneToken: !!config.GITHUB_TOKEN });
+const monitor = crearMonitorGithub({ publicador, tieneToken: !!config.GITHUB_TOKEN });
 
 // Claude con el token del plan. Sin token, o con una ANTHROPIC_API_KEY en el entorno, no hay IA.
 const ia = config.CLAUDE_CODE_OAUTH_TOKEN && !config.apiKeyAnthropic
   ? crearIaClaude({ token: config.CLAUDE_CODE_OAUTH_TOKEN, secreto: config.SESSION_SECRET, carpeta: config.carpetaClaude })
   : null;
 const monitorClaude = crearMonitorClaude({
-  almacen, publicador: tiempoReal, reloj: relojReal, alertas: config.alertas, ia, modelos: config.modelos,
+  almacen, publicador, reloj: relojReal, alertas: config.alertas, ia, modelos: config.modelos,
   estado: monitor.estado, apiKey: config.apiKeyAnthropic, tokenFecha: config.CLAUDE_TOKEN_FECHA,
 });
 const revisarAlertas = crearRevisarAlertas(deps, monitor, monitorClaude);
@@ -142,6 +147,7 @@ const { app } = crearServidor({
   secretoWebhook: config.GITHUB_WEBHOOK_SECRET,
   produccion: config.NODE_ENV === 'production',
   tiempoReal,
+  avisos,
   salud,
   carpetaWeb,
   ia: {

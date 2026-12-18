@@ -20,6 +20,21 @@ const ETIQUETA: Record<EtiquetaActividad, string> = {
 };
 
 export function ActivityFeed() {
+  return (
+    <Panel titulo="Actividad" className="min-h-[40px] flex-1"
+      extra={<span className="flex items-center gap-1 text-[10px] text-emerald-400"><span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />en vivo</span>}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+        <ListaActividad />
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * Las líneas agrupadas por día. `grande` (celular): letra mayor, líneas a todo el ancho y sin mover
+ * la cámara al tocarlas (no hay escena).
+ */
+export function ListaActividad({ grande }: { grande?: boolean }) {
   const actividad = useMundo((s) => s.actividad);
   const [abiertas, setAbiertas] = useState<ReadonlySet<string>>(new Set());
   const alternar = (id: string) => setAbiertas((a) => {
@@ -29,15 +44,17 @@ export function ActivityFeed() {
   });
 
   return (
-    <Panel titulo="Actividad" className="min-h-[40px] flex-1"
-      extra={<span className="flex items-center gap-1 text-[10px] text-emerald-400"><span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />en vivo</span>}>
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+    <div className={cn(grande && 'actividad-grande')}>
         {agruparPorDia(actividad, (l) => l.fecha).map((g) => (
           <div key={g.dia}>
             <SeparadorDia fecha={g.dia} />
             {g.items.map((l) => (l.repositorios?.length
               ? <LineaRepositorios key={l.id} linea={l} abierta={abiertas.has(l.id)} alternar={() => alternar(l.id)} />
-              : (
+              : grande ? (
+                <div key={l.id} className="flex w-full gap-2 rounded-md px-1.5 py-1">
+                  <Contenido linea={l} />
+                </div>
+              ) : (
                 <button key={l.id} onClick={() => useUi.getState().enfocar({ tipo: 'area', areaId: l.areaId })}
                   className="flex w-full gap-2 rounded-md px-1.5 py-1 text-left hover:bg-white/6">
                   <Contenido linea={l} />
@@ -45,8 +62,7 @@ export function ActivityFeed() {
               )))}
           </div>
         ))}
-      </div>
-    </Panel>
+    </div>
   );
 }
 

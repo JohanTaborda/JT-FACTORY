@@ -4,10 +4,10 @@
 //
 // Los repositorios son los que sigue la fábrica (GITHUB_REPOS). Con el servidor, los adjuntos se suben
 // al enviar (hasta 5, de 10 MB cada uno y 25 MB en total: imágenes, PDF y texto) y Juan y las áreas
-// los leen en la copia de la corrida; los archivos del PC no se modifican. El ZIP del proyecto llega en
-// la parte 5c. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
-import { useRef, useState, type DragEvent } from 'react';
-import { FileArchive, FolderGit2, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
+// los leen en la copia de la corrida; los archivos del PC no se modifican. El ZIP del proyecto se importa
+// en un repositorio vacío. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { FileArchive, FolderGit2, GitBranch, Lightbulb, Paperclip, Send, Upload, X } from 'lucide-react';
 import { esRepoLocal, etiquetaRepo, type ArchivoAdjunto, type CarrilId, type Peticion } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId, nombrePaso, rutaBase } from '@/carriles';
-import { agregarCarpetaLocal, carrilParaTexto, enviarPedido } from '@/net/api';
+import { agregarCarpetaLocal, carrilParaTexto, enviarPedido, resolverDecision } from '@/net/api';
 import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { Panel } from './Panel';
@@ -102,7 +102,22 @@ function FichaAdjunto({ ficha, icono, onQuitar }: { ficha: Ficha; icono: 'zip' |
   );
 }
 
-export function RequestBox() {
+/** La caja de pedido del PC: el formulario dentro de su panel. */
+export const RequestBox = () => <FormularioPedido />;
+
+/** En el PC va en su panel; en el celular, suelto dentro de la pantalla «Pedirle algo». */
+function Marco({ movil, children }: { movil: boolean; children: ReactNode }) {
+  return movil
+    ? <div className="relative">{children}</div>
+    : <Panel titulo="Pedirle algo a la oficina" className="relative shrink-0">{children}</Panel>;
+}
+
+/**
+ * El formulario de pedido. `movil`: controles de 44 px, sin «Agregar una carpeta local…» ni el ZIP
+ * (las carpetas ya registradas sí salen en la lista) y Enter no envía. `alEnviar` corre después de
+ * abrir el brief.
+ */
+export function FormularioPedido({ movil = false, alEnviar }: { movil?: boolean; alEnviar?: () => void }) {
   const repos = useMundo((s) => s.repos);
   const sinServidor = useSinServidor();
   const [texto, setTexto] = useState('');
@@ -112,13 +127,20 @@ export function RequestBox() {
   const [rutaLocal, setRutaLocal] = useState<string | null>(null);
   const [registrando, setRegistrando] = useState(false);
   const [errorRuta, setErrorRuta] = useState<string | null>(null);
-  const carpetasLocales = !faseDe('peticiones');
+  const carpetasLocales = !faseDe('peticiones') && !movil;
   const [zip, setZip] = useState<Ficha | null>(null);
   const [archivos, setArchivos] = useState<Ficha[]>([]);
   const [revisar, setRevisar] = useState(false);
   const [arrastrando, setArrastrando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Pedir a la oficina" desde una propuesta: el texto llega escrito y la propuesta se cierra al enviar.
+  const propuesta = useUi((s) => s.propuestaAPedir);
+  useEffect(() => {
+    if (!propuesta) return;
+    setTexto(propuesta.texto);
+    setError(null);
+  }, [propuesta]);
   const faseAdjuntos = faseDe('adjuntos');
   const avisoAdjuntos = faseAdjuntos ? `Los adjuntos se conectan al final de la fase ${faseAdjuntos}` : undefined;
   const faseZip = faseDe('zip');
@@ -169,7 +191,13 @@ export function RequestBox() {
     });
     setEnviando(false);
     if ('error' in r) { setError(r.error); return; }
+    if (propuesta) {
+      useUi.getState().pedirDesdePropuesta(null);
+      const fallo = await resolverDecision(propuesta.decisionId, propuesta.opcionId, r.id);
+      if (fallo) setError(`La petición se envió, pero la propuesta sigue en la bandeja: ${fallo}`);
+    }
     useUi.getState().abrirBrief(r.id);
+    alEnviar?.();
     setTexto('');
     setCarril(null);
     setArchivos([]);
@@ -179,23 +207,24 @@ export function RequestBox() {
   };
 
   return (
-    <Panel titulo="Pedirle algo a la oficina" className="relative shrink-0">
+    <Marco movil={movil}>
       <div
-        className="px-3 pb-3"
+        className={movil ? '' : 'px-3 pb-3'}
         onDragOver={(e) => { e.preventDefault(); if (!faseAdjuntos) setArrastrando(true); }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastrando(false); }}
         onDrop={alSoltar}
       >
         {/* El carril decide la ruta. Sin botón elegido, el sugerido va marcado y Juan decide al enviar. */}
-        <div className="mb-1.5 flex flex-wrap gap-1">
+        <div className={cn('mb-1.5 flex flex-wrap gap-1', movil && 'mb-3 gap-2')}>
           {CARRILES_PEDIDO.map((c) => {
             // RevOps y Administración no participan en las corridas por ahora: sus carriles están en pausa.
             const enPausa = carrilPorId[c].activo === false;
             const sugerido = !carril && c === carrilFinal;
+            if (movil && enPausa) return null;
             return (
               <Button key={c} size="sm" variant="ghost" disabled={enPausa}
                 title={enPausa ? 'En pausa: RevOps y Administración no participan en las corridas por ahora' : undefined}
-                className={cn('h-6 px-2 text-[11px] ring-1 disabled:opacity-40',
+                className={cn('h-6 px-2 text-[11px] ring-1 disabled:opacity-40', movil && 'h-11 px-4 text-[14px]',
                   carril === c ? 'bg-white text-neutral-900 ring-white hover:bg-white/90' : sugerido ? 'text-white ring-0 border border-dashed border-white/45 hover:bg-white/10' : 'text-neutral-300 ring-white/10 hover:bg-white/10 hover:text-white')}
                 onClick={() => {
                   setCarril(carril === c ? null : c);
@@ -206,8 +235,8 @@ export function RequestBox() {
             );
           })}
         </div>
-        <div className="mb-2 rounded-md bg-white/5 px-2 py-1.5 text-[10.5px] leading-snug text-neutral-400 ring-1 ring-white/8">
-          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+        <div className={cn('mb-2 rounded-md bg-white/5 px-2 py-1.5 text-[10.5px] leading-snug text-neutral-400 ring-1 ring-white/8', movil && 'mb-3 rounded-lg px-3 py-2.5 text-[13px]')}>
+          <div className={cn('flex flex-wrap items-center gap-1 text-[11px]', movil && 'text-[14px]')}>
             <span className="font-semibold text-neutral-100">{carrilPorId[carrilFinal].nombre}</span>
             {area && (
               <>
@@ -225,7 +254,7 @@ export function RequestBox() {
 
         {conCodigo && (
           <div className="mb-1.5 space-y-1.5">
-            <label className="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/10">
+            <label className={cn('flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/10', movil && 'h-12 rounded-lg px-3')}>
               <GitBranch className="size-3.5 shrink-0 text-neutral-400" />
               <select value={rutaLocal !== null ? LOCAL_NUEVA : repo} disabled={!!zip && DEMOSTRACION}
                 onChange={(e) => {
@@ -267,7 +296,7 @@ export function RequestBox() {
             {repos.length === 0 && !faseDe('peticiones') && (
               <div className="text-[10.5px] text-amber-200/80">La fábrica no sigue ningún repositorio todavía: revisa GITHUB_TOKEN y GITHUB_REPOS.</div>
             )}
-            {(DEMOSTRACION && modo !== 'ajuste') || esRepoLocal(repo) ? null : zip ? (
+            {movil || (DEMOSTRACION && modo !== 'ajuste') || esRepoLocal(repo) ? null : zip ? (
               <div className="space-y-1">
                 <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
                 {!DEMOSTRACION && (
@@ -287,19 +316,27 @@ export function RequestBox() {
           </div>
         )}
 
+        {propuesta && (
+          <div className={cn('mb-1.5 flex items-center gap-1.5 rounded-md bg-amber-400/10 px-2 py-1 text-[11px] text-amber-100 ring-1 ring-amber-300/30', movil && 'mb-3 py-2 text-[13px]')}>
+            <Lightbulb className="size-3.5 shrink-0 text-amber-300" />
+            <span className={cn('min-w-0 flex-1', !movil && 'truncate')}>Desde la propuesta{propuesta.autor ? ` de ${propuesta.autor}` : ''}. Al enviar, se cierra en la bandeja.</span>
+            <button onClick={() => useUi.getState().pedirDesdePropuesta(null)} aria-label="Quitar la propuesta" title="Ya no viene de la propuesta (el texto se queda)"
+              className={cn('rounded p-0.5 text-amber-200 hover:bg-white/10', movil && 'p-2')}><X className="size-3.5" /></button>
+          </div>
+        )}
         <Textarea
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(); } e.stopPropagation(); }}
+          onKeyDown={(e) => { if (!movil && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(); } e.stopPropagation(); }}
           placeholder={modo === 'ajuste' ? 'Ej.: El botón de pagar no se ve en móviles' : 'Ej.: Necesito una página para Delta Airlines…'}
-          className="min-h-[48px] resize-none border-white/10 bg-white/5 text-[12.5px] text-neutral-100 placeholder:text-neutral-500"
+          className={cn('min-h-[48px] resize-none border-white/10 bg-white/5 text-[12.5px] text-neutral-100 placeholder:text-neutral-500', movil && 'min-h-[140px] rounded-lg')}
         />
 
-        <div className="mt-1.5 flex items-center gap-1.5">
-          <Button size="xs" variant="ghost" className="h-6 text-[11px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white" disabled={!!faseAdjuntos} title={avisoAdjuntos} onClick={() => inputArchivos.current?.click()}>
-            <Paperclip /> Adjuntar
+        <div className={cn('mt-1.5 flex items-center gap-1.5', movil && 'mt-3 flex-wrap gap-2')}>
+          <Button size="xs" variant="ghost" className={cn('h-6 text-[11px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white', movil && 'h-11 px-4 text-[14px]')} disabled={!!faseAdjuntos} title={avisoAdjuntos} onClick={() => inputArchivos.current?.click()}>
+            <Paperclip /> {movil ? 'Adjuntar foto o archivo' : 'Adjuntar'}
           </Button>
-          <span className="text-[10px] text-neutral-500">{faseAdjuntos ? `llegan al final de la fase ${faseAdjuntos}` : 'capturas, PDF o texto (hasta 5, 10 MB c/u); o arrástralos aquí'}</span>
+          <span className={cn('text-[10px] text-neutral-500', movil && 'text-[12.5px]')}>{faseAdjuntos ? `llegan al final de la fase ${faseAdjuntos}` : movil ? 'fotos, capturas, PDF o texto (hasta 5, 10 MB c/u)' : 'capturas, PDF o texto (hasta 5, 10 MB c/u); o arrástralos aquí'}</span>
           <input ref={inputArchivos} type="file" multiple hidden accept={ACEPTA} onChange={(e) => { if (e.target.files) agregarArchivos(e.target.files); e.target.value = ''; }} />
         </div>
         {problema && <div className="mt-1 text-[10.5px] text-amber-200" role="alert">{problema}</div>}
@@ -311,25 +348,25 @@ export function RequestBox() {
           </div>
         )}
 
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-neutral-300">
+        <div className={cn('mt-2 flex items-center justify-between gap-2', movil && 'mt-4 flex-col items-stretch gap-3')}>
+          <label className={cn('flex cursor-pointer items-center gap-1.5 text-[10.5px] text-neutral-300', movil && 'min-h-11 gap-3 text-[14px]')}>
             <Checkbox checked={revisar} onCheckedChange={(v) => setRevisar(v === true)} />
             Revisar brief antes de enviar
           </label>
-          <Button size="sm" className="h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || faltaRepo || !!problema || enviando || !!faseDe('peticiones') || sinServidor}
+          <Button size="sm" className={cn('h-7 bg-white text-[11.5px] font-semibold text-neutral-900 hover:bg-white/90', movil && 'h-12 text-[15px]')} disabled={!texto.trim() || faltaRepo || !!problema || enviando || !!faseDe('peticiones') || sinServidor}
             title={faseDe('peticiones') ? `Las peticiones a Juan se conectan en la fase ${faseDe('peticiones')}` : sinServidor ? SIN_SERVIDOR : faltaRepo ? avisoRepo : problema ?? undefined} onClick={() => void enviar()}>
             <Send /> {enviando ? (archivos.length ? 'Subiendo…' : 'Enviando…') : 'Enviar a la oficina'}
           </Button>
         </div>
       </div>
 
-      {error && <div className="px-3 pb-2 text-[11px] text-red-300" role="alert">{error}</div>}
+      {error && <div className={cn('px-3 pb-2 text-[11px] text-red-300', movil && 'px-0 pt-2 text-[13.5px]')} role="alert">{error}</div>}
 
       {arrastrando && (
         <div className="pointer-events-none absolute inset-1 grid place-items-center rounded-xl border-2 border-dashed border-white/40 bg-neutral-900/85 text-[12px] font-semibold text-neutral-100">
           <span className="flex items-center gap-1.5"><Upload className="size-4" /> Suelta archivos o el ZIP del proyecto</span>
         </div>
       )}
-    </Panel>
+    </Marco>
   );
 }

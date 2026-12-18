@@ -3,13 +3,14 @@
 // no está conectada muestra "—" y, al pasar el mouse, la fase en que se conecta.
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X } from 'lucide-react';
+import { Clapperboard, Eye, LogOut, RefreshCw, Scan, X, Music } from 'lucide-react';
 import type { EstadoServidor } from '@jt/shared';
 import { haceCuanto, hora } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { cerrarSesion, verificarClaude } from '@/net/api';
+import { PISTAS, useMusica } from '@/musica';
 import { cambiarDemostracion, DEMOSTRACION } from '@/net/modo';
 import { useUi, type Contador as IdContador } from '@/store/ui';
 import { Panel } from './Panel';
@@ -70,10 +71,10 @@ const INSIGNIA = {
 } as const;
 
 const vence = (f?: string) => (f ? `vence el ${fechaConAnio(f)}` : undefined);
-const GITHUB: Record<EstadoServidor['github'], string> = {
+export const GITHUB: Record<EstadoServidor['github'], string> = {
   revisando: 'Revisando…', ok: 'Funciona', sin_token: 'Sin token', invalido: 'Rechaza el token', sin_acceso: 'Sin acceso',
 };
-const CLAUDE: Record<NonNullable<EstadoServidor['claude']>, string> = {
+export const CLAUDE: Record<NonNullable<EstadoServidor['claude']>, string> = {
   revisando: 'Sin verificar', ok: 'Funciona', sin_token: 'Sin token', invalido: 'Rechaza el token', api_key: 'Desactivado (ANTHROPIC_API_KEY)',
 };
 
@@ -97,7 +98,7 @@ function Conexion({ nombre, estado, mal, motivo, extra }: { nombre: string; esta
  * conexión y el botón "Verificar conexión" con Claude. El detalle va en un portal, fijo debajo de
  * la insignia, para quedar siempre por encima de la barra superior y de los demás paneles.
  */
-function EstadoServidorInsignia() {
+export function EstadoServidorInsignia({ grande }: { grande?: boolean } = {}) {
   const conexion = useMundo((s) => s.conexion);
   const servidor = useMundo((s) => s.servidor);
   const [abierto, setAbierto] = useState(false);
@@ -128,7 +129,7 @@ function EstadoServidorInsignia() {
   return (
     <div className="relative ml-auto">
       <button ref={boton} onClick={alternar} data-servidor={servidor.github} data-claude={servidor.claude ?? ''} title="Ver el estado de las conexiones"
-        className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ring-1', clase)}>
+        className={cn('inline-flex items-center gap-1 rounded-full font-semibold whitespace-nowrap ring-1', grande ? 'px-2.5 py-1 text-[12px]' : 'px-2 py-0.5 text-[9.5px]', clase)}>
         <span className={cn('size-1.5 rounded-full', punto, tono === 'bien' && 'animate-pulse')} />
         {texto}
       </button>
@@ -156,6 +157,22 @@ function EstadoServidorInsignia() {
         document.body,
       )}
     </div>
+  );
+}
+
+/** Música tranquila: se prende y se apaga aquí; resaltado mientras suena. */
+function BotonMusicaPc() {
+  const sonando = useMusica((s) => s.sonando);
+  const prendida = useMusica((s) => s.prendida);
+  const pista = useMusica((s) => s.pista);
+  const titulo = sonando && pista !== null ? `Música tranquila: ${PISTAS[pista].titulo}. Toca para apagarla.`
+    : prendida ? 'Música tranquila: toca para reanudarla' : 'Música tranquila: toca para prenderla';
+  return (
+    <Button size="sm" variant="secondary" data-musica aria-pressed={sonando} aria-label={titulo} title={titulo}
+      className={cn('h-9 w-9 px-0 ring-1 backdrop-blur-md', sonando ? 'bg-white text-neutral-900 ring-white hover:bg-white/90' : 'bg-neutral-900/82 text-neutral-100 ring-white/10 hover:bg-neutral-800')}
+      onClick={() => useMusica.getState().alternar()}>
+      <Music />
+    </Button>
   );
 }
 
@@ -219,6 +236,7 @@ export function Hud() {
           onClick={() => setContemplar(!contemplar)}>
           <Eye /> Contemplar
         </Button>
+        <BotonMusicaPc />
       </div>
     </div>
   );

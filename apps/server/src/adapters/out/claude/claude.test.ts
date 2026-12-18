@@ -2,6 +2,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { consumoDe, entornoAislado, fragmentoDe, huellaTokenClaude, opcionesDe, rutaDeHerramienta, HERRAMIENTA_EJECUTAR } from './claude';
+import { HERRAMIENTA_CONSULTAR } from '../../../ports/modelo-ia';
 
 const llamada = {
   uso: 'conversacion' as const, personajeId: 'mariana', sistema: 'Eres Mariana.', mensaje: 'Hola',
@@ -15,6 +16,16 @@ describe('Claude con el Agent SDK: un chat aislado', () => {
       systemPrompt: 'Eres Mariana.', model: 'claude-sonnet-5-5', effort: 'medium', fallbackModel: 'claude-haiku-5-5',
       tools: [], maxTurns: 1, settingSources: [], persistSession: false, includePartialMessages: true, cwd: '/vacia', env: { X: '1' },
     });
+  });
+
+  it('con consultarCorrida, el chat solo tiene la herramienta de consulta (de solo lectura), en pocos turnos', async () => {
+    const o = opcionesDe({ ...llamada, consultarCorrida: async () => 'detalle' }, { env: {}, cwd: '/vacia', streaming: false });
+    expect(o.tools).toEqual([]);
+    expect(o.maxTurns).toBe(4);
+    expect(o.allowedTools).toEqual([HERRAMIENTA_CONSULTAR]);
+    expect(Object.keys(o.mcpServers ?? {})).toEqual(['fabrica']);
+    expect(await o.canUseTool!(HERRAMIENTA_CONSULTAR, { corrida: 'c-6', parte: 'spec' }, {} as never)).toMatchObject({ behavior: 'allow' });
+    expect(await o.canUseTool!('Bash', { command: 'ls' }, {} as never)).toMatchObject({ behavior: 'deny' });
   });
 
   it('sin respaldo no pasa fallbackModel (y nunca el mismo modelo)', () => {

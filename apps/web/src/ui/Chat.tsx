@@ -2,7 +2,7 @@
 // Claude por partes (streaming), con su perfil, su memoria y el estado real de la fábrica; en la
 // Demostración las respuestas son de ejemplo. El texto aparece por palabras a ritmo constante y el
 // chat se puede expandir. Al salir del chat, la conversación queda como memoria.
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, Send, Sparkles } from 'lucide-react';
 import type { OpinionFormal } from '@jt/shared';
 import { hora } from '@jt/shared';
@@ -47,14 +47,19 @@ export function TarjetaOpinion({ o, nombre }: { o: OpinionFormal; nombre: string
   );
 }
 
-export function Chat({ coordinadorId }: { coordinadorId: string }) {
+/** El chat con un coordinador. `completa` (celular): ocupa su pantalla, sin volver ni expandir, con controles grandes. */
+/** En el celular el chat ya ocupa su pantalla: no se expande en un portal. */
+const Marco = ({ completa, children }: { completa?: boolean; children: ReactNode }) =>
+  completa ? <>{children}</> : <ChatExpandible>{children}</ChatExpandible>;
+
+export function Chat({ coordinadorId, completa }: { coordinadorId: string; completa?: boolean }) {
   const c = useMundo((s) => s.personajes[coordinadorId]);
   const conversacion = useMundo((s) => s.conversaciones[coordinadorId]);
   const opiniones = useMundo((s) => s.opiniones[coordinadorId]);
   const escribiendo = useUi((s) => !!s.escribiendo[coordinadorId]);
   const opinando = useUi((s) => !!s.opinando[coordinadorId]);
   const aviso = useUi((s) => s.avisoChat[coordinadorId]);
-  const expandido = useUi((s) => s.chatExpandido);
+  const expandido = useUi((s) => s.chatExpandido) || !!completa;
   const sinServidor = useSinServidor();
   const [texto, setTexto] = useState('');
 
@@ -81,18 +86,18 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ChatExpandible>
-        <div className="flex items-center gap-1 px-3 pb-1.5">
-          <Button size="icon-xs" variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={() => useUi.getState().setChat(false)} aria-label="Volver">
+      <Marco completa={completa}>
+        <div className={cn('flex items-center gap-1 px-3 pb-1.5', completa && 'px-4 py-2')}>
+          {!completa && <Button size="icon-xs" variant="ghost" className="text-neutral-400 hover:bg-white/10 hover:text-white" onClick={() => useUi.getState().setChat(false)} aria-label="Volver">
             <ArrowLeft />
-          </Button>
-          <span className={cn('font-semibold text-neutral-200', expandido ? 'text-[13.5px]' : 'text-[11.5px]')}>Chat con {c?.nombre}</span>
-          <Button size="xs" variant="ghost" className="ml-auto text-[10.5px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white"
+          </Button>}
+          {!completa && <span className={cn('font-semibold text-neutral-200', expandido ? 'text-[13.5px]' : 'text-[11.5px]')}>Chat con {c?.nombre}</span>}
+          <Button size="xs" variant="ghost" className={cn('ml-auto text-[10.5px] text-neutral-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white', completa && 'h-10 w-full px-3 text-[14px]')}
             disabled={escribiendo || sinServidor || !!faseDe('opinion')} title={sinServidor ? SIN_SERVIDOR : 'Evalúa lo que escribiste en el campo o, si está vacío, tu último mensaje'}
             onClick={() => { void pedirOpinion(coordinadorId, texto); setTexto(''); scroll.pegar(); }}>
-            <Sparkles /> Opinión formal
+            <Sparkles /> {completa ? 'Pedir opinión formal' : 'Opinión formal'}
           </Button>
-          <BotonExpandir />
+          {!completa && <BotonExpandir />}
         </div>
         <div ref={scroll.ref} className={cn('min-h-0 flex-1 overflow-y-auto pb-2', expandido ? 'px-5' : 'px-3')}>
           <div className="space-y-3">
@@ -108,16 +113,16 @@ export function Chat({ coordinadorId }: { coordinadorId: string }) {
             {!items.length && !escribiendo && <p className="py-4 text-center text-[12.5px] text-neutral-500">Escríbele a {c?.nombre}. Recordará la conversación.</p>}
           </div>
         </div>
-        <form className="flex gap-1.5 border-t border-white/8 p-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
+        <form className={cn('flex gap-1.5 border-t border-white/8 p-2', completa && 'gap-2 px-3 pt-2.5 pb-[max(env(safe-area-inset-bottom),10px)]')} onSubmit={(e) => { e.preventDefault(); enviar(); }}>
           <Input value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclasDelCampo}
             disabled={sinServidor || !!faseDe('chat')}
             placeholder={faseDe('chat') ? `El chat se conecta en la fase ${faseDe('chat')}` : sinServidor ? SIN_SERVIDOR : `Mensaje para ${c?.nombre}…`}
-            className={cn('border-white/10 bg-white/5 text-neutral-100 placeholder:text-neutral-500', expandido ? 'h-10 text-[14px]' : 'h-8 text-[12.5px]')} />
-          <Button type="submit" size="icon" className="bg-white text-neutral-900 hover:bg-white/90" disabled={!texto.trim() || escribiendo || sinServidor} aria-label="Enviar">
+            className={cn('border-white/10 bg-white/5 text-neutral-100 placeholder:text-neutral-500', completa ? 'h-11' : expandido ? 'h-10 text-[14px]' : 'h-8 text-[12.5px]')} />
+          <Button type="submit" size="icon" className={cn('bg-white text-neutral-900 hover:bg-white/90', completa && 'size-11')} disabled={!texto.trim() || escribiendo || sinServidor} aria-label="Enviar">
             <Send />
           </Button>
         </form>
-      </ChatExpandible>
+      </Marco>
     </div>
   );
 }

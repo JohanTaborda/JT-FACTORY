@@ -45,6 +45,17 @@ describe('caso de uso: consultar la foto y las métricas', () => {
     expect(foto.ahora).toEqual({ juan: 'Arma el brief' });
     expect(foto.metricas.corridasEnCurso).toBe(1);
   });
+
+  it('el tiempo de ciclo y las pruebas en verde salen también de las corridas ya cerradas', () => {
+    const almacen = new AlmacenMemoria();
+    const reloj = new RelojFijo();
+    const registro = (pasoId: string, fin: string) => ({ pasoId, agenteId: 'brayan', inicio: '2026-10-15T10:00', fin, resultado: 'ok' as const, resumen: '', archivos: [], tokens: 0 });
+    almacen.guardar({ corridas: [{ id: 'c-1', carrilId: 'ajuste', pasoActual: 7, intentosPaso: 0, estado: 'terminada', tokens: 0, inicio: '2026-10-15T10:00', fin: '2026-10-15T18:00',
+      registro: [registro('aj-suite', '2026-10-15T14:00'), registro('aj-pr', '2026-10-15T16:00')] }] });
+    const foto = crearConsultas({ almacen, reloj, alertas: ALERTAS, costos: COSTOS, servidor: () => ({ github: 'ok' as const }) }).foto();
+    expect(foto.metricas).toMatchObject({ corridasEnCurso: 0, tiempoCicloHoras: 6, pruebasVerdePrimera: 100 });
+    expect(foto.ritmo.at(-1)).toMatchObject({ cicloHoras: 6 });
+  });
 });
 
 describe('caso de uso: consultar el historial', () => {

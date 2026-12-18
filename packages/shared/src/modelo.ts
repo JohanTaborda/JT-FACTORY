@@ -62,6 +62,7 @@ export type AccionDecision =
   | 'aprobar_paso' | 'pedir_cambios' | 'cancelar_corrida'
   | 'abrir_correccion' | 'descartar_hallazgo' | 'responder_brief'
   | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar'
+  | 'aprobar_propuesta' | 'rechazar_propuesta'   // la propuesta de un personaje (o de una junta)
   | 'atender';                    // "ya lo atendí": cierra una alerta que Johan resolvió por fuera
 
 export type EstadoDecision = 'pendiente' | 'resuelta' | 'archivada' | 'cerrada';
@@ -120,7 +121,12 @@ export interface ItemPropuesta {
   texto: string;
   autores: string[];
   matices: { personajeId: string; matiz: string }[];
-  estado: 'pendiente' | 'archivada';
+  /** aprobada, rechazada o pasada a una petición (peticion) por Johan; archivada sin decidir. */
+  estado: 'pendiente' | 'archivada' | 'aprobada' | 'rechazada' | 'peticion';
+  /** Rechazada: el motivo que dio Johan, si dio uno. */
+  motivo?: string;
+  /** Pasada a la oficina: la petición que se creó con ella. */
+  peticionId?: string;
   /** Revisada por su autor con un supuesto corregido ("Pedir que revise"): el texto de antes. */
   actualizada?: boolean;
   textoAnterior?: string;
@@ -341,6 +347,8 @@ export interface Corrida {
   pantallas?: PantallaDiseno[];
   /** El proyecto de Stitch de la corrida (projects/<id>). */
   stitchProyecto?: string;
+  /** La versión del diseño que la fábrica ya guardó en docs/diseno/ de la rama (su firma). */
+  disenoEnRepo?: string;
   /** El plan técnico de Asley (Markdown) y los especialistas que eligió, en orden. */
   plan?: string;
   especialistas?: string[];

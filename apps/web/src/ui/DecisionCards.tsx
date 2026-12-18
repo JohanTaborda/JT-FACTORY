@@ -3,13 +3,13 @@
 // la acción real; las que llegan en una fase posterior se ven deshabilitadas con su fase. Las
 // tarjetas se ven compactas; un clic despliega su detalle, y solo una puede estar desplegada a la vez.
 import { useState, type MouseEvent, type ReactNode } from 'react';
-import { ChevronRight, Pencil } from 'lucide-react';
+import { ChevronRight, Pencil, X } from 'lucide-react';
 import {
   AlertTriangle, Bug, ChevronDown, ExternalLink, FileCheck2, FileSearch, GitPullRequest, Megaphone, MessageCircleQuestion,
-  MessagesSquare, RotateCcw, ScrollText, Send, Lightbulb,
+  MessagesSquare, MonitorPlay, RotateCcw, ScrollText, Send, Lightbulb,
 } from 'lucide-react';
 import type { Decision, TipoDecision } from '@jt/shared';
-import { accionPendiente, haceCuanto, hora, temaReservado } from '@jt/shared';
+import { accionPendiente, haceCuanto, hora, opcionesDecision, temaReservado } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { carrilPorId, nombrePaso, numeroCorrida, pasoDe } from '@/carriles';
 import { historialDecisiones, ordenarDecisiones, useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
+import { useMovil } from '@/movil/estado';
 import { corregirSupuestoTarjeta, pedirOpinionTarjeta, resolverDecision, revisarSupuestoTarjeta } from '@/net/api';
 import { Input } from '@/components/ui/input';
 import { TarjetaOpinion } from './Chat';
@@ -133,17 +134,21 @@ function Enlaces({ enlaces }: { enlaces: NonNullable<Decision['enlaces']> }) {
   );
 }
 
+/** Cómo quedó una propuesta de la junta que Johan ya decidió. */
+const DESENLACE_ITEM: Partial<Record<NonNullable<Decision['items']>[number]['estado'], string>> = {
+  archivada: 'Archivada', aprobada: 'Aprobada', rechazada: 'Rechazada', peticion: 'Pasó a la petición',
+};
+
 /** Detalle de una corrida que agotó sus reintentos. */
 /**
  * "Propuestas de la junta": cada propuesta (las parecidas ya fusionadas, con quién aportó cada matiz)
  * con sus botones, y las preguntas para Johan que quedaron sin responder.
  */
-function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: string) => void }) {
+function PropuestasDeJunta({ d, resolver, pedirMotivo }: { d: Decision; resolver: (opcionId: string) => void; pedirMotivo: (opcionId: string) => void }) {
   const personajes = useMundo((s) => s.personajes);
   const areas = useMundo((s) => s.areas);
   const colorDe = (id: string) => areas.find((a) => a.id === personajes[id]?.areaId)?.color ?? '#999';
   const nombre = (id: string) => personajes[id]?.nombre ?? id;
-  const fase = DEMOSTRACION ? null : accionPendiente('propuesta', 'crear_peticion');
   const sinServidor = useSinServidor();
   // "Ver" desde el resultado de "Pedir que revise": la tarjeta va hasta la propuesta y la resalta un momento.
   const [resaltada, setResaltada] = useState<string | null>(null);
@@ -155,12 +160,15 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
   return (
     <div className="mt-1.5 space-y-1.5">
       {(d.items ?? []).map((i) => {
-        const archivada = i.estado === 'archivada';
+        const archivada = i.estado !== 'pendiente';
+        // Solo se tacha lo que no sigue (rechazada o archivada); lo aprobado o pedido se atenúa.
+        const tachada = i.estado === 'rechazada' || i.estado === 'archivada';
+        const desenlace = DESENLACE_ITEM[i.estado];
         return (
           <div key={i.id} data-propuesta={i.id}
             className={cn('rounded-lg bg-amber-400/8 px-2 py-1.5 ring-1 ring-amber-300/25 transition-shadow duration-500', archivada && 'opacity-50',
               resaltada === i.id && 'ring-2 ring-emerald-300 shadow-[0_0_0_4px_rgba(110,231,183,0.25)]')}>
-            <p className={cn('text-[11.5px] leading-snug text-amber-50', archivada && 'line-through')}>
+            <p className={cn('text-[11.5px] leading-snug text-amber-50', tachada && 'line-through')}>
               {i.texto}
               {i.actualizada && (
                 <span title={i.textoAnterior ? `Antes: ${i.textoAnterior}` : undefined}
@@ -178,16 +186,23 @@ function PropuestasDeJunta({ d, resolver }: { d: Decision; resolver: (opcionId: 
                 <span style={{ color: colorDe(m.personajeId) }}>{nombre(m.personajeId)}:</span> {m.matiz}
               </p>
             ))}
-            {archivada ? <p className="mt-1 text-[10px] font-semibold text-neutral-400">Archivada</p> : (
-              <div className="mt-1.5 flex gap-1.5">
-                <Button size="sm" disabled={!!fase || sinServidor} title={fase ? `Llega en la fase ${fase.fase}. ${fase.motivo}` : sinServidor ? SIN_SERVIDOR : undefined}
-                  className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold whitespace-nowrap', SECUNDARIO)}
-                  onClick={() => resolver(`item:${i.id}:peticion`)}>
-                  A petición{fase && <span className="text-[9.5px] font-normal opacity-80"> · fase {fase.fase}</span>}
+            {desenlace ? (
+              <p className="mt-1 text-[10px] font-semibold text-neutral-400">
+                {desenlace}{i.peticionId ? ` ${i.peticionId}` : ''}{i.motivo ? ` · ${i.motivo}` : ''}
+              </p>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <Button size="sm" disabled={sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
+                  className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold', PRINCIPAL)} onClick={() => resolver(`item:${i.id}:aprobar`)}>
+                  Aprobar
                 </Button>
-                <Button size="sm" className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold', SECUNDARIO)} onClick={() => resolver(`item:${i.id}:archivar`)}
-                  disabled={sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}>
-                  Archivar
+                <Button size="sm" disabled={sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
+                  className={cn('h-6 flex-1 px-2 text-[10.5px] font-semibold', SECUNDARIO)} onClick={() => pedirMotivo(`item:${i.id}:rechazar`)}>
+                  Rechazar
+                </Button>
+                <Button size="sm" disabled={sinServidor} title={sinServidor ? SIN_SERVIDOR : 'Abre Pedirle algo con esta propuesta'}
+                  className={cn('h-6 w-full px-2 text-[10.5px] font-semibold whitespace-nowrap', SECUNDARIO)} onClick={() => resolver(`item:${i.id}:peticion`)}>
+                  Pedir a la oficina
                 </Button>
               </div>
             )}
@@ -383,7 +398,8 @@ const BotonEnlace = ({ url, children, className }: { url: string; children: Reac
   </Button>
 );
 
-function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alternar: () => void }) {
+/** Una tarjeta de la bandeja. `grande` (celular): botones de 44 px y letra mayor; sin él, igual que en el PC. */
+export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta: boolean; alternar: () => void; grande?: boolean }) {
   const coordinadorId = useMundo((s) => s.areas.find((a) => a.id === d.areaOrigenId)?.coordinadorId ?? 'juan');
   const coordinador = useMundo((s) => s.personajes[coordinadorId]);
   const critico = useMundo((s) => d.hallazgoId ? s.hallazgos.find((h) => h.id === d.hallazgoId)?.severidad === 'critica' : false);
@@ -399,6 +415,11 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
     void resolverDecision(d.id, opcionId, texto).then(setError);
   };
   const Tipo = ICONO_TIPO[d.tipo];
+  // Las propuestas guardadas con los botones de antes muestran los de ahora.
+  const opciones = opcionesDecision(d);
+  /** Rechazar (una propuesta) o Pedir cambios: abre el campo de texto de abajo. */
+  const pedirTexto = (opcionId: string) => { setOpcionInstruccion(opcionId); setInstruccion(''); };
+  const esRechazo = opciones.find((o) => o.id === opcionInstruccion)?.accion === 'rechazar_propuesta';
 
   // Un clic en la tarjeta (fuera de botones, enlaces y campos) despliega o pliega su detalle.
   const alHacerClic = (e: MouseEvent) => {
@@ -412,13 +433,13 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
     const pendiente = pendienteDe(o);
     return (
       <Button key={o.id} size="sm" disabled={deshabilitada || !!pendiente || sinServidor}
-        title={pendiente ? `Llega en la fase ${pendiente.fase}. ${pendiente.motivo}` : sinServidor ? SIN_SERVIDOR : titulo}
+        title={pendiente ? `${pendiente.fase ? `Llega en la fase ${pendiente.fase}. ` : ''}${pendiente.motivo}` : sinServidor ? SIN_SERVIDOR : titulo}
         onClick={() => {
-          if ((d.tipo === 'reintentos_agotados' || d.tipo === 'aprobar_spec') && o.accion === 'pedir_cambios') { setOpcionInstruccion(o.id); setInstruccion(''); } else resolver(o.id);
+          if (((d.tipo === 'reintentos_agotados' || d.tipo === 'aprobar_spec') && o.accion === 'pedir_cambios') || o.accion === 'rechazar_propuesta') pedirTexto(o.id); else resolver(o.id);
         }}
         className={cn('h-8 min-w-0 flex-1 px-2 text-[11.5px] font-semibold', clase)}>
         <span className="truncate">{o.texto}</span>
-        {pendiente && <span className="shrink-0 text-[9.5px] font-normal whitespace-nowrap opacity-80">· fase {pendiente.fase}</span>}
+        {pendiente && <span className="shrink-0 text-[9.5px] font-normal whitespace-nowrap opacity-80">· {pendiente.fase ? `fase ${pendiente.fase}` : 'en pausa'}</span>}
       </Button>
     );
   };
@@ -432,14 +453,20 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
     // el CI en verde.
     const ciVerde = pr?.ci === 'verde';
     const motivo = ciVerde ? undefined : 'El CI no está en verde';
-    const fusionar = d.opciones.filter((o) => o.accion === 'aprobar_paso');
-    const resto = d.opciones.filter((o) => o.accion !== 'aprobar_paso');
+    const fusionar = opciones.filter((o) => o.accion === 'aprobar_paso');
+    const resto = opciones.filter((o) => o.accion !== 'aprobar_paso');
     botones = (
       <div className="mt-2.5 space-y-1.5">
         <div className="flex gap-1.5">
           <BotonEnlace url={d.prUrl} className={cn('flex-[1.4]', PRINCIPAL)}>Ver en GitHub</BotonEnlace>
           {fusionar.map((o) => opcion(o, SECUNDARIO, !!motivo, motivo))}
         </div>
+        {/* En el celular: ver la app de la corrida antes de fusionar, desde Proyectos. */}
+        {grande && (
+          <Button size="sm" onClick={() => useMovil.getState().abrir('proyectos')} className={cn('h-8 w-full text-[11.5px] font-semibold', SECUNDARIO)}>
+            <MonitorPlay /> Ver app
+          </Button>
+        )}
         <div className="flex gap-1.5">
           {resto.map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}
         </div>
@@ -455,27 +482,36 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
         <Button size="sm" onClick={() => useUi.getState().abrirDocumento(corridaId)} className={cn('h-8 w-full text-[11.5px] font-semibold', SECUNDARIO)}>
           <FileCheck2 /> {correccion ? 'Ver error documentado' : 'Ver spec y diseño'}
         </Button>
-        <div className="flex gap-1.5">{d.opciones.map((o, i) => opcion(o, claseDe(o, i)))}</div>
+        <div className="flex gap-1.5">{opciones.map((o, i) => opcion(o, claseDe(o, i)))}</div>
+      </div>
+    );
+  } else if (d.tipo === 'propuesta' && !d.items) {
+    // La propuesta de un personaje: Aprobar y Rechazar; abajo, a lo ancho, Pedir a la oficina.
+    const pedir = opciones.filter((o) => o.accion === 'crear_peticion');
+    botones = (
+      <div className="mt-2.5 space-y-1.5">
+        <div className="flex gap-1.5">{opciones.filter((o) => o.accion !== 'crear_peticion').map((o, i) => opcion(o, claseDe(o, i)))}</div>
+        <div className="flex">{pedir.map((o) => opcion(o, SECUNDARIO, false, 'Abre Pedirle algo con el texto de la propuesta'))}</div>
       </div>
     );
   } else if (d.items) {
     // "Propuestas de la junta": los botones de cada propuesta van en el detalle; aquí, "Archivar todas".
     botones = (
       <div className="mt-2.5 flex gap-1.5">
-        {d.opciones.filter((o) => !o.id.startsWith('item:')).map((o) => opcion(o, SECUNDARIO))}
+        {opciones.filter((o) => !o.id.startsWith('item:')).map((o) => opcion(o, SECUNDARIO))}
       </div>
     );
   } else {
     botones = (
       <div className="mt-2.5 flex gap-1.5">
-        {d.opciones.map((o, i) => opcion(o, claseDe(o, i)))}
+        {opciones.map((o, i) => opcion(o, claseDe(o, i)))}
       </div>
     );
   }
 
   return (
-    <article onClick={alHacerClic} aria-expanded={abierta}
-      className={cn('pointer-events-auto cursor-pointer rounded-xl bg-neutral-900/85 p-3 text-neutral-100 shadow-lg ring-1 backdrop-blur-md transition-colors hover:bg-neutral-900/92',
+    <article id={`decision-${d.id}`} onClick={alHacerClic} aria-expanded={abierta}
+      className={cn(grande && 'tarjeta-grande', 'pointer-events-auto cursor-pointer rounded-xl bg-neutral-900/85 p-3 text-neutral-100 shadow-lg ring-1 backdrop-blur-md transition-colors hover:bg-neutral-900/92',
         critico || d.prioridad === 'urgente' || ciRojo ? 'ring-red-500/70' : abierta ? 'ring-white/25' : 'ring-white/10')}>
       {/* Compacta: área, tipo, título, una línea de contexto y botones. */}
       <div className="flex items-center gap-1.5">
@@ -487,7 +523,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
         <span className={cn('ml-auto shrink-0 rounded-full px-1.5 py-px text-[9px] font-semibold capitalize ring-1', PRIORIDAD[d.prioridad])}>{d.prioridad}</span>
         <ChevronDown className={cn('size-3.5 shrink-0 text-neutral-500 transition-transform', abierta && 'rotate-180')} />
       </div>
-      <h3 className={cn('mt-1.5 text-[13px] leading-snug font-semibold', !abierta && 'line-clamp-2', critico && 'text-red-200')}>{d.titulo}</h3>
+      <h3 className={cn('mt-1.5 text-[13px] leading-snug font-semibold', !abierta && !grande && 'line-clamp-2', critico && 'text-red-200')}>{d.titulo}</h3>
       <p className={cn('mt-0.5 text-[11.5px] leading-snug text-neutral-400', !abierta && 'truncate')}>{d.contexto}</p>
 
       {/* Desplegada: el detalle de la decisión. */}
@@ -498,7 +534,7 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
           {d.prUrl && <DelPr url={d.prUrl} />}
           {d.enlaces && d.enlaces.length > 0 && <Enlaces enlaces={d.enlaces} />}
           {d.corridaId && <DeLaCorrida corridaId={d.corridaId} />}
-          {d.items && <PropuestasDeJunta d={d} resolver={resolver} />}
+          {d.items && <PropuestasDeJunta d={d} resolver={resolver} pedirMotivo={pedirTexto} />}
           {d.propuesta && <p className="mt-1 rounded-md bg-amber-400/10 px-2 py-1 text-[11.5px] leading-snug text-amber-50 ring-1 ring-amber-300/30">{d.propuesta.texto}</p>}
           {d.tipo === 'reintentos_agotados' && d.corridaId && <DetalleReintentos corridaId={d.corridaId} />}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -521,12 +557,12 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
       {instruccion !== null ? (
         <div className="mt-2.5 space-y-1.5">
           <Textarea autoFocus value={instruccion} onChange={(e) => setInstruccion(e.target.value)} rows={2}
-            placeholder={d.tipo === 'aprobar_spec' ? 'Ej.: agrega la talla del producto y quita el carrusel de fotos.' : 'Ej.: guarda el historial en una tabla aparte y no toques la existente.'}
+            placeholder={esRechazo ? '¿Por qué? (opcional) Ej.: no es prioridad este mes.' : d.tipo === 'aprobar_spec' ? 'Ej.: agrega la talla del producto y quita el carrusel de fotos.' : 'Ej.: guarda el historial en una tabla aparte y no toques la existente.'}
             className="min-h-0 resize-none border-white/10 bg-white/5 text-[12px] text-neutral-100 placeholder:text-neutral-500" />
           <div className="flex gap-1.5">
-            <Button size="sm" disabled={!instruccion.trim() || sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
-              onClick={() => resolver(opcionInstruccion, instruccion.trim())}
-              className={cn('h-8 flex-1 text-[11.5px] font-semibold', PRINCIPAL)}><Send /> Enviar instrucción</Button>
+            <Button size="sm" disabled={(!esRechazo && !instruccion.trim()) || sinServidor} title={sinServidor ? SIN_SERVIDOR : undefined}
+              onClick={() => { resolver(opcionInstruccion, instruccion.trim() || undefined); if (esRechazo) setInstruccion(null); }}
+              className={cn('h-8 flex-1 text-[11.5px] font-semibold', esRechazo ? PELIGRO : PRINCIPAL)}>{esRechazo ? <X /> : <Send />} {esRechazo ? 'Rechazar' : 'Enviar instrucción'}</Button>
             <Button size="sm" onClick={() => setInstruccion(null)} className={cn('h-8 text-[11.5px]', SECUNDARIO)}>Volver</Button>
           </div>
         </div>
@@ -537,11 +573,11 @@ function Tarjeta({ d, abierta, alternar }: { d: Decision; abierta: boolean; alte
 }
 
 /** Una decisión que salió de la bandeja: cómo salió, con qué acción, cuándo y qué pasó. */
-function EntradaHistorial({ d }: { d: Decision }) {
+export function EntradaHistorial({ d, grande }: { d: Decision; grande?: boolean }) {
   const estado = d.estado === 'pendiente' ? null : ESTADO_DECISION[d.estado];
-  const opcion = d.opciones.find((o) => o.id === d.eleccion);
+  const opcion = opcionesDecision(d).find((o) => o.id === d.eleccion);
   return (
-    <article className="pointer-events-auto rounded-xl bg-neutral-900/80 p-2.5 text-neutral-100 ring-1 ring-white/10 backdrop-blur-md">
+    <article className={cn(grande && 'tarjeta-grande', 'pointer-events-auto rounded-xl bg-neutral-900/80 p-2.5 text-neutral-100 ring-1 ring-white/10 backdrop-blur-md')}>
       <div className="flex items-center gap-1.5">
         <EtiquetaArea areaId={d.areaOrigenId} corta />
         <span className="truncate rounded bg-white/10 px-1.5 py-px text-[9.5px] font-semibold text-neutral-200">{TIPO_DECISION[d.tipo]}</span>

@@ -2,7 +2,7 @@
 // Las posiciones por frame viven en un Map de referencias, fuera de React.
 
 import { create } from 'zustand';
-import { Vector3 } from 'three';
+import type { Vector3 } from 'three';
 import type { AreaId, Punto2 } from '@jt/shared';
 
 /** Milisegundos que una carpeta queda en la bandeja antes de que el área la recoja. */

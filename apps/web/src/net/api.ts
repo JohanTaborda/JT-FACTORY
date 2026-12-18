@@ -4,7 +4,7 @@
 // los datos de ejemplo. Los componentes solo llaman a estas funciones.
 
 import type { AccionDecision, ArchivoAdjunto, Brief, CarrilId, Conversacion, Corrida, Decision, EstadoServidor, EstadoVistaPrevia, Junta, JuntaEnHistorial, Mensaje, OpinionFormal, Peticion, ProyectoLocal } from '@jt/shared';
-import { ahora, mencionesDe, msDe, turnosDe } from '@jt/shared';
+import { ahora, mencionesDe, msDe, opcionesDecision, turnosDe } from '@jt/shared';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { useVisual } from '@/store/visual';
@@ -70,7 +70,19 @@ export async function resolverDecision(id: string, opcionId: string, instruccion
   // Responder las preguntas de Juan (o revisar su brief) abre el brief de la petición: la tarjeta
   // se resuelve cuando Johan lo envía desde ahí.
   const d = s().decisiones.find((x) => x.id === id);
-  if (d?.opciones.find((o) => o.id === opcionId)?.accion === 'responder_brief') {
+  const accion = d ? opcionesDecision(d).find((o) => o.id === opcionId)?.accion : undefined;
+  // "Pedir a la oficina" abre Pedirle algo con el texto de la propuesta; al enviar la petición, el
+  // formulario vuelve aquí con su id y la propuesta se cierra.
+  if (d && accion === 'crear_peticion' && !instruccion) {
+    const item = opcionId.startsWith('item:') ? d.items?.find((i) => i.id === opcionId.split(':')[1]) : undefined;
+    const autorId = item ? item.autores[0] : d.propuesta?.autorId;
+    useUi.getState().pedirDesdePropuesta({
+      decisionId: id, opcionId, texto: item?.texto ?? d.propuesta?.texto ?? d.titulo,
+      ...(autorId ? { autor: s().personajes[autorId]?.nombre ?? autorId } : {}),
+    });
+    return null;
+  }
+  if (d && accion === 'responder_brief') {
     const peticionId = s().corridas.find((c) => c.id === d.corridaId)?.peticionId;
     if (!peticionId) return 'No se encontró la petición de esta tarjeta.';
     useUi.getState().abrirBrief(peticionId);
@@ -98,8 +110,17 @@ export async function resolverDecision(id: string, opcionId: string, instruccion
  */
 function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: string) {
   const d = s().decisiones.find((x) => x.id === id);
-  const o = d?.opciones.find((x) => x.id === opcionId);
+  const o = d ? opcionesDecision(d).find((x) => x.id === opcionId) : undefined;
   if (!d || !o || d.estado !== 'pendiente') return;
+  // Una propuesta de la junta, una por una: la tarjeta sigue mientras queden otras o preguntas.
+  const item = opcionId.startsWith('item:') ? d.items?.find((i) => i.id === opcionId.split(':')[1]) : undefined;
+  if (item) {
+    const estado = o.accion === 'aprobar_propuesta' ? 'aprobada' as const : o.accion === 'rechazar_propuesta' ? 'rechazada' as const : 'peticion' as const;
+    const items = d.items!.map((i) => (i.id === item.id ? { ...i, estado, ...(estado === 'rechazada' && instruccion ? { motivo: instruccion } : {}), ...(estado === 'peticion' ? { peticionId: instruccion } : {}) } : i));
+    if (items.some((i) => i.estado === 'pendiente') || d.preguntas?.length) emitir({ tipo: 'decision.actualizada', decision: { ...d, items } });
+    else emitir({ tipo: 'decision.resuelta', id, eleccion: opcionId, accion: o.accion, estado: 'resuelta', resultado: 'Johan resolvió todas las propuestas.', resueltaEn: ahora() });
+    return;
+  }
   const corrida = d.corridaId ? s().corridas.find((c) => c.id === d.corridaId) : undefined;
   const peticion = corrida?.peticionId ? s().peticiones.find((p) => p.id === corrida.peticionId) : undefined;
 
@@ -108,7 +129,7 @@ function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: str
     if (peticion) useUi.getState().abrirBrief(peticion.id);
     return;
   }
-  emitir({ tipo: 'decision.resuelta', id, eleccion: opcionId, accion: o.accion, ...efectoEjemplo(d, o.accion), resueltaEn: ahora() });
+  emitir({ tipo: 'decision.resuelta', id, eleccion: opcionId, accion: o.accion, ...efectoEjemplo(d, o.accion, instruccion), resueltaEn: ahora() });
   liberarEspera(id, emitir);
   // Las corridas del guion siguen su propio recorrido con la decisión tomada.
   if (corrida && corridasGuiadas.has(corrida.id)) return;
@@ -123,12 +144,14 @@ function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: str
     case 'archivar':
     case 'atender':
     case 'crear_peticion':
+    case 'aprobar_propuesta':
+    case 'rechazar_propuesta':
       break;
   }
 }
 
 /** Cómo queda una decisión de ejemplo y qué pasó, para el Historial (como lo dice el servidor). */
-function efectoEjemplo(d: Decision, accion: AccionDecision): { estado: 'resuelta' | 'archivada'; resultado: string } {
+function efectoEjemplo(d: Decision, accion: AccionDecision, instruccion?: string): { estado: 'resuelta' | 'archivada'; resultado: string } {
   if (accion === 'archivar') return { estado: 'archivada', resultado: 'Archivada por Johan.' };
   const texto: Record<AccionDecision, string> = {
     aprobar_paso: d.tipo === 'revisar_pr' ? 'PR fusionado.' : 'Paso aprobado: la corrida sigue.',
@@ -138,7 +161,9 @@ function efectoEjemplo(d: Decision, accion: AccionDecision): { estado: 'resuelta
     descartar_hallazgo: 'Hallazgo descartado.',
     responder_brief: 'Preguntas respondidas: el brief sale hacia el área.',
     seguir_con_supuestos: 'El brief sale con los supuestos de Juan.',
-    crear_peticion: 'Petición creada.',
+    crear_peticion: `Pasó a la petición ${instruccion ?? ''}.`,
+    aprobar_propuesta: 'Johan aprobó la propuesta.',
+    rechazar_propuesta: `Johan rechazó la propuesta.${instruccion ? ` Motivo: ${instruccion}` : ''}`,
     atender: 'Atendida por Johan.',
     archivar: 'Archivada por Johan.',
   };

@@ -6,6 +6,9 @@ import type { ModeloUso, UsoIA } from '@jt/shared';
 /** La herramienta de comandos de los pasos: corre en Docker, no en el PC (nunca Bash). */
 export const HERRAMIENTA_EJECUTAR = 'mcp__fabrica__ejecutar';
 
+/** La herramienta de solo lectura del chat y las juntas: el detalle de una corrida de la fábrica. */
+export const HERRAMIENTA_CONSULTAR = 'mcp__fabrica__consultar_corrida';
+
 export interface LlamadaIA {
   uso: UsoIA;
   /** Quién habla (para el consumo por personaje); sin personaje, la llamada es de la fábrica. */
@@ -14,6 +17,11 @@ export interface LlamadaIA {
   modelo: ModeloUso;
   sistema: string;
   mensaje: string;
+  /**
+   * Chat y juntas: la IA puede pedir el detalle de una corrida (resumen, brief, spec, diseño, plan o
+   * PR) con la herramienta consultar_corrida. Solo lee; no cambia nada.
+   */
+  consultarCorrida?: (corridaId: string, parte: string) => Promise<string>;
   /**
    * Un paso de carril con herramientas (por ejemplo, Juan leyendo el repositorio): solo las
    * permitidas, solo dentro de `carpeta` y hasta `maxTurnos`. Sin esto, la llamada es un chat de un

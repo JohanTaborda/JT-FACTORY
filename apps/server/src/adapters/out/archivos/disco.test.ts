@@ -28,4 +28,13 @@ describe('archivos del diseño de una corrida', () => {
     await archivos.copiarALaCopia('c-7', copia);
     expect(readFileSync(join(copia, '.git', 'info', 'exclude'), 'utf8').match(/\.fabrica\//g)).toHaveLength(1);
   });
+
+  it('escribe el diseño dentro de la copia (docs/diseno/), sin salir de ella ni tocar .git', async () => {
+    const copia = mkdtempSync(join(tmpdir(), 'jtf-copia-'));
+    await archivos.escribirEnLaCopia(copia, 'docs/diseno/corrida-7-buscador/diseno.md', new TextEncoder().encode('# Diseño'));
+    expect(readFileSync(join(copia, 'docs', 'diseno', 'corrida-7-buscador', 'diseno.md'), 'utf8')).toBe('# Diseño');
+    for (const mala of ['../fuera.md', 'docs/../../fuera.md', join(tmpdir(), 'absoluta.md'), '.git/config', '']) {
+      await expect(archivos.escribirEnLaCopia(copia, mala, new Uint8Array()), mala).rejects.toThrow('Ruta no válida');
+    }
+  });
 });

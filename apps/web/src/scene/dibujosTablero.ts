@@ -89,7 +89,7 @@ export function columnasRevops(d: DatosCorridas): Columna[] {
 
 /**
  * Ritmo de entregas: PRs fusionados por semana (barras) y tiempo de ciclo (línea). Sin datos de
- * ciclo (llegan con los carriles, fase 11) no se dibuja la línea ni se inventa un valor.
+ * ciclo (sin corridas con PR listo esa semana) no se dibuja la línea ni se inventa un valor.
  */
 export function dibujarRitmo(ctx: Ctx, w: number, h: number, titulo: string, semanas: { etiqueta: string; fusionados: number; ciclo?: number }[]) {
   ctx.fillStyle = '#16191f';
@@ -102,7 +102,7 @@ export function dibujarRitmo(ctx: Ctx, w: number, h: number, titulo: string, sem
   ctx.fillText(`${actual?.fusionados ?? 0} PRs esta semana`, 30, 126);
   ctx.fillStyle = '#9aa1ad';
   ctx.font = '500 30px Inter, sans-serif';
-  ctx.fillText(actual?.ciclo === undefined ? 'Tiempo de ciclo: — (fase 11)' : `Tiempo de ciclo: ${actual.ciclo} h`, 30, 168);
+  ctx.fillText(actual?.ciclo === undefined ? 'Tiempo de ciclo: —' : `Tiempo de ciclo: ${actual.ciclo} h`, 30, 168);
   const x0 = 40, y0 = h - 60, ancho = w - 80, alto = h - 270;
   ctx.fillStyle = '#232833';
   rectRedondo(ctx, x0 - 14, y0 - alto - 14, ancho + 28, alto + 60, 12);
@@ -181,7 +181,7 @@ export function dibujarProyectos(ctx: Ctx, w: number, h: number, titulo: string,
 
 /**
  * Costos de la fábrica: costos fijos del mes con su total y el uso del plan frente al tope.
- * `uso` en null: el uso del plan todavía no tiene fuente (fase 9) y no se dibuja la barra.
+ * `uso` en null: el uso del plan no tiene datos (sin conexión) y no se dibuja la barra.
  */
 export function dibujarCostos(ctx: Ctx, w: number, h: number, titulo: string, costos: { concepto: string; mensual: number }[], moneda: string, uso: number | null, aviso: number) {
   ctx.fillStyle = '#fbfbf8';
@@ -209,7 +209,7 @@ export function dibujarCostos(ctx: Ctx, w: number, h: number, titulo: string, co
   const yb = yt + 64;
   ctx.fillStyle = '#4b5563';
   ctx.font = '600 24px Inter, sans-serif';
-  ctx.fillText(uso === null ? 'Uso del plan esta semana: — (fase 9)' : `Uso del plan esta semana: ${uso} %`, 30, yb);
+  ctx.fillText(uso === null ? 'Uso del plan esta semana: —' : `Uso del plan esta semana: ${uso} %`, 30, yb);
   if (uso === null) return;
   ctx.fillStyle = '#e5e7eb';
   rectRedondo(ctx, 30, yb + 14, w - 60, 26, 13);

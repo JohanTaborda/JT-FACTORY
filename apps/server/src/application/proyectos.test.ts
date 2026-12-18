@@ -59,7 +59,7 @@ describe('la vista previa', () => {
     expect(await s.proyectos.abrir('p:JohanTaborda/tienda')).toMatchObject({ estado: 'arrancando', proyectoId: 'p:JohanTaborda/tienda' });
     expect(s.vista.arrancadas).toEqual([{
       nombre: NOMBRE_VISTA, carpeta: 'C:/corridas/tienda/proyecto', imagen: 'node:24-bookworm',
-      comando: 'npm ci && npx vite --host 0.0.0.0 --port 5180 --strictPort', volumen: 'jtf-p-tienda-nm', puerto: 5180,
+      comando: "if [ -f node_modules/.jtf-bloqueo ] && cmp -s package-lock.json node_modules/.jtf-bloqueo; then echo 'Dependencias al día: no se reinstalan.'; else npm ci && cp package-lock.json node_modules/.jtf-bloqueo; fi && npx vite --host 0.0.0.0 --port 5180 --strictPort", volumen: 'jtf-p-tienda-nm', puerto: 5180,
     }]);
     await s.proyectos.esperar();
     expect(s.proyectos.estado()).toEqual({ estado: 'lista', proyectoId: 'p:JohanTaborda/tienda', url: 'http://localhost:5180' });

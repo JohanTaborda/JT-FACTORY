@@ -46,6 +46,8 @@ const esquema = z.object({
   CORRIDAS_DIR: z.string().refine(isAbsolute, 'CORRIDAS_DIR debe ser una ruta absoluta (por ejemplo, C:\Users\Johan\fabrica-corridas).').optional(),
   /** Puerto del PC (solo 127.0.0.1) donde se ve la vista previa de la pantalla de Proyectos. */
   VISTA_PREVIA_PUERTO: z.coerce.number({ error: 'VISTA_PREVIA_PUERTO debe ser un número de puerto.' }).int().min(1024).max(65535).default(5180),
+  /** Contacto que piden Apple y Google al enviar avisos al celular (mailto: o https:). */
+  AVISOS_CONTACTO: z.string().regex(/^(mailto:|https:\/\/)\S+$/, 'AVISOS_CONTACTO debe empezar por mailto: o https://.').default('mailto:avisos@example.com'),
   /** Carpeta de Claude Code de la fábrica en el servidor (la define el servicio de systemd). */
   CLAUDE_CONFIG_DIR: z.string().optional(),
 }).refine((c) => c.PUERTO_WEBHOOKS !== c.PORT, { path: ['PUERTO_WEBHOOKS'], message: 'PUERTO_WEBHOOKS debe ser distinto de PORT.' })
@@ -69,6 +71,14 @@ export function validarEntorno(valores: NodeJS.ProcessEnv, origen = 'el .env'): 
  * Carpeta propia de Claude Code para la fábrica. En el servidor es CLAUDE_CONFIG_DIR, la única
  * escribible para Claude con el servicio endurecido; en el PC siempre data/claude, para no usar la de Johan.
  */
+/**
+ * Dónde está la web compilada que sirve Fastify: en producción, o en el PC con `pnpm oficina`
+ * (--servir-web) para abrirla también desde el celular por Tailscale, sin pasar a modo producción.
+ * En desarrollo normal la sirve Vite.
+ */
+export const carpetaWebDe = (nodeEnv: string, argv: readonly string[]) =>
+  nodeEnv === 'production' || argv.includes('--servir-web') ? resolve(RAIZ_SERVIDOR, '../web/dist') : undefined;
+
 export const carpetaClaudeDe = (e: Entorno) =>
   (e.NODE_ENV === 'production' && e.CLAUDE_CONFIG_DIR) || resolve(DATA, 'claude');
 
@@ -100,7 +110,7 @@ export type Config = Entorno & {
   carpetaClaude: string;
   /** Versión de la fábrica (package.json), para /salud. */
   version: string;
-  /** La web compilada (apps/web/dist): en producción la sirve Fastify; en el PC, Vite. */
+  /** La web compilada (apps/web/dist): la sirve Fastify en producción o con --servir-web; si no, Vite. */
   carpetaWeb?: string;
 };
 
@@ -142,6 +152,6 @@ export function cargarConfig(): Config {
     apiKeyAnthropic: !!process.env.ANTHROPIC_API_KEY,
     carpetaClaude: carpetaClaudeDe(entorno),
     version: (JSON.parse(readFileSync(resolve(RAIZ_SERVIDOR, 'package.json'), 'utf8')) as { version: string }).version,
-    carpetaWeb: entorno.NODE_ENV === 'production' ? resolve(RAIZ_SERVIDOR, '../web/dist') : undefined,
+    carpetaWeb: carpetaWebDe(entorno.NODE_ENV, process.argv),
   };
 }

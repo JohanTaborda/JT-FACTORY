@@ -30,6 +30,8 @@ describe('Docker para la vista previa de la pantalla de Proyectos', () => {
     expect(args.slice(-4)).toEqual(['node:24-bookworm', 'sh', '-c', 'npm ci && npx vite --port 5180']);
     // Ninguna variable de entorno del PC: solo las que no son secretas.
     const variables = args.flatMap((a, i) => (args[i - 1] === '-e' ? [a.split('=')[0]] : []));
-    expect(variables).toEqual(['NODE_ENV']);
+    expect(variables).toEqual(['NODE_ENV', '__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS']);
+    // Vite acepta la dirección .ts.net de Tailscale, para ver la app desde el celular.
+    expect(args).toContain('__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.ts.net');
   });
 });
