@@ -15,6 +15,7 @@ import { BarraInferior } from './BarraInferior';
 import { Encabezado } from './Encabezado';
 import { Decisiones } from './Decisiones';
 import { useMovil, type PestanaMovil } from './estado';
+import { Pedir } from './Pedir';
 
 const CONTENIDO: Record<PestanaMovil, () => ReactNode> = {
   decisiones: () => <Decisiones />,
@@ -40,6 +41,7 @@ function SinServidor() {
 
 export function AppMovil() {
   const pestana = useMovil((s) => s.pestana);
+  const pantalla = useMovil((s) => s.pantalla);
   const pideSesion = useMundo((s) => !DEMOSTRACION && s.sesion === 'requerida');
   return (
     <TooltipProvider>
@@ -54,6 +56,7 @@ export function AppMovil() {
           <Plus className="size-7" />
         </button>
         <BarraInferior />
+        {pantalla === 'pedir' && <Pedir />}
         <BriefDialog />
         <DocumentoDialog />
         <DetalleContador />
