@@ -24,6 +24,20 @@ export function memoriaDeDecision(d: Decision, coordinadorId: string, id: string
   };
 }
 
+/** Qué hizo Johan con una propuesta, para que su autor lo recuerde y no la repita igual. */
+export type DesenlacePropuesta =
+  | { accion: 'aprobar_propuesta' }
+  | { accion: 'rechazar_propuesta'; motivo?: string }
+  | { accion: 'crear_peticion'; peticionId: string };
+
+/** La memoria del autor de una propuesta cuando Johan la decide. */
+export function memoriaDePropuesta(texto: string, autorId: string, desenlace: DesenlacePropuesta, prioridad: Decision['prioridad'], fecha: string, id: string): Memoria {
+  const contenido = desenlace.accion === 'aprobar_propuesta' ? `Johan aprobó tu propuesta «${texto}».`
+    : desenlace.accion === 'rechazar_propuesta' ? `Johan rechazó tu propuesta «${texto}».${desenlace.motivo ? ` Motivo: ${desenlace.motivo}` : ''}`
+    : `Johan pasó tu propuesta «${texto}» a la petición ${desenlace.peticionId}.`;
+  return { id, coordinadorId: autorId, tipo: 'decision', contenido, importancia: IMPORTANCIA[prioridad], fecha };
+}
+
 /** Al cerrar una conversación: el resumen con su importancia y cada hecho clave, uno menos importante. */
 export function memoriasDeResumen(r: ResumenConversacion, personajeId: string, fecha: string, nuevoId: () => string): Memoria[] {
   return [

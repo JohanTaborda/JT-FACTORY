@@ -569,7 +569,7 @@ describe('propuestas en el chat y en las juntas', () => {
       estado: 'pendiente', areaOrigenId: 'revops', titulo: 'Propuesta de Mariana: Lanzar la campaña de Delta el 3 de noviembre.',
       origen: { tipo: 'conversacion', id: c.id, personajeId: 'mariana' },
     });
-    expect(d.opciones.map((o) => o.accion)).toEqual(['crear_peticion', 'archivar']);
+    expect(d.opciones.map((o) => o.accion)).toEqual(['aprobar_propuesta', 'rechazar_propuesta', 'crear_peticion']);
     expect(s.publicador.ultimo('decision.nueva')!.decision.id).toBe(d.id);
     expect(s.publicador.ultimo('metricas.actualizadas')!.metricas.esperanAJohan).toBe(1);
     expect(s.almacen.actividad[0]).toMatchObject({ areaId: 'revops', texto: `Llegó a la bandeja: ${d.titulo}`, etiqueta: 'DECISIÓN' });

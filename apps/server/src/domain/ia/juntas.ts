@@ -1,7 +1,7 @@
 // Juntas (secciones "Panel de la junta" e "Historial de juntas"): el pedido del resumen que
 // Haiku genera al terminar, cómo se arma y se guarda como memoria, y el historial de Johan.
 import type { AreaId, Decision, ItemPropuesta, Junta, JuntaEnHistorial, Memoria, Mensaje, PreguntaJohan, ResumenJunta, ResumenJuntaIA, SupuestoJunta } from '@jt/shared';
-import { extraerMarcas, horasEntre, MAX_PREGUNTAS_ABIERTAS, preguntaParecida, preguntasDeJunta, respuestaDePregunta } from '@jt/shared';
+import { extraerMarcas, horasEntre, MAX_PREGUNTAS_ABIERTAS, preguntaParecida, preguntasDeJunta, respuestaDePregunta, opcionesItem } from '@jt/shared';
 import { clavePropuesta } from './propuestas';
 import { caracteresDe } from './prompt';
 
@@ -231,10 +231,7 @@ export function decisionDeJunta(j: Junta, c: ConsolidadoJunta, id: string, ahora
     contexto: `${partes.join(' y ')}.`,
     opciones: [
       { id: 'archivar', texto: 'Archivar todas', accion: 'archivar' },
-      ...c.items.flatMap((i) => [
-        { id: `item:${i.id}:peticion`, texto: 'A petición', accion: 'crear_peticion' as const },
-        { id: `item:${i.id}:archivar`, texto: 'Archivar', accion: 'archivar' as const },
-      ]),
+      ...c.items.flatMap((i) => opcionesItem(i.id)),
     ],
     origen: { tipo: 'junta', id: j.id },
     items: c.items,

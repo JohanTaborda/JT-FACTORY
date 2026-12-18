@@ -2,6 +2,7 @@
 // vertical, el botón + para pedir y la barra inferior. Las pantallas (pedir, conversar…) se
 // abren encima, a pantalla completa. Usa las mismas tiendas y el mismo servidor que el PC.
 import { useEffect, type ReactNode } from 'react';
+import { useUi } from '@/store/ui';
 import { Plus } from 'lucide-react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { DEMOSTRACION } from '@/net/modo';
@@ -54,6 +55,11 @@ export function AppMovil() {
   const pideSesion = useMundo((s) => !DEMOSTRACION && s.sesion === 'requerida');
   // El service worker de los avisos solo existe en la web compilada (pnpm oficina).
   useEffect(() => { if (import.meta.env.PROD && !DEMOSTRACION) void prepararAvisos(); }, []);
+  // "Pedir a la oficina" desde una propuesta: abre Pedirle algo con su texto (si no está abierta ya).
+  const propuesta = useUi((s) => s.propuestaAPedir);
+  useEffect(() => {
+    if (propuesta && useMovil.getState().pila.at(-1) !== 'pedir') useMovil.getState().abrir('pedir');
+  }, [propuesta]);
   return (
     <TooltipProvider>
       <div className="movil dark fixed inset-0 flex flex-col bg-[#0f1115] font-sans text-neutral-100">

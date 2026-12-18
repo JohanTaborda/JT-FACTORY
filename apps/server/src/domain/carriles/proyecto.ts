@@ -53,9 +53,21 @@ export function configProyecto(a: ArchivosProyecto): ConfigProyecto {
   return { imagen: propio.imagen ?? IMAGEN_BASE, instalar: propio.instalar ?? instalar, pruebas: propio.pruebas ?? pruebas, vistaPrevia: propio.vistaPrevia ?? null };
 }
 
-/** El comando de la vista previa: instalar (si hace falta) y arrancar en modo de ejemplo en ese puerto. */
-export function comandoVistaPrevia(c: ConfigProyecto, puerto: number): string | null {
+/** Marca en el volumen de node_modules: la copia del archivo de bloqueo con el que se instaló. */
+const MARCA = 'node_modules/.jtf-bloqueo';
+
+/**
+ * El comando de la vista previa: instalar si hace falta y arrancar en modo de ejemplo en ese puerto.
+ * node_modules vive en un volumen de Docker que se conserva: solo se reinstala cuando el archivo de
+ * bloqueo cambió desde la última vez (npm ci borra node_modules entero, y con él la caché de Vite).
+ * Sin archivo de bloqueo no hay con qué comparar y se instala siempre.
+ */
+export function comandoVistaPrevia(c: ConfigProyecto, puerto: number, bloqueos: string[] = []): string | null {
   if (!c.vistaPrevia) return null;
   const arrancar = c.vistaPrevia.replaceAll('{puerto}', String(puerto));
-  return c.instalar ? `${c.instalar} && ${arrancar}` : arrancar;
+  if (!c.instalar) return arrancar;
+  const bloqueo = GESTORES.find(([archivo]) => bloqueos.includes(archivo))?.[0];
+  if (!bloqueo) return `${c.instalar} && ${arrancar}`;
+  return `if [ -f ${MARCA} ] && cmp -s ${bloqueo} ${MARCA}; then echo 'Dependencias al día: no se reinstalan.'; `
+    + `else ${c.instalar} && cp ${bloqueo} ${MARCA}; fi && ${arrancar}`;
 }
