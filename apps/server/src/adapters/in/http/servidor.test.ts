@@ -11,13 +11,14 @@ import { TiempoRealWs } from '../../out/ws/tiempo-real';
 import type { RutasIA } from './ia';
 import type { RutasCarriles } from './carriles';
 import type { RutasProyectos } from './proyectos';
+import type { RutasAvisos } from './avisos';
 import { ErrorProyectos } from '../../../application/proyectos';
 import { ErrorCarriles } from '../../../application/carriles/carriles';
 import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
 
-function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles; proyectos?: RutasProyectos } = {}) {
+function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles; proyectos?: RutasProyectos; avisos?: RutasAvisos } = {}) {
   const resueltas: [string, string][] = [];
   const eventos: unknown[] = [];
   const tiempoReal = new TiempoRealWs();
@@ -38,6 +39,7 @@ function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpet
     ahoraMs: opciones.ahoraMs,
     carriles: opciones.carriles,
     proyectos: opciones.proyectos,
+    avisos: opciones.avisos,
   });
   return { ...servidor, resueltas, tiempoReal, eventos };
 }
@@ -599,5 +601,39 @@ describe('rutas de la pantalla de Proyectos', () => {
     const cerrar = await s.app.inject({ method: 'DELETE', url: '/api/vista-previa', headers: { cookie } });
     expect(cerrar.json()).toEqual({ vista: { estado: 'apagada' } });
     expect(pedidos).toEqual(['p:johan/tienda', 'c:c-99']);
+  });
+});
+
+describe('rutas de los avisos al celular', () => {
+  const suscritos: unknown[] = [];
+  const quitados: string[] = [];
+  const avisos: RutasAvisos = {
+    clavePublica: () => 'BClave',
+    suscribir: (s) => { suscritos.push(s); },
+    quitar: (e) => { quitados.push(e); },
+  };
+  const valida = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'p', auth: 'a' } };
+
+  it('piden la sesión', async () => {
+    const s = (abierto = montar({ avisos }));
+    for (const [method, url] of [['GET', '/api/avisos/clave'], ['POST', '/api/avisos/suscripcion'], ['DELETE', '/api/avisos/suscripcion']] as const) {
+      expect((await s.app.inject({ method, url })).statusCode).toBe(401);
+    }
+  });
+
+  it('dan la clave, suscriben y quitan; rechazan un endpoint que no es https', async () => {
+    const s = (abierto = montar({ avisos }));
+    const cookie = await entrar(s);
+    expect((await s.app.inject({ method: 'GET', url: '/api/avisos/clave', headers: { cookie } })).json()).toEqual({ clave: 'BClave' });
+    const ok = await s.app.inject({ method: 'POST', url: '/api/avisos/suscripcion', headers: { cookie }, payload: valida });
+    expect(ok.statusCode).toBe(204);
+    expect(suscritos).toEqual([valida]);
+    const http = await s.app.inject({ method: 'POST', url: '/api/avisos/suscripcion', headers: { cookie }, payload: { ...valida, endpoint: 'http://web.push.apple.com/abc' } });
+    expect(http.statusCode).toBe(400);
+    const largo = await s.app.inject({ method: 'POST', url: '/api/avisos/suscripcion', headers: { cookie }, payload: { ...valida, endpoint: 'https://a.b/' + 'x'.repeat(1100) } });
+    expect(largo.statusCode).toBe(400);
+    const quitar = await s.app.inject({ method: 'DELETE', url: '/api/avisos/suscripcion', headers: { cookie }, payload: { endpoint: valida.endpoint } });
+    expect(quitar.statusCode).toBe(204);
+    expect(quitados).toEqual([valida.endpoint]);
   });
 });

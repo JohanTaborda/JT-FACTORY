@@ -46,6 +46,8 @@ const esquema = z.object({
   CORRIDAS_DIR: z.string().refine(isAbsolute, 'CORRIDAS_DIR debe ser una ruta absoluta (por ejemplo, C:\Users\Johan\fabrica-corridas).').optional(),
   /** Puerto del PC (solo 127.0.0.1) donde se ve la vista previa de la pantalla de Proyectos. */
   VISTA_PREVIA_PUERTO: z.coerce.number({ error: 'VISTA_PREVIA_PUERTO debe ser un número de puerto.' }).int().min(1024).max(65535).default(5180),
+  /** Contacto que piden Apple y Google al enviar avisos al celular (mailto: o https:). */
+  AVISOS_CONTACTO: z.string().regex(/^(mailto:|https:\/\/)\S+$/, 'AVISOS_CONTACTO debe empezar por mailto: o https://.').default('mailto:avisos@example.com'),
   /** Carpeta de Claude Code de la fábrica en el servidor (la define el servicio de systemd). */
   CLAUDE_CONFIG_DIR: z.string().optional(),
 }).refine((c) => c.PUERTO_WEBHOOKS !== c.PORT, { path: ['PUERTO_WEBHOOKS'], message: 'PUERTO_WEBHOOKS debe ser distinto de PORT.' })

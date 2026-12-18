@@ -20,6 +20,8 @@ import type { PuertoImportador } from '../src/ports/importador';
 import type { EntradaZip, PlanImportacion } from '../src/domain/carriles/zip';
 import type { ArchivosProyecto } from '../src/domain/carriles/proyecto';
 import { AHORA } from './datos';
+import type { PuertoAvisos, SuscripcionPush } from '../src/ports/avisos';
+import type { Aviso } from '../src/domain/avisos';
 
 export class AlmacenMemoria implements Almacen {
   prs: PullRequest[] = [];
@@ -350,4 +352,15 @@ export class VistaFalsa implements PuertoVistaPrevia {
   async corriendo() { return this.sigueCorriendo; }
   async salida() { return this.texto; }
   async responde() { this.consultas++; return this.consultas > this.respondeTras; }
+}
+
+/** Avisos al celular falsos: anota cada envío y responde lo que diga `respuestas` por endpoint. */
+export class PuertoAvisosFalso implements PuertoAvisos {
+  enviados: { endpoint: string; aviso: Aviso }[] = [];
+  respuestas: Record<string, 'ok' | 'vencida' | 'error'> = {};
+  async enviar(s: SuscripcionPush, aviso: Aviso) {
+    this.enviados.push({ endpoint: s.endpoint, aviso });
+    return this.respuestas[s.endpoint] ?? 'ok';
+  }
+  clavePublica() { return 'clave-publica-de-prueba'; }
 }
