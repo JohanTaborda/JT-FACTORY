@@ -1,5 +1,6 @@
 // Contadores de la barra superior, calculados con datos reales (sección "Interfaz de usuario").
-// GitHub, la bandeja, el uso del plan y la cola de carriles; el resto de fuentes se conecta después.
+// GitHub, la bandeja, el uso del plan y las corridas de los carriles (En curso, tiempo de ciclo y
+// pruebas en verde); los errores y los hallazgos se conectan en la fase 13.
 import type { Corrida, Decision, FuentesPendientes, Metricas, PullRequest, SemanaEntregas } from '@jt/shared';
 import { horasEntre, lunesDe } from '@jt/shared';
 
@@ -34,11 +35,47 @@ export function calcularMetricas({ prs, decisiones, usoPlan = 0, corridas = [] }
     hallazgosCriticos: 0,
     usoPlanSemana: usoPlan,
     esperanAJohan: decisiones.filter((d) => d.estado === 'pendiente').length,
+    tiempoCicloHoras: tiempoCiclo(corridas, restarDias(ahora, DIAS_HISTORIAL), ahora),
+    pruebasVerdePrimera: pruebasVerde(corridas, restarDias(ahora, DIAS_HISTORIAL), ahora),
   };
 }
 
-/** PRs fusionados en cada una de las `semanas` anteriores a la actual, de la más vieja a la más reciente. */
-export function ritmoEntregas(prs: PullRequest[], ahora: string, semanas = 6): SemanaEntregas[] {
+/** Días de historial del tiempo de ciclo y de las pruebas en verde. */
+const DIAS_HISTORIAL = 30;
+
+const restarDias = (fecha: string, dias: number) => new Date(Date.parse(`${fecha.slice(0, 16)}Z`) - dias * 86_400_000).toISOString().slice(0, 16);
+
+/** Cuándo quedó listo el PR de la corrida (el paso del PR terminó bien), si ya lo tiene. */
+const prListo = (c: Corrida) => c.registro?.find((r) => r.pasoId.endsWith('-pr') && r.resultado === 'ok')?.fin;
+
+/** Promedio de horas del pedido al PR listo de las corridas cuyo PR quedó listo en [desde, hasta). */
+export function tiempoCiclo(corridas: Corrida[], desde: string, hasta: string): number | undefined {
+  const horas = corridas.flatMap((c) => {
+    const listo = prListo(c);
+    return listo && listo >= desde && listo < hasta ? [horasEntre(c.inicio, listo)] : [];
+  });
+  if (!horas.length) return undefined;
+  return Math.round((horas.reduce((a, b) => a + b, 0) / horas.length) * 10) / 10;
+}
+
+/**
+ * Porcentaje de corridas cuya suite de Brayan pasó a la primera, entre las que la corrieron en
+ * [desde, hasta). Un error técnico del paso (fallo) no cuenta como prueba en rojo.
+ */
+export function pruebasVerde(corridas: Corrida[], desde: string, hasta: string): number | undefined {
+  const primeras = corridas.flatMap((c) => {
+    const primera = c.registro?.find((r) => r.pasoId.endsWith('-suite') && r.resultado !== 'fallo' && r.resultado !== 'omitido');
+    return primera && primera.fin >= desde && primera.fin < hasta ? [primera.resultado === 'ok'] : [];
+  });
+  if (!primeras.length) return undefined;
+  return Math.round((primeras.filter(Boolean).length / primeras.length) * 100);
+}
+
+/**
+ * PRs fusionados en cada una de las `semanas` anteriores a la actual, de la más vieja a la más
+ * reciente, con el tiempo de ciclo de la semana si hubo corridas con PR listo.
+ */
+export function ritmoEntregas(prs: PullRequest[], ahora: string, semanas = 6, corridas: Corrida[] = []): SemanaEntregas[] {
   const lunes = lunesDe(ahora).slice(0, 10);
   const inicioDe = (atras: number) => {
     const d = new Date(lunes + 'T00:00Z');
@@ -49,6 +86,7 @@ export function ritmoEntregas(prs: PullRequest[], ahora: string, semanas = 6): S
     const inicio = inicioDe(semanas - i);
     const fin = inicioDe(semanas - i - 1);
     const fusionados = prs.filter((p) => p.estado === 'fusionado' && p.fusionado && p.fusionado >= inicio && p.fusionado < fin).length;
-    return { inicio, fusionados };
+    const cicloHoras = tiempoCiclo(corridas, inicio, fin);
+    return cicloHoras === undefined ? { inicio, fusionados } : { inicio, fusionados, cicloHoras };
   });
 }

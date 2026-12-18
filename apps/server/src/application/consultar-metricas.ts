@@ -13,6 +13,8 @@ const MAX_ACTIVIDAD = 80;
 const MAX_HISTORIAL = 200;
 /** Corridas cerradas y peticiones que van en la foto. */
 const MAX_CORRIDAS_CERRADAS = 30;
+/** Corridas cerradas que alcanzan para el tiempo de ciclo y las pruebas en verde (30 días y 6 semanas). */
+const MAX_CORRIDAS_HISTORIAL = 300;
 const MAX_PETICIONES = 50;
 /** Repositorios que sigue la fábrica (el mismo ajuste que guarda la consulta a GitHub). */
 export const AJUSTE_SEGUIDOS = 'github.seguidos';
@@ -27,7 +29,7 @@ export const consumoDeLaSemana = (almacen: Almacen, ahora: string, alertas: Aler
 export function estadoContadores(almacen: Almacen, ahora: string, alertas: Alertas): { metricas: Metricas; niveles: Niveles; consumo: ConsumoPlan } {
   const prs = almacen.leerPrs();
   const decisiones = almacen.leerDecisiones();
-  const corridas = almacen.leerCorridas(0);
+  const corridas = almacen.leerCorridas(MAX_CORRIDAS_HISTORIAL);
   const consumo = consumoDeLaSemana(almacen, ahora, alertas);
   const metricas = calcularMetricas({ prs, decisiones, usoPlan: consumo.porcentaje, corridas }, ahora);
   const niveles = calcularNiveles({ metricas, prs, decisiones, corridas }, ahora, alertas, FUENTES_PENDIENTES);
@@ -56,7 +58,7 @@ export function crearConsultas({ almacen, reloj, alertas, costos, servidor, ahor
         pendientes: FUENTES_PENDIENTES,
         alertas,
         costos,
-        ritmo: ritmoEntregas(prs, ahora),
+        ritmo: ritmoEntregas(prs, ahora, 6, almacen.leerCorridas(MAX_CORRIDAS_HISTORIAL)),
         prs,
         issues: [],
         decisiones: [...almacen.leerDecisiones().filter((d) => d.estado === 'pendiente'), ...almacen.leerHistorial(MAX_HISTORIAL)],
