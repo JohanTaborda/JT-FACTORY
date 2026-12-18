@@ -410,6 +410,23 @@ export interface PedidoNuevo {
   revisar: boolean;
 }
 
+/** Registra una carpeta del PC como repositorio (POST /api/carpetas-locales): su id "local:<nombre>" o el motivo. */
+export async function agregarCarpetaLocal(ruta: string): Promise<{ repo: string } | { error: string }> {
+  try {
+    const r = await fetch('/api/carpetas-locales', {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ruta }),
+    });
+    if (r.status === 401) { s().setSesion('requerida'); return { error: 'Tu sesión venció.' }; }
+    const datos = (await r.json().catch(() => null)) as { carpeta?: { repo: string }; error?: string } | null;
+    if (!r.ok || !datos?.carpeta) return { error: datos?.error ?? 'No se pudo registrar la carpeta.' };
+    const repos = s().repos;
+    if (!repos.includes(datos.carpeta.repo)) useMundo.setState({ repos: [...repos, datos.carpeta.repo] });
+    return { repo: datos.carpeta.repo };
+  } catch {
+    return { error: 'El servidor no responde.' };
+  }
+}
+
 /** Sube un adjunto crudo (POST /api/adjuntos) y devuelve su id, o el motivo si no se aceptó. */
 async function subirAdjunto(archivo: File): Promise<{ id: string } | { error: string }> {
   try {

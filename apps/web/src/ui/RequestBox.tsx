@@ -7,8 +7,8 @@
 // los leen en la copia de la corrida; los archivos del PC no se modifican. El ZIP del proyecto llega en
 // la parte 5c. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
 import { useRef, useState, type DragEvent } from 'react';
-import { FileArchive, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
-import type { ArchivoAdjunto, CarrilId, Peticion } from '@jt/shared';
+import { FileArchive, FolderGit2, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
+import { etiquetaRepo, type ArchivoAdjunto, type CarrilId, type Peticion } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,10 +16,13 @@ import { cn } from '@/lib/utils';
 import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId, nombrePaso, rutaBase } from '@/carriles';
-import { carrilParaTexto, enviarPedido } from '@/net/api';
+import { agregarCarpetaLocal, carrilParaTexto, enviarPedido } from '@/net/api';
 import { faseDe } from '@/net/modo';
 import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { Panel } from './Panel';
+
+/** El valor del selector que abre «Agregar una carpeta local…». */
+const LOCAL_NUEVA = '__carpeta_local__';
 
 /** Carriles que trabajan sobre un repositorio. */
 const CON_CODIGO: CarrilId[] = ['nueva_funcion', 'ajuste', 'correccion'];
@@ -105,6 +108,11 @@ export function RequestBox() {
   const [texto, setTexto] = useState('');
   const [carril, setCarril] = useState<CarrilId | null>(null);
   const [repo, setRepo] = useState('');
+  /** «Carpeta local…»: la ruta que escribe Johan, mientras se registra y el motivo si no sirve. */
+  const [rutaLocal, setRutaLocal] = useState<string | null>(null);
+  const [registrando, setRegistrando] = useState(false);
+  const [errorRuta, setErrorRuta] = useState<string | null>(null);
+  const carpetasLocales = !faseDe('peticiones');
   const [zip, setZip] = useState<Ficha | null>(null);
   const [archivos, setArchivos] = useState<Ficha[]>([]);
   const [revisar, setRevisar] = useState(false);
@@ -166,6 +174,7 @@ export function RequestBox() {
     setArchivos([]);
     setZip(null);
     setRepo('');
+    setRutaLocal(null);
   };
 
   return (
@@ -217,12 +226,43 @@ export function RequestBox() {
           <div className="mb-1.5 space-y-1.5">
             <label className="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/10">
               <GitBranch className="size-3.5 shrink-0 text-neutral-400" />
-              <select value={repo} onChange={(e) => setRepo(e.target.value)} disabled={!!zip}
+              <select value={rutaLocal !== null ? LOCAL_NUEVA : repo} disabled={!!zip}
+                onChange={(e) => {
+                  if (e.target.value === LOCAL_NUEVA) { setRutaLocal(''); setErrorRuta(null); return; }
+                  setRutaLocal(null);
+                  setRepo(e.target.value);
+                }}
                 className="min-w-0 flex-1 bg-transparent text-[11.5px] text-neutral-100 outline-none disabled:opacity-50 [&>option]:bg-neutral-900">
                 <option value="">{modo === 'ajuste' ? 'Elige un repositorio de GitHub…' : 'Elige el repositorio donde va (existente o vacío)…'}</option>
-                {repos.map((r) => <option key={r} value={r}>{r}</option>)}
+                {repos.map((r) => <option key={r} value={r}>{etiquetaRepo(r)}</option>)}
+                {carpetasLocales && <option value={LOCAL_NUEVA}>Agregar una carpeta local…</option>}
               </select>
             </label>
+            {rutaLocal !== null && (
+              <div className="space-y-1 rounded-md bg-white/5 px-2 py-1.5 ring-1 ring-white/10">
+                <div className="flex items-center gap-1.5">
+                  <FolderGit2 className="size-3.5 shrink-0 text-neutral-400" />
+                  <input value={rutaLocal} onChange={(e) => { setRutaLocal(e.target.value); setErrorRuta(null); }} autoFocus
+                    placeholder="Ruta completa, por ejemplo C:\Users\Johan\mi-app"
+                    className="min-w-0 flex-1 bg-transparent text-[11.5px] text-neutral-100 outline-none placeholder:text-neutral-500" />
+                  <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" disabled={!rutaLocal.trim() || registrando}
+                    onClick={async () => {
+                      setRegistrando(true);
+                      const r = await agregarCarpetaLocal(rutaLocal);
+                      setRegistrando(false);
+                      if ('error' in r) { setErrorRuta(r.error); return; }
+                      setRepo(r.repo);
+                      setRutaLocal(null);
+                    }}>
+                    {registrando ? 'Revisando…' : 'Agregar'}
+                  </Button>
+                </div>
+                <div className="text-[10.5px] text-neutral-400">
+                  La raíz de un repositorio Git con la rama develop. La fábrica no toca tus archivos: te deja una rama nueva para que la fusiones tú.
+                </div>
+                {errorRuta && <div className="text-[10.5px] text-amber-200/90">{errorRuta}</div>}
+              </div>
+            )}
             {repos.length === 0 && !faseDe('peticiones') && (
               <div className="text-[10.5px] text-amber-200/80">La fábrica no sigue ningún repositorio todavía: revisa GITHUB_TOKEN y GITHUB_REPOS.</div>
             )}
