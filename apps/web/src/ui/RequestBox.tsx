@@ -8,7 +8,7 @@
 // la parte 5c. En el modo Demostración solo se muestran las fichas, con los datos de ejemplo.
 import { useRef, useState, type DragEvent } from 'react';
 import { FileArchive, FolderGit2, GitBranch, Paperclip, Send, Upload, X } from 'lucide-react';
-import { etiquetaRepo, type ArchivoAdjunto, type CarrilId, type Peticion } from '@jt/shared';
+import { esRepoLocal, etiquetaRepo, type ArchivoAdjunto, type CarrilId, type Peticion } from '@jt/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
@@ -17,7 +17,7 @@ import { useMundo } from '@/store/mundo';
 import { useUi } from '@/store/ui';
 import { AREA_CARRIL, CARRILES_PEDIDO, carrilPorId, nombrePaso, rutaBase } from '@/carriles';
 import { agregarCarpetaLocal, carrilParaTexto, enviarPedido } from '@/net/api';
-import { faseDe } from '@/net/modo';
+import { DEMOSTRACION, faseDe } from '@/net/modo';
 import { SIN_SERVIDOR, useSinServidor } from './conexion';
 import { Panel } from './Panel';
 
@@ -146,13 +146,13 @@ export function RequestBox() {
     const sueltos = Array.from(e.dataTransfer.files);
     const zipSuelto = sueltos.find((f) => f.name.toLowerCase().endsWith('.zip'));
     if (zipSuelto && faseZip) setError(`${avisoZip}.`);
-    else if (zipSuelto) { setZip(aFicha(zipSuelto)); if (!carril) setCarril('ajuste'); }
+    else if (zipSuelto) { setZip(aFicha(zipSuelto)); if (!carril && DEMOSTRACION) setCarril('ajuste'); }
     agregarArchivos(sueltos.filter((f) => f !== zipSuelto));
   };
 
   // Los carriles que cambian código necesitan saber en qué repositorio (o, en Demostración, el ZIP).
   const conCodigo = CON_CODIGO.includes(carrilFinal);
-  const faltaRepo = conCodigo && !repo && !zip;
+  const faltaRepo = conCodigo && !repo && !(zip && DEMOSTRACION);
   const avisoRepo = modo === 'ajuste' ? 'Elige el repositorio que hay que ajustar' : 'Elige el repositorio: una app existente o uno vacío que creaste en GitHub (con README y develop)';
 
   const enviar = async () => {
@@ -162,7 +162,8 @@ export function RequestBox() {
     const r = await enviarPedido({
       texto, carrilId: carrilFinal, elegido: !!carril, modo, revisar,
       repo: conCodigo && repo ? repo : undefined,
-      zip: modo === 'ajuste' && zip ? { nombre: zip.nombre, tipo: zip.tipo, tamano: zip.tamano } : undefined,
+      zip: conCodigo && zip ? { nombre: zip.nombre, tipo: zip.tipo, tamano: zip.tamano } : undefined,
+      subirZip: conCodigo && zip?.archivo && !DEMOSTRACION ? zip.archivo : undefined,
       archivos: archivos.map(({ id: _id, archivo: _archivo, ...a }) => a),
       subir: archivos.flatMap((a) => (a.archivo ? [a.archivo] : [])),
     });
@@ -226,7 +227,7 @@ export function RequestBox() {
           <div className="mb-1.5 space-y-1.5">
             <label className="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-1 ring-1 ring-white/10">
               <GitBranch className="size-3.5 shrink-0 text-neutral-400" />
-              <select value={rutaLocal !== null ? LOCAL_NUEVA : repo} disabled={!!zip}
+              <select value={rutaLocal !== null ? LOCAL_NUEVA : repo} disabled={!!zip && DEMOSTRACION}
                 onChange={(e) => {
                   if (e.target.value === LOCAL_NUEVA) { setRutaLocal(''); setErrorRuta(null); return; }
                   setRutaLocal(null);
@@ -266,16 +267,23 @@ export function RequestBox() {
             {repos.length === 0 && !faseDe('peticiones') && (
               <div className="text-[10.5px] text-amber-200/80">La fábrica no sigue ningún repositorio todavía: revisa GITHUB_TOKEN y GITHUB_REPOS.</div>
             )}
-            {modo !== 'ajuste' ? null : zip ? (
-              <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
+            {(DEMOSTRACION && modo !== 'ajuste') || esRepoLocal(repo) ? null : zip ? (
+              <div className="space-y-1">
+                <FichaAdjunto ficha={zip} icono="zip" onQuitar={() => setZip(null)} />
+                {!DEMOSTRACION && (
+                  <div className="text-[10.5px] text-neutral-400">
+                    Se importa al repositorio elegido, que debe estar vacío (README y develop), por un PR sin node_modules ni .env. Al fusionarlo, la corrida sigue sola.
+                  </div>
+                )}
+              </div>
             ) : (
               <button onClick={() => inputZip.current?.click()} disabled={!!faseZip} title={avisoZip}
                 className="text-[10.5px] text-neutral-400 underline-offset-2 hover:text-white hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:no-underline">
-                ¿No está en GitHub? Sube un ZIP del proyecto
+                {DEMOSTRACION ? '¿No está en GitHub? Sube un ZIP del proyecto' : '¿El repositorio está vacío? Importa un ZIP del proyecto'}
               </button>
             )}
             <input ref={inputZip} type="file" accept=".zip,application/zip" hidden
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) { setZip(aFicha(f)); setRepo(''); } e.target.value = ''; }} />
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) { setZip(aFicha(f)); if (DEMOSTRACION) setRepo(''); } e.target.value = ''; }} />
           </div>
         )}
 
