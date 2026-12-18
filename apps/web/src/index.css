@@ -155,3 +155,5 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 20%) transparent; }
 }
+/* Celular: iOS acerca la página al escribir en campos con letra de menos de 16 px. */
+.movil input, .movil textarea, .movil select { font-size: 16px; }

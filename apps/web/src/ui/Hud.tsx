@@ -97,7 +97,7 @@ function Conexion({ nombre, estado, mal, motivo, extra }: { nombre: string; esta
  * conexión y el botón "Verificar conexión" con Claude. El detalle va en un portal, fijo debajo de
  * la insignia, para quedar siempre por encima de la barra superior y de los demás paneles.
  */
-function EstadoServidorInsignia() {
+export function EstadoServidorInsignia({ grande }: { grande?: boolean } = {}) {
   const conexion = useMundo((s) => s.conexion);
   const servidor = useMundo((s) => s.servidor);
   const [abierto, setAbierto] = useState(false);
@@ -128,7 +128,7 @@ function EstadoServidorInsignia() {
   return (
     <div className="relative ml-auto">
       <button ref={boton} onClick={alternar} data-servidor={servidor.github} data-claude={servidor.claude ?? ''} title="Ver el estado de las conexiones"
-        className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ring-1', clase)}>
+        className={cn('inline-flex items-center gap-1 rounded-full font-semibold whitespace-nowrap ring-1', grande ? 'px-2.5 py-1 text-[12px]' : 'px-2 py-0.5 text-[9.5px]', clase)}>
         <span className={cn('size-1.5 rounded-full', punto, tono === 'bien' && 'animate-pulse')} />
         {texto}
       </button>
