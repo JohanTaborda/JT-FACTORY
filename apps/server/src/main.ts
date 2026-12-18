@@ -17,6 +17,7 @@ import { crearPrsGithub } from './adapters/out/github/prs';
 import { crearStitch } from './adapters/out/stitch/stitch';
 import { crearArchivosCorrida } from './adapters/out/archivos/disco';
 import { crearAdjuntos } from './adapters/out/archivos/adjuntos';
+import { crearImportadorZip } from './adapters/out/archivos/zip';
 import type { PullRequest } from '@jt/shared';
 import { crearDespacharDecision } from './application/despachar-decision';
 import { crearRespaldarBase } from './application/respaldar-base';
@@ -113,6 +114,7 @@ const carriles = crearCarriles({
   stitch: config.STITCH_API_KEY ? crearStitch({ clave: config.STITCH_API_KEY }) : null,
   archivos: crearArchivosCorrida(config.carpetaCorridas),
   adjuntos: crearAdjuntos(join(config.carpetaCorridas, 'adjuntos')),
+  importador: crearImportadorZip(),
   promptTrabajo: config.promptTrabajo, instruccionesBrief: config.instruccionesBrief, instruccionesPasos: config.instruccionesPasos,
   carpetaSinRepo: config.carpetaSinRepo,
   alCambiarAcceso: revisarAlertas,

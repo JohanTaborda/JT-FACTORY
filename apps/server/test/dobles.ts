@@ -16,6 +16,8 @@ import type { PuertoPrs } from '../src/ports/git';
 import type { PuertoStitch } from '../src/ports/stitch';
 import type { PuertoArchivosCorrida } from '../src/ports/archivos-corrida';
 import type { PuertoAdjuntos } from '../src/ports/adjuntos';
+import type { PuertoImportador } from '../src/ports/importador';
+import type { EntradaZip, PlanImportacion } from '../src/domain/carriles/zip';
 import type { ArchivosProyecto } from '../src/domain/carriles/proyecto';
 import { AHORA } from './datos';
 
@@ -298,6 +300,17 @@ export class ArchivosFalsos implements PuertoArchivosCorrida {
 }
 
 /** Doble de los adjuntos: en memoria, con ids correlativos. */
+/** Doble del importador de ZIP: responde las entradas que diga la prueba y anota lo extraído. */
+export class ImportadorFalso implements PuertoImportador {
+  entradas: EntradaZip[] = [{ nombre: 'mi-app/package.json', tamano: 2 }, { nombre: 'mi-app/.env', tamano: 1 }];
+  enlaces: string[] = [];
+  raizArchivos = ['README.md'];
+  extraidos: { plan: PlanImportacion; carpeta: string }[] = [];
+  leer(_datos: Uint8Array) { return { entradas: this.entradas, enlaces: this.enlaces }; }
+  async extraer(_datos: Uint8Array, plan: PlanImportacion, carpeta: string) { this.extraidos.push({ plan, carpeta }); }
+  async raiz(_carpeta: string) { return this.raizArchivos; }
+}
+
 export class AdjuntosFalsos implements PuertoAdjuntos {
   guardados = new Map<string, { adjunto: ArchivoAdjunto; datos: Uint8Array }>();
   copias: { nombres: string[]; carpeta: string }[] = [];
@@ -311,6 +324,7 @@ export class AdjuntosFalsos implements PuertoAdjuntos {
     return id;
   }
   async leer(id: string) { return this.guardados.get(id)?.adjunto ?? null; }
+  async datos(id: string) { return this.guardados.get(id)?.datos ?? null; }
   async copiarALaCopia(adjuntos: ArchivoAdjunto[], carpeta: string) {
     if (this.fallaCopia) throw this.fallaCopia;
     this.copias.push({ nombres: adjuntos.map((a) => a.nombre), carpeta });

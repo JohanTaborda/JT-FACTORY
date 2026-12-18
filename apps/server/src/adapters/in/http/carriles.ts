@@ -16,6 +16,10 @@ export interface RutasCarriles {
   subirAdjunto(nombre: string, datos: Uint8Array): Promise<ArchivoAdjunto & { id: string }>;
   /** Los adjuntos del pedido por su id, revisados. */
   adjuntosDelPedido(ids: string[]): Promise<ArchivoAdjunto[]>;
+  /** El ZIP del proyecto, subido antes del pedido; ErrorCarriles si no sirve. */
+  subirZip(nombre: string, datos: Uint8Array): Promise<ArchivoAdjunto & { id: string }>;
+  /** El ZIP del pedido por su id. */
+  zipDelPedido(id: string): Promise<ArchivoAdjunto>;
   /** Las carpetas locales registradas. */
   carpetasLocales(): { repo: string; ruta: string }[];
   /** Registra una carpeta del PC; ErrorCarriles si no sirve. */
@@ -26,6 +30,17 @@ const PANTALLA = /^pantalla-\d{1,2}\.png$/;
 const CORRIDA = /^c-\d{1,6}$/;
 /** 10 MB por adjunto, más un byte para distinguir "justo 10 MB" de "más de 10 MB". */
 const MAX_ADJUNTO = 10 * 1024 * 1024 + 1;
+/** 100 MB por ZIP, más un byte. */
+const MAX_ZIP = 100 * 1024 * 1024 + 1;
+
+/** El nombre del archivo, que llega en x-nombre codificado como URI. */
+function nombreDe(cabecera: unknown) {
+  try {
+    return decodeURIComponent(String(cabecera ?? '')).trim();
+  } catch {
+    return '';
+  }
+}
 
 /** Qué está mal en la petición, dicho para Johan: el campo que falló, no siempre el texto. */
 function errorDePeticion(issues: { path: PropertyKey[]; message: string }[], cuerpo: unknown): string {
@@ -85,13 +100,32 @@ export function registrarRutasCarriles(api: FastifyInstance, carriles: RutasCarr
     }
   });
 
+  // El ZIP del proyecto llega igual que un adjunto, pero hasta 100 MB.
+  api.post('/api/zip', {
+    bodyLimit: MAX_ZIP,
+    errorHandler: (e, _req, reply) => {
+      if ((e as { code?: string }).code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ error: 'El ZIP pesa más de 100 MB, el máximo.' });
+      return reply.code((e as { statusCode?: number }).statusCode ?? 500).send({ error: 'No se pudo recibir el ZIP.' });
+    },
+  }, async (req, reply) => {
+    const nombre = nombreDe(req.headers['x-nombre']);
+    if (!nombre || nombre.length > 255 || !Buffer.isBuffer(req.body)) return reply.code(400).send({ error: 'Falta el ZIP o su nombre.' });
+    try {
+      return reply.code(201).send({ zip: await carriles.subirZip(nombre, new Uint8Array(req.body)) });
+    } catch (e) {
+      if (e instanceof ErrorCarriles) return reply.code(e.status).send({ error: e.message });
+      throw e;
+    }
+  });
+
   api.post('/api/peticiones', async (req, reply) => {
     const cuerpo = esquemaPeticion.safeParse(req.body);
     if (!cuerpo.success) return reply.code(400).send({ error: errorDePeticion(cuerpo.error.issues, req.body) });
     try {
-      const { adjuntos: ids, ...pedido } = cuerpo.data;
+      const { adjuntos: ids, zip: idZip, ...pedido } = cuerpo.data;
       const archivos = ids?.length ? await carriles.adjuntosDelPedido(ids) : [];
-      return reply.code(201).send(carriles.recibir({ ...pedido, ...(archivos.length ? { archivos } : {}) }));
+      const zip = idZip ? await carriles.zipDelPedido(idZip) : undefined;
+      return reply.code(201).send(carriles.recibir({ ...pedido, ...(archivos.length ? { archivos } : {}), ...(zip ? { zip } : {}) }));
     } catch (e) {
       if (e instanceof ErrorCarriles) return reply.code(e.status).send({ error: e.message });
       throw e;
