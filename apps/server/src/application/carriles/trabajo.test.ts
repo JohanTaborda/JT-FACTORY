@@ -309,13 +309,13 @@ describe('carril Ajuste de punta a punta', () => {
     expect(corrida(s).motivoEspera).toMatch(/GITHUB_TOKEN_AGENTES/);
   });
 
-  it('los carriles que aún no están conectados esperan después del brief, sin trabajar', async () => {
+  it('los carriles en pausa (Investigar y Campaña) esperan después del brief, sin trabajar', async () => {
     const otro: Carril = { ...AJUSTE, id: 'investigar', nombre: 'Investigar', pasos: AJUSTE.pasos.map((x) => ({ ...x, id: x.id.replace('aj-', 'in-') })) };
     const s = montar({ contenedor: ROJO_VERDE(), carril: otro, guion: { brief: () => BRIEF().replace('"carrilId":"ajuste"', '"carrilId":"investigar"') } });
     s.carriles.recibir({ ...pedido, carrilId: 'investigar' });
     await s.carriles.esperar();
     expect(corrida(s)).toMatchObject({ estado: 'en_cola', pasoActual: 1 });
-    expect(corrida(s).motivoEspera).toMatch(/El carril Investigar todavía no trabaja sus pasos/);
+    expect(corrida(s).motivoEspera).toMatch(/El carril Investigar está en pausa/);
     expect(llamadasDe(s, 'spec')).toHaveLength(0);
     expect(s.contenedor.ejecuciones).toHaveLength(0);
   });

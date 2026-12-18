@@ -73,6 +73,25 @@ function Corridas() {
   );
 }
 
+/** Tiempo de ciclo y pruebas en verde de los últimos 30 días; "—" sin corridas que los midan. */
+function RitmoTrabajo() {
+  const ciclo = useMundo((s) => s.metricas.tiempoCicloHoras);
+  const verde = useMundo((s) => s.metricas.pruebasVerdePrimera);
+  const dato = (titulo: string, valor: string, nota: string) => (
+    <div className="rounded-lg bg-white/5 px-3 py-2 ring-1 ring-white/8">
+      <p className="text-[11px] text-neutral-400">{titulo}</p>
+      <p className="text-[18px] leading-tight font-bold tabular-nums">{valor}</p>
+      <p className="text-[10.5px] leading-tight text-neutral-500">{nota}</p>
+    </div>
+  );
+  return (
+    <div className="mb-3 grid grid-cols-2 gap-2">
+      {dato('Tiempo de ciclo', ciclo === undefined ? '—' : `${ciclo} h`, 'Del pedido al PR listo, últimos 30 días.')}
+      {dato('Pruebas en verde', verde === undefined ? '—' : `${verde} %`, 'Corridas cuya suite pasa a la primera, 30 días.')}
+    </div>
+  );
+}
+
 function Prs({ fusionados }: { fusionados?: boolean }) {
   const prs = useMundo((s) => s.prs);
   const maxDias = useMundo((s) => s.alertas.prMaxDias);
@@ -322,7 +341,7 @@ function Fecha() {
 }
 
 const CONTENIDO: Record<Contador, () => ReactNode> = {
-  fecha: () => <Fecha />, curso: () => <Corridas />, prs: () => <Prs />, entregado: () => <Prs fusionados />,
+  fecha: () => <Fecha />, curso: () => <Corridas />, prs: () => <Prs />, entregado: () => <><RitmoTrabajo /><Prs fusionados /></>,
   errores: () => <Errores />, hallazgos: () => <Hallazgos />, uso: () => <Uso />, esperan: () => <Esperan />,
 };
 

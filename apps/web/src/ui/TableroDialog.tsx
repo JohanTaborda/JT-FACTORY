@@ -131,7 +131,7 @@ function Ritmo() {
       ))}
       <p className="pt-1 text-[11px] text-neutral-500">
         PRs fusionados por semana y tiempo de ciclo (de la petición al PR listo).
-        {DEMOSTRACION ? ' Datos de ejemplo que imitan los de GitHub.' : ' Los PRs salen de GitHub; el tiempo de ciclo llega con los carriles (fase 11).'}
+        {DEMOSTRACION ? ' Datos de ejemplo que imitan los de GitHub.' : ' Los PRs salen de GitHub; el tiempo de ciclo, de las corridas de los carriles con su PR listo.'}
       </p>
     </div>
   );

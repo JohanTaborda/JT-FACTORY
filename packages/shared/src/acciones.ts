@@ -39,16 +39,18 @@ export function opcionesDecision(d: Decision): OpcionDecision[] {
   return [...OPCIONES_PROPUESTA];
 }
 
-/** Una acción que todavía no se puede ejecutar: la fase en que llega y por qué. */
+/** Una acción que todavía no se puede ejecutar: por qué y, si tiene una, la fase en que llega. */
 export interface AccionPendiente {
-  fase: number;
+  fase?: number;
   motivo: string;
 }
 
+const SIN_CONECTAR: AccionPendiente = { motivo: 'Esta acción todavía no está conectada.' };
+
 /**
- * Fase en que llega una acción, o null si ya funciona. Fusionar un PR usa el token con permisos de
- * escritura de los agentes (fase 11); las acciones de los hallazgos llegan con Auditoría y Sentry
- * (fase 13); el resto mueve corridas y peticiones, que llegan con los carriles (fase 11).
+ * Por qué una acción todavía no funciona, o null si ya funciona. Las de los hallazgos llegan con
+ * Auditoría y Sentry (fase 13); las del carril Campaña esperan porque Johan lo dejó en pausa; las
+ * demás no tienen fase: solo "todavía no está conectada".
  */
 export function accionPendiente(tipo: TipoDecision, accion: AccionDecision): AccionPendiente | null {
   if (ACCIONES_CONECTADAS.includes(accion)) return null;
@@ -60,5 +62,6 @@ export function accionPendiente(tipo: TipoDecision, accion: AccionDecision): Acc
   if (tipo === 'hallazgo' || accion === 'abrir_correccion' || accion === 'descartar_hallazgo') {
     return { fase: 13, motivo: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' };
   }
-  return { fase: 11, motivo: 'Esta acción mueve corridas y peticiones, que llegan con los carriles en la fase 11.' };
+  if (tipo === 'aprobar_campana') return { motivo: 'El carril Campaña está en pausa por decisión de Johan.' };
+  return SIN_CONECTAR;
 }
