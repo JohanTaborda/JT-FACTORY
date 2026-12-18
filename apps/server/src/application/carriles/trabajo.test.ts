@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Carril, ConfigModelos, PullRequest } from '@jt/shared';
+import { decisionDeHallazgo } from '../../domain/auditoria';
+import type { Carril, ConfigModelos, PullRequest, Hallazgo } from '@jt/shared';
 import { ALERTAS, ids } from '../../../test/datos';
 import { AdjuntosFalsos, AlmacenMemoria, ArchivosFalsos, ContenedorFalso, ImportadorFalso, CopiasFalsas, IaFalsa, PrsFalsos, PublicadorMemoria, RelojFijo, StitchFalso } from '../../../test/dobles';
 import { crearMonitorGithub } from '../monitor-github';
@@ -791,6 +792,65 @@ function montarCO(o: Parameters<typeof montar>[0] = {}) {
   })(s.ia.responder.bind(s.ia));
   return s;
 }
+
+describe('Corrección desde un hallazgo de Auditoría', () => {
+  const hallazgo = (extra: Partial<Hallazgo> = {}): Hallazgo => ({
+    id: 'h-1', origen: 'auditoria', severidad: 'alta', titulo: 'El contador no se actualiza al vaciar', especialista: 'camila',
+    detalle: '## Qué pasa\nEl contador del carrito sigue en 3 después de vaciarlo.\n## Evidencia\nsrc/contador.ts:12', repo: 'JohanTaborda/tienda', archivo: 'src/contador.ts', linea: 12, estado: 'nuevo', fecha: '2026-12-15T09:00', ...extra,
+  });
+  const montarH = (h = hallazgo()) => {
+    const s = montarCO();
+    const d = decisionDeHallazgo(h, 'd-h', '2026-12-15T09:00');
+    s.almacen.guardar({ hallazgos: [h], decisiones: [d] });
+    return s;
+  };
+
+  it('Aprobar corrección arranca en la prueba de Brayan, con lo que documentó Martín, y termina en un PR', async () => {
+    const s = montarH();
+    expect(await s.despachar('d-h', 'corregir')).toEqual({ ok: true });
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(c).toMatchObject({ carrilId: 'correccion', hallazgoId: 'h-1', especialista: 'camila', repo: 'JohanTaborda/tienda', prNumero: 8 });
+    // Sin brief, sin documentar de nuevo y sin otra aprobación: Johan ya aprobó el hallazgo.
+    expect(c.registro!.map((r) => r.pasoId)).toEqual(['co-prueba', 'co-fix', 'co-suite', 'co-pr']);
+    expect(llamadasDe(s, 'hallazgo')).toHaveLength(0);
+    expect(s.ia.llamadas.filter((l) => l.uso === 'brief')).toHaveLength(0);
+    expect(llamadasDe(s, 'prueba-error')[0]!.mensaje).toContain('El contador del carrito sigue en 3');
+    const p = s.almacen.leerPeticion(c.peticionId!)!;
+    expect(p).toMatchObject({ carrilId: 'correccion', repo: 'JohanTaborda/tienda', texto: 'Corregir: El contador no se actualiza al vaciar' });
+    expect(s.almacen.leerHallazgos()[0]).toMatchObject({ estado: 'aprobado', corridaId: c.id });
+    expect(s.almacen.decisiones.find((d) => d.id === 'd-h')).toMatchObject({ estado: 'resuelta', resultado: expect.stringMatching(/corrida #1/) });
+    expect(s.publicador.ultimo('hallazgo.actualizado')?.hallazgo).toMatchObject({ estado: 'aprobado' });
+
+    // Al fusionar el PR, el hallazgo queda corregido.
+    s.carriles.alCambiarPrs([{ numero: 8, titulo: 't', repo: 'JohanTaborda/tienda', url: c.prUrl!, rama: c.rama!, corridaId: c.id, estado: 'fusionado', ci: 'verde', abierto: 'x' }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.almacen.leerHallazgos()[0]).toMatchObject({ estado: 'corregido', motivoCierre: expect.stringMatching(/PR #8/) });
+  });
+
+  it('si la corrida se cancela, el hallazgo vuelve a la bandeja', async () => {
+    const s = montarH();
+    await s.despachar('d-h', 'corregir');
+    await s.carriles.esperar();
+    const c = corrida(s);
+    s.carriles.alCambiarPrs([{ numero: 8, titulo: 't', repo: 'JohanTaborda/tienda', url: c.prUrl!, rama: c.rama!, corridaId: c.id, estado: 'cerrado', ci: 'verde', abierto: 'x' }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.almacen.leerHallazgos()[0]).toMatchObject({ estado: 'nuevo' });
+    expect(s.almacen.leerHallazgos()[0]!.corridaId).toBeUndefined();
+    expect(s.almacen.decisiones.filter((d) => d.tipo === 'hallazgo' && d.estado === 'pendiente')).toHaveLength(1);
+  });
+
+  it('Descartar cierra el hallazgo con el motivo; un repositorio fuera del seguimiento no arranca nada', async () => {
+    const s = montarH();
+    expect(await s.despachar('d-h', 'descartar', 'Es intencional.')).toEqual({ ok: true });
+    expect(s.almacen.leerHallazgos()[0]).toMatchObject({ estado: 'descartado', motivoCierre: 'Es intencional.' });
+    expect(s.almacen.corridas).toHaveLength(0);
+
+    const t = montarH(hallazgo({ repo: 'JohanTaborda/otro' }));
+    expect(await t.despachar('d-h', 'corregir')).toMatchObject({ ok: false, codigo: 'fallo', mensaje: expect.stringMatching(/no está en el seguimiento/) });
+    expect(t.almacen.leerHallazgos()[0]!.estado).toBe('nuevo');
+  });
+});
 
 describe('carril Corrección de punta a punta', () => {
   it('Martín documenta el error, Johan aprueba, Brayan lo reproduce, Camila lo corrige y Luisa abre el PR en bugfix/', async () => {

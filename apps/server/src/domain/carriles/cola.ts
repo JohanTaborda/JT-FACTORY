@@ -12,6 +12,8 @@ export interface ReglasCola {
   enPausa: boolean;
   /** Por qué el paso actual de una corrida todavía no se puede ejecutar; null si se puede. */
   pasoPendiente?: (c: Corrida) => string | null;
+  /** Lugares ocupados por trabajo que no es una corrida (la revisión de Auditoría). */
+  ocupadosFuera?: number;
 }
 
 export interface PlanCola {
@@ -24,6 +26,7 @@ export interface PlanCola {
 export const ESPERA_PAUSA = 'El uso del plan llegó al tope de la semana: los carriles siguen cuando se renueve el lunes.';
 const esperaTope = (c: Carril) => `${c.nombre} llegó a su tope de ${c.topeSemanal} corridas esta semana: sigue el lunes.`;
 const esperaLugar = (max: number) => `Ya hay ${max} corridas en curso: sigue cuando termine una.`;
+export const ESPERA_AUDITORIA = 'Martín está haciendo la revisión de Auditoría y ocupa un lugar: sigue cuando termine.';
 export const ESPERA_RETOMA = 'La fábrica se reinició a mitad del paso: se retoma desde ese paso.';
 
 export function planificarCola(corridas: Corrida[], ahora: string, reglas: ReglasCola): PlanCola {
@@ -45,7 +48,7 @@ export function planificarCola(corridas: Corrida[], ahora: string, reglas: Regla
     const carril = reglas.carriles.find((x) => x.id === c.carrilId);
     const cuentaNueva = !c.arranque || c.arranque < lunes;
     if (carril?.topeSemanal != null && cuentaNueva && (arrancadas.get(c.carrilId) ?? 0) >= carril.topeSemanal) { esperar(c, esperaTope(carril)); continue; }
-    if (enCurso >= reglas.maxEnCurso) { esperar(c, esperaLugar(reglas.maxEnCurso)); continue; }
+    if (enCurso + (reglas.ocupadosFuera ?? 0) >= reglas.maxEnCurso) { esperar(c, reglas.ocupadosFuera && enCurso < reglas.maxEnCurso ? ESPERA_AUDITORIA : esperaLugar(reglas.maxEnCurso)); continue; }
     plan.iniciar.push(c.id);
     enCurso++;
     if (cuentaNueva) arrancadas.set(c.carrilId, (arrancadas.get(c.carrilId) ?? 0) + 1);
