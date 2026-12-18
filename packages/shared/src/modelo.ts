@@ -225,6 +225,8 @@ export interface Peticion {
   texto: string;
   modo: 'nuevo' | 'ajuste';       // crear algo nuevo o ajustar una aplicación existente
   archivos: ArchivoAdjunto[];
+  /** El ZIP del proyecto, que se importa al repositorio vacío antes del brief. */
+  zip?: ArchivoAdjunto;
   repo?: string;                  // repositorio de GitHub a ajustar (dueño/nombre)
   carrilId: CarrilId;
   brief?: Brief;                  // el prompt que arma Juan para el área encargada
@@ -344,6 +346,12 @@ export interface Corrida {
   especialistas?: string[];
   /** El PR que escribió Luisa, guardado antes de pedirlo a GitHub: si GitHub falla, el reintento no la llama de nuevo. */
   prBorrador?: { titulo: string; cuerpo: string };
+  /** El PR que importa el ZIP del proyecto: la corrida espera su fusión antes del brief. */
+  importacion?: { prNumero: number; prUrl: string; rama: string };
+  /** El ZIP ya se importó (su PR se fusionó). */
+  importada?: boolean;
+  /** Carpeta local: la rama que la corrida dejó en el repositorio de Johan y su último commit. */
+  ramaLocal?: { rama: string; sha: string };
   /** Lo que pidió Johan con "Pedir cambios" en su aprobación; lo leen los pasos que se repiten. */
   cambiosPedidos?: string;
 }

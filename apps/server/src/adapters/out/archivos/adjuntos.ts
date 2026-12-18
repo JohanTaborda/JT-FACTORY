@@ -33,6 +33,11 @@ export function crearAdjuntos(base: string): PuertoAdjuntos {
       return { id, nombre: d.nombre, tipo: d.tipo, tamano: d.tamano };
     },
 
+    async datos(id) {
+      if (!ID.test(id) || !existsSync(join(carpeta(id), 'archivo'))) return null;
+      return new Uint8Array(await readFile(join(carpeta(id), 'archivo')));
+    },
+
     async copiarALaCopia(adjuntos, carpetaCopia) {
       const destino = join(carpetaCopia, ADJUNTOS_EN_COPIA);
       await mkdir(destino, { recursive: true });

@@ -404,23 +404,43 @@ export interface PedidoNuevo {
   repo?: string;
   zip?: ArchivoAdjunto;
   archivos: ArchivoAdjunto[];
+  /** Con el servidor: el ZIP del proyecto, que se sube antes del pedido. */
+  subirZip?: File;
   /** Con el servidor: los archivos de apoyo, que se suben antes del pedido. */
   subir?: File[];
   /** "Revisar brief antes de enviar": el brief queda en revisión para editarlo. */
   revisar: boolean;
 }
 
-/** Sube un adjunto crudo (POST /api/adjuntos) y devuelve su id, o el motivo si no se aceptó. */
-async function subirAdjunto(archivo: File): Promise<{ id: string } | { error: string }> {
+/** Registra una carpeta del PC como repositorio (POST /api/carpetas-locales): su id "local:<nombre>" o el motivo. */
+export async function agregarCarpetaLocal(ruta: string): Promise<{ repo: string } | { error: string }> {
   try {
-    const r = await fetch('/api/adjuntos', {
+    const r = await fetch('/api/carpetas-locales', {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ruta }),
+    });
+    if (r.status === 401) { s().setSesion('requerida'); return { error: 'Tu sesión venció.' }; }
+    const datos = (await r.json().catch(() => null)) as { carpeta?: { repo: string }; error?: string } | null;
+    if (!r.ok || !datos?.carpeta) return { error: datos?.error ?? 'No se pudo registrar la carpeta.' };
+    const repos = s().repos;
+    if (!repos.includes(datos.carpeta.repo)) useMundo.setState({ repos: [...repos, datos.carpeta.repo] });
+    return { repo: datos.carpeta.repo };
+  } catch {
+    return { error: 'El servidor no responde.' };
+  }
+}
+
+/** Sube un adjunto (POST /api/adjuntos) o el ZIP (POST /api/zip) en crudo; devuelve su id, o el motivo si no se aceptó. */
+async function subirAdjunto(archivo: File, ruta: 'adjuntos' | 'zip' = 'adjuntos'): Promise<{ id: string } | { error: string }> {
+  try {
+    const r = await fetch(`/api/${ruta}`, {
       method: 'POST', credentials: 'same-origin', body: archivo,
       headers: { 'content-type': 'application/octet-stream', 'x-nombre': encodeURIComponent(archivo.name) },
     });
     if (r.status === 401) { s().setSesion('requerida'); return { error: 'Tu sesión venció.' }; }
-    const datos = (await r.json().catch(() => null)) as { adjunto?: { id: string }; error?: string } | null;
-    if (!r.ok || !datos?.adjunto) return { error: datos?.error ?? `No se pudo subir «${archivo.name}».` };
-    return { id: datos.adjunto.id };
+    const datos = (await r.json().catch(() => null)) as { adjunto?: { id: string }; zip?: { id: string }; error?: string } | null;
+    const subido = datos?.adjunto ?? datos?.zip;
+    if (!r.ok || !subido) return { error: datos?.error ?? `No se pudo subir «${archivo.name}».` };
+    return { id: subido.id };
   } catch {
     return { error: 'El servidor no responde.' };
   }
@@ -445,11 +465,18 @@ export async function enviarPedido(pedido: PedidoNuevo): Promise<{ id: string } 
     if ('error' in a) return a;
     adjuntos.push(a.id);
   }
+  // El ZIP del proyecto también se sube antes (hasta 100 MB); el servidor lo revisa entero.
+  let zip: string | undefined;
+  if (pedido.subirZip) {
+    const z = await subirAdjunto(pedido.subirZip, 'zip');
+    if ('error' in z) return z;
+    zip = z.id;
+  }
   // Juan arma el brief en el servidor; la petición, la corrida y la tarjeta llegan por WebSocket.
   const r = await enviarJson<{ peticion: Peticion; corrida: Corrida }>('/api/peticiones', {
     texto: pedido.texto.trim(), modo: pedido.modo, revisar: pedido.revisar,
     ...(pedido.elegido ? { carrilId: pedido.carrilId } : {}), ...(pedido.repo ? { repo: pedido.repo } : {}),
-    ...(adjuntos.length ? { adjuntos } : {}),
+    ...(adjuntos.length ? { adjuntos } : {}), ...(zip ? { zip } : {}),
   });
   if (!r.ok) return { error: r.error };
   emitir({ tipo: 'peticion.actualizada', peticion: r.datos.peticion });

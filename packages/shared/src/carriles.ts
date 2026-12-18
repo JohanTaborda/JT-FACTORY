@@ -30,5 +30,14 @@ const ACCION: Record<string, string> = {
 
 export const accionDePaso = (pasoId: string) => ACCION[pasoId.split('-').slice(1).join('-')] ?? pasoId;
 
+/** Un repositorio de una carpeta del PC de Johan (parte 5c de la fase 11): "local:<nombre>". */
+export const esRepoLocal = (repo?: string | null): boolean => !!repo?.startsWith('local:');
+
+/** El nombre corto: "tienda" para "JohanTaborda/tienda" y "mi-app" para "local:mi-app". */
+export const nombreDeRepo = (repo: string) => (esRepoLocal(repo) ? repo.slice('local:'.length) : repo.split('/')[1] ?? repo);
+
+/** Cómo se muestra un repositorio: "JohanTaborda/tienda" o "mi-app (carpeta local)". */
+export const etiquetaRepo = (repo: string) => (esRepoLocal(repo) ? `${nombreDeRepo(repo)} (carpeta local)` : repo);
+
 /** Número de una corrida a partir de su id ("c-12" → 12). */
 export const numeroDeCorrida = (id: string) => Number(id.replace(/^c-/, '')) || 0;

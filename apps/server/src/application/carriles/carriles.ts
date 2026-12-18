@@ -3,13 +3,15 @@
 // brief. Si Juan tiene preguntas (o Johan pidió revisar el brief), la corrida espera a Johan. Cuando
 // el brief sale, las áreas trabajan sus pasos (trabajo.ts) hasta el PR, y Johan decide si se fusiona.
 import type { AccionDecision, ArchivoAdjunto, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
-import { AREA_CARRIL, carrilActivo, esquemaBriefIA, numeroDeCorrida } from '@jt/shared';
+import { AREA_CARRIL, carrilActivo, esRepoLocal, esquemaBriefIA, nombreDeRepo, numeroDeCorrida } from '@jt/shared';
 import { briefDeJuan, pedidoBrief, perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { planificarCola, retomarCorridas, siguienteIdCorrida } from '../../domain/carriles/cola';
 import { rutaDeCorrida, tipoDePaso } from '../../domain/carriles/pasos';
 import { rutaElegida } from '../../domain/carriles/ruta';
 import { nombreSeguro, problemaDeAdjuntos, seccionAdjuntos, tipoDeAdjunto } from '../../domain/carriles/adjuntos';
 import type { PuertoAdjuntos } from '../../ports/adjuntos';
+import type { PuertoImportador } from '../../ports/importador';
+import { cuerpoImportacion, LIMITES_ZIP, planImportacion, repoVacio, tituloImportacion } from '../../domain/carriles/zip';
 import type { PrRemoto } from '../../domain/office/engine';
 import type { PuertoContenedor } from '../../ports/contenedor';
 import type { PuertoPrs } from '../../ports/git';
@@ -20,7 +22,7 @@ import type { PuertoCopias } from '../../ports/copias';
 import type { PuertoStitch } from '../../ports/stitch';
 import type { PuertoArchivosCorrida } from '../../ports/archivos-corrida';
 import { ErrorAccesoIA, type LlamadaIA, type PuertoIA } from '../../ports/modelo-ia';
-import { contadores, estadoContadores } from '../consultar-metricas';
+import { AJUSTE_LOCALES, contadores, estadoContadores } from '../consultar-metricas';
 import type { DepsOficina } from '../dependencias';
 import type { Efecto } from '../despachar-decision';
 import { crearRegistrarConsumo } from '../ia/consumo';
@@ -39,6 +41,7 @@ const EDAD_ADJUNTO_HUERFANO_MS = 24 * 60 * 60 * 1000;
 /** Cuántas corridas cerradas se leen para el id siguiente y la cola. */
 const CERRADAS = 50;
 export const ESPERA_FUSION = 'Espera a que fusiones o cierres su PR.';
+export const ESPERA_FUSION_LOCAL = 'Espera a que fusiones su rama en develop, en tu carpeta local.';
 /** Carriles cuyos pasos ya trabajan; los demás esperan después del brief (llegan en la parte 3). */
 const CARRILES_CONECTADOS: readonly string[] = ['ajuste', 'nueva_funcion', 'correccion'];
 /** Carriles que cambian código: necesitan un repositorio. */
@@ -92,9 +95,13 @@ export interface DepsCarriles extends DepsOficina {
   antesDeLimpiar?: (corridaId: string) => Promise<void>;
   /** Los adjuntos de las peticiones, guardados en la fábrica (data/corridas/adjuntos); null o ausente: no se aceptan. */
   adjuntos?: PuertoAdjuntos | null;
+  /** Lee y extrae el ZIP de un proyecto (parte 5c). */
+  importador?: PuertoImportador | null;
 }
 
 export interface PedidoOficina {
+  /** El ZIP del proyecto ya subido (zipDelPedido). */
+  zip?: ArchivoAdjunto;
   texto: string;
   modo: Peticion['modo'];
   carrilId?: CarrilId;
@@ -118,6 +125,8 @@ export function crearCarriles(deps: DepsCarriles) {
   const nombres = Object.fromEntries(Object.entries(personajes).map(([id, p]) => [id, p.nombre]));
   const carrilDe = (id: CarrilId) => carriles.find((c) => c.id === id);
   const seguidos = () => almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? [];
+  /** Las carpetas locales registradas: "local:<nombre>" → ruta en el PC. */
+  const locales = () => almacen.leerAjuste<Record<string, string>>(AJUSTE_LOCALES) ?? {};
   const num = (c: Pick<Corrida, 'id'>) => `#${numeroDeCorrida(c.id)}`;
 
   const publicarMetricas = () => publicador.publicar({ tipo: 'metricas.actualizadas', ...contadores(almacen, reloj.ahora(), alertas) });
@@ -148,9 +157,9 @@ export function crearCarriles(deps: DepsCarriles) {
     if (c.pasoActual >= 1) {
       if (!CARRILES_CONECTADOS.includes(c.carrilId)) return carrilEnParte3(carriles.find((x) => x.id === c.carrilId)?.nombre ?? c.carrilId);
       const tipo = trabajo.pasoDe(c).paso ? tipoDePaso(trabajo.pasoDe(c).paso!) : null;
-      if (tipo === 'fusion') return ESPERA_FUSION;
+      if (tipo === 'fusion') return esRepoLocal(c.repo) ? ESPERA_FUSION_LOCAL : ESPERA_FUSION;
       if (!deps.contenedor && c.repo) return SIN_DOCKER;
-      if (tipo === 'pr' && !deps.prs) return SIN_TOKEN_AGENTES;
+      if (tipo === 'pr' && !deps.prs && !esRepoLocal(c.repo)) return SIN_TOKEN_AGENTES;
     }
     const d = monitor.disponible();
     if (!d.ok) return d.motivo;
@@ -227,6 +236,17 @@ export function crearCarriles(deps: DepsCarriles) {
         }
       }
 
+      // Con ZIP: primero se importa al repositorio vacío por PR; el brief espera esa fusión.
+      if (p.zip && !c.importada) {
+        if (!repositorio?.clonado) throw new Error(`No se pudo clonar ${repo} para importar el ZIP.`);
+        const problema = await importarZip(c, p, carpeta);
+        if (problema) {
+          guardarCorrida({ ...c, estado: 'fallida', error: problema, fin: reloj.ahora() }, {}, 'corrida.fallida');
+          hito('gerencia', `Corrida ${num(c)}: ${problema}`, 'IMPORTANTE');
+        }
+        return;
+      }
+
       // Los adjuntos de Johan van a la copia (.fabrica/adjuntos); si no se pueden copiar, Juan lo sabe.
       let adjuntos: string | undefined;
       if (p.archivos.length) {
@@ -298,6 +318,55 @@ export function crearCarriles(deps: DepsCarriles) {
     }
   }
 
+  /**
+   * Importa el ZIP de la petición: lo que permite el plan va a una rama nueva desde develop, en un
+   * commit, y la fábrica abre el PR de importación. Devuelve el motivo si no se puede importar (un
+   * repositorio con código o un ZIP que no sirve); los fallos de red o de GitHub se reintentan.
+   */
+  async function importarZip(c: Corrida, p: Peticion, carpeta: string): Promise<string | null> {
+    const zip = p.zip!;
+    if (!deps.importador || !deps.adjuntos || !deps.prs || !copias) return 'Para importar un ZIP falta GITHUB_TOKEN_AGENTES en el .env.';
+    const datos = await deps.adjuntos.datos(zip.id ?? '');
+    if (!datos) return `El ZIP «${zip.nombre}» ya no está en la fábrica: vuelve a pedirlo con el ZIP.`;
+    const raiz = await deps.importador.raiz(carpeta);
+    if (!repoVacio(raiz)) return `El repositorio ${c.repo} no está vacío: el ZIP solo se importa en un repositorio recién creado (con README y develop).`;
+    const { entradas, enlaces } = deps.importador.leer(datos);
+    const plan = planImportacion(entradas, enlaces);
+    if ('error' in plan) return plan.error;
+    const rama = `feature/corrida-${numeroDeCorrida(c.id)}-importar`;
+    const titulo = tituloImportacion(zip.nombre);
+    await copias.rama(carpeta, rama);
+    await deps.importador.extraer(datos, plan, carpeta);
+    await copias.guardar(carpeta, `${titulo}\n\n${plan.incluir.length} archivos; ${plan.excluidos.length} quedaron fuera.`);
+    await copias.subir(carpeta, rama);
+    const pr = await deps.prs.crear({ repo: c.repo!, rama, base: 'develop', titulo, cuerpo: cuerpoImportacion(zip.nombre, numeroDeCorrida(c.id), plan) });
+    deps.sincronizar?.();
+    guardarCorrida({
+      ...c, carpeta, rama, estado: 'esperando_aprobacion', intentosPaso: 0, error: undefined,
+      importacion: { prNumero: pr.numero, prUrl: pr.url, rama }, motivoEspera: `Esperando que fusiones la importación (PR #${pr.numero}).`,
+    }, {}, 'corrida.importacion');
+    hito('gerencia', `La corrida ${num(c)} abrió el PR #${pr.numero} para importar «${zip.nombre}» (${plan.excluidos.length} archivos quedaron fuera). Al fusionarlo, sigue el brief.`, 'IMPORTANTE');
+    return null;
+  }
+
+  /** El PR de importación cambió: fusionado, la corrida sigue con el brief; cerrado, queda cancelada. */
+  function alCambiarImportacion(c: Corrida, pr: PullRequest) {
+    if (pr.estado === 'fusionado') {
+      // La copia quedó en la rama de importación: se borra y el brief vuelve a clonar develop.
+      const carpeta = c.carpeta;
+      guardarCorrida({ ...c, importada: true, estado: 'en_cola', rama: undefined, motivoEspera: undefined }, {}, 'corrida.importada');
+      hito('gerencia', `Se fusionó la importación de la corrida ${num(c)}: Juan arma el brief.`);
+      void (async () => {
+        if (carpeta && copias) await copias.borrar(carpeta).catch(() => {});
+        bombear();
+      })();
+    } else if (pr.estado === 'cerrado') {
+      guardarCorrida({ ...c, estado: 'cancelada', fin: reloj.ahora(), motivoEspera: undefined }, {}, 'corrida.cancelada');
+      hito('gerencia', `La corrida ${num(c)} se cerró: su PR de importación #${pr.numero} se cerró sin fusionar.`);
+      void cerrarCorrida(c, false, pr);
+    }
+  }
+
   /** Revisa la cola: arranca lo que puede y anota por qué esperan las demás. */
   function bombear() {
     const ahora = reloj.ahora();
@@ -325,8 +394,10 @@ export function crearCarriles(deps: DepsCarriles) {
   /** Borra la copia y el volumen de node_modules de una corrida cerrada. */
   /** Borra la copia y el volumen de una corrida cerrada; si la copia está en uso, se reintenta al arrancar. */
   /** Los ids de los adjuntos de la petición de una corrida. */
-  const idsDeAdjuntos = (c: Corrida) =>
-    (c.peticionId ? almacen.leerPeticion(c.peticionId)?.archivos ?? [] : []).flatMap((a) => (a.id ? [a.id] : []));
+  const idsDeAdjuntos = (c: Corrida) => {
+    const p = c.peticionId ? almacen.leerPeticion(c.peticionId) : null;
+    return [...(p?.archivos ?? []), ...(p?.zip ? [p.zip] : [])].flatMap((a) => (a.id ? [a.id] : []));
+  };
 
   async function limpiar(c: Corrida) {
     // La vista previa de la corrida usa su copia y su volumen: se detiene antes de borrarlos.
@@ -346,15 +417,24 @@ export function crearCarriles(deps: DepsCarriles) {
   }
 
   /** Después de fusionar o cerrar el PR: limpieza, carpeta proyecto al día o rama borrada. */
-  async function cerrarCorrida(c: Corrida, fusionado: boolean, pr: PullRequest) {
+  async function cerrarCorrida(c: Corrida, fusionado: boolean, pr?: PullRequest) {
     await limpiar(c);
     if (fusionado && c.repo && copias) {
       const r = await copias.actualizarProyecto(c.repo).catch((e) => e instanceof Error ? e : new Error(String(e)));
-      const nombreRepo = c.repo.split('/')[1];
+      const nombreRepo = nombreDeRepo(c.repo);
       if (r === 'sucio') hito('gerencia', `La carpeta proyecto de ${nombreRepo} tiene cambios tuyos o está en otra rama: no se actualizó.`);
       else if (r instanceof Error) hito('gerencia', `No se pudo actualizar la carpeta proyecto de ${nombreRepo}: ${r.message}`);
     }
-    if (!fusionado && c.repo && deps.prs) await deps.prs.borrarRama(c.repo, pr.rama).catch(() => {});
+    if (!fusionado && pr && c.repo && deps.prs) await deps.prs.borrarRama(c.repo, pr.rama).catch(() => {});
+  }
+
+  /** Cierra las tarjetas pendientes de una corrida porque su condición desapareció (con el motivo). */
+  function cerrarTarjetas(corridaId: string, resultado: string) {
+    const ahora = reloj.ahora();
+    for (const d of almacen.leerDecisiones().filter((x) => x.estado === 'pendiente' && x.corridaId === corridaId)) {
+      almacen.guardar({ decisiones: [{ ...d, estado: 'cerrada', resueltaEn: ahora, resultado }] });
+      publicador.publicar({ tipo: 'decision.resuelta', id: d.id, estado: 'cerrada', resultado, resueltaEn: ahora });
+    }
   }
 
   /** El brief sale con los cambios de Johan (respuestas o prompt editado). */
@@ -380,8 +460,8 @@ export function crearCarriles(deps: DepsCarriles) {
   }
 
   return {
-    /** Los repositorios para elegir en "Pedirle algo": los que sigue la fábrica. */
-    repos: seguidos,
+    /** Los repositorios para elegir en "Pedirle algo": los que sigue la fábrica y las carpetas locales. */
+    repos: () => [...seguidos(), ...Object.keys(locales())],
 
     /** Una imagen del diseño de Carolina, guardada en la fábrica. */
     pantalla: async (corridaId: string, archivo: string) => (deps.archivos ? deps.archivos.leer(corridaId, archivo) : null),
@@ -399,6 +479,31 @@ export function crearCarriles(deps: DepsCarriles) {
       if (!tipo) throw new ErrorCarriles(`«${limpio}» no se puede adjuntar: solo imágenes (PNG, JPG, GIF, WebP), PDF y texto (txt, md, csv, json, log…).`, 415);
       const adjunto = { nombre: limpio, tipo, tamano: datos.length };
       return { id: await deps.adjuntos.guardar(adjunto, datos), ...adjunto };
+    },
+
+    /** El ZIP del proyecto, subido antes del pedido: se revisa entero (rutas, enlaces y tamaño) antes de guardarlo. */
+    async subirZip(nombre: string, datos: Uint8Array): Promise<ArchivoAdjunto & { id: string }> {
+      if (!deps.adjuntos || !deps.importador) throw new ErrorCarriles('La fábrica no tiene dónde guardar el ZIP.', 503);
+      const limpio = nombreSeguro(nombre, []);
+      if (!/\.zip$/i.test(limpio)) throw new ErrorCarriles(`«${limpio}» no es un .zip.`, 415);
+      if (datos.length > LIMITES_ZIP.maxZip) throw new ErrorCarriles('El ZIP pesa más de 100 MB, el máximo.', 413);
+      let leido: ReturnType<PuertoImportador['leer']>;
+      try {
+        leido = deps.importador.leer(datos);
+      } catch (e) {
+        throw new ErrorCarriles(e instanceof Error ? e.message : String(e));
+      }
+      const plan = planImportacion(leido.entradas, leido.enlaces);
+      if ('error' in plan) throw new ErrorCarriles(plan.error);
+      const adjunto = { nombre: limpio, tipo: 'application/zip', tamano: datos.length };
+      return { id: await deps.adjuntos.guardar(adjunto, datos), ...adjunto };
+    },
+
+    /** El ZIP del pedido por su id. */
+    async zipDelPedido(id: string): Promise<ArchivoAdjunto> {
+      const a = deps.adjuntos ? await deps.adjuntos.leer(id) : null;
+      if (!a || a.tipo !== 'application/zip') throw new ErrorCarriles('El ZIP ya no está en la fábrica: vuelve a adjuntarlo.', 400);
+      return a;
     },
 
     /** Los adjuntos del pedido por su id: que existan, que quepan y con nombres sin repetir. */
@@ -422,9 +527,13 @@ export function crearCarriles(deps: DepsCarriles) {
       if (!texto) throw new ErrorCarriles('Escribe qué necesitas.');
       let repo = pedido.repo;
       if (repo) {
-        repo = seguidos().find((r) => r.toLowerCase() === repo!.toLowerCase());
+        repo = [...seguidos(), ...Object.keys(locales())].find((r) => r.toLowerCase() === repo!.toLowerCase());
         if (!repo) throw new ErrorCarriles(`El repositorio ${pedido.repo} no está en el seguimiento de la fábrica.`);
         if (!copias) throw new ErrorCarriles('Falta CORRIDAS_DIR en el .env: la fábrica no tiene dónde clonar el repositorio.', 503);
+      }
+      if (pedido.zip) {
+        if (!repo || esRepoLocal(repo)) throw new ErrorCarriles('El ZIP se importa a un repositorio de GitHub vacío (con README y develop): elígelo en la lista.');
+        if (!deps.prs || !deps.importador) throw new ErrorCarriles('Para importar un ZIP falta GITHUB_TOKEN_AGENTES en el .env.', 503);
       }
       const carrilId = pedido.carrilId ?? (pedido.modo === 'ajuste' ? 'ajuste' : 'nueva_funcion');
       const carril = carriles.find((x) => x.id === carrilId);
@@ -435,7 +544,7 @@ export function crearCarriles(deps: DepsCarriles) {
       }
       const ahora = reloj.ahora();
       const peticion: Peticion = {
-        id: `p-${nuevoId()}`, texto, modo: pedido.modo, archivos: pedido.archivos ?? [], ...(repo ? { repo } : {}), carrilId, areaDestinoId: AREA_CARRIL[carrilId],
+        id: `p-${nuevoId()}`, texto, modo: pedido.modo, archivos: pedido.archivos ?? [], ...(pedido.zip ? { zip: pedido.zip } : {}), ...(repo ? { repo } : {}), carrilId, areaDestinoId: AREA_CARRIL[carrilId],
         estado: 'recibida', fecha: ahora, carrilElegido: !!pedido.carrilId, revisar: pedido.revisar,
       };
       const corrida: Corrida = {
@@ -550,6 +659,13 @@ export function crearCarriles(deps: DepsCarriles) {
           guardarCorrida({ ...c, estado: 'cancelada', fin: reloj.ahora(), motivoEspera: undefined }, {}, 'corrida.cancelada');
           hito('gerencia', `Johan canceló la corrida ${num(c)}.`);
           void limpiar(c);
+          // Carpeta local: se borra la rama que entregó la corrida, solo si Johan no la fusionó.
+          if (copias && c.repo && esRepoLocal(c.repo) && c.ramaLocal) {
+            const { rama, sha } = c.ramaLocal;
+            void copias.estadoRamaLocal(c.repo, rama, sha)
+              .then((estado) => (estado === 'abierta' ? copias.borrarRamaLocal(c.repo!, rama) : undefined))
+              .catch((e) => hito('gerencia', `No se pudo borrar la rama ${rama} de tu carpeta: ${e instanceof Error ? e.message : String(e)}`));
+          }
           publicarMetricas();
         }
         return { estado: 'resuelta' as const, resultado: 'Corrida cancelada.' };
@@ -576,6 +692,8 @@ export function crearCarriles(deps: DepsCarriles) {
         if (!pr.corridaId) continue;
         const c = almacen.leerCorridas(CERRADAS).find((x) => x.id === pr.corridaId);
         if (!c || c.estado === 'terminada' || c.estado === 'cancelada' || c.estado === 'fallida') continue;
+        if (c.importacion && !c.importada && pr.numero === c.importacion.prNumero) { alCambiarImportacion(c, pr); continue; }
+        if (c.importacion && pr.numero === c.importacion.prNumero) continue;
         const ci = pr.ci === 'verde' || pr.ci === 'rojo' || pr.ci === 'pendiente' ? pr.ci : c.ci;
         const base = { ...c, prUrl: pr.url, prNumero: pr.numero, ci };
         // Abierto (o con cambios pedidos): solo se actualiza el CI y el enlace del PR.
@@ -605,6 +723,56 @@ export function crearCarriles(deps: DepsCarriles) {
         void deps.adjuntos.borrarHuerfanos(abiertas.flatMap(idsDeAdjuntos), EDAD_ADJUNTO_HUERFANO_MS).catch(() => {});
       }
       bombear();
+    },
+
+    /** Las carpetas locales registradas, para elegirlas en «Pedirle algo» y verlas en Proyectos. */
+    carpetasLocales: () => Object.entries(locales()).map(([repo, ruta]) => ({ repo, ruta })),
+
+    /**
+     * Registra una carpeta del PC como repositorio de la fábrica ("local:<nombre>"). Debe ser la raíz de
+     * un repositorio Git con develop, fuera de CORRIDAS_DIR. La misma ruta devuelve el mismo registro.
+     */
+    async agregarCarpetaLocal(ruta: string) {
+      if (!copias) throw new ErrorCarriles('Falta CORRIDAS_DIR en el .env: la fábrica no tiene dónde clonar la carpeta.', 503);
+      const limpia = ruta.trim().replace(/^"(.*)"$/, '$1').replace(/[\\/]+$/, '');
+      if (!limpia) throw new ErrorCarriles('Escribe la ruta de la carpeta.');
+      const actuales = locales();
+      const ya = Object.entries(actuales).find(([, r]) => r.toLowerCase() === limpia.toLowerCase());
+      if (ya) return { repo: ya[0], ruta: ya[1] };
+      let nombre: string;
+      try {
+        nombre = await copias.validarLocal(limpia);
+      } catch (e) {
+        throw new ErrorCarriles(e instanceof Error ? e.message : String(e));
+      }
+      let repo = `local:${nombre}`;
+      for (let n = 2; actuales[repo]; n++) repo = `local:${nombre}-${n}`;
+      almacen.guardar({ ajustes: { [AJUSTE_LOCALES]: { ...actuales, [repo]: limpia } } });
+      hito('gerencia', `Carpeta local ${nombreDeRepo(repo)} registrada: ${limpia}.`);
+      publicarMetricas();
+      return { repo, ruta: limpia };
+    },
+
+    /**
+     * Cada 5 minutos: si Johan ya fusionó en develop la rama que entregó una corrida de carpeta local,
+     * la corrida termina y su carpeta proyecto se pone al día; si la borró sin fusionar, queda cancelada.
+     */
+    async revisarRamasLocales() {
+      if (!copias) return;
+      const abiertas = almacen.leerCorridas(CERRADAS)
+        .filter((c) => c.repo && esRepoLocal(c.repo) && c.ramaLocal && c.estado !== 'terminada' && c.estado !== 'cancelada' && c.estado !== 'fallida');
+      for (const c of abiertas) {
+        const estado = await copias.estadoRamaLocal(c.repo!, c.ramaLocal!.rama, c.ramaLocal!.sha).catch(() => 'abierta' as const);
+        if (estado === 'abierta') continue;
+        const fusionada = estado === 'fusionada';
+        guardarCorrida({ ...c, estado: fusionada ? 'terminada' : 'cancelada', fin: reloj.ahora(), motivoEspera: undefined }, {}, fusionada ? 'corrida.terminada' : 'corrida.cancelada');
+        cerrarTarjetas(c.id, fusionada ? 'Fusionaste la rama en develop.' : 'Borraste la rama sin fusionarla.');
+        hito('gerencia', fusionada
+          ? `La corrida ${num(c)} terminó: fusionaste su rama ${c.ramaLocal!.rama} en develop.`
+          : `La corrida ${num(c)} se cerró: borraste su rama ${c.ramaLocal!.rama} sin fusionarla.`);
+        await cerrarCorrida(c, fusionada);
+      }
+      if (abiertas.length) publicarMetricas();
     },
 
     /** Revisa la cola (cada minuto: el plan se renueva, cambia la semana o vuelve el token). */

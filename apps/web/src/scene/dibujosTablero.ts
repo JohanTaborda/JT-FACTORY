@@ -2,7 +2,7 @@
 // Producto y Diseño, de Calidad y de RevOps a partir de las corridas, diagrama de arquitectura,
 // ritmo de entregas y costos de la fábrica. Todo sale de datos reales (en la Etapa A, de ejemplo).
 import type { Corrida, EstadoVistaPrevia, Hallazgo, Peticion, ProyectoLocal, PullRequest, SemanaEntregas } from '@jt/shared';
-import { ahora, lunesDe } from '@jt/shared';
+import { ahora, lunesDe, nombreDeRepo } from '@jt/shared';
 import { nombrePaso, numeroCorrida, pasoDe, rutaDe } from '@/carriles';
 import { recortar, rectRedondo, textoAjustado } from './lienzo';
 
@@ -138,7 +138,7 @@ const ETIQUETA_VISTA: Record<EstadoVistaPrevia['estado'], string> = {
 /** Las filas de la pantalla de Proyectos: cada proyecto con su estado, y el abierto resaltado. */
 export function filasProyectos(proyectos: ProyectoLocal[], vista: EstadoVistaPrevia) {
   return proyectos.map((p) => {
-    const nombre = p.repo.split('/')[1] ?? p.repo;
+    const nombre = nombreDeRepo(p.repo);
     const activo = p.id === vista.proyectoId && vista.estado !== 'apagada';
     const etiqueta = activo ? ETIQUETA_VISTA[vista.estado]
       : p.tipo === 'corrida' ? 'Por revisar'

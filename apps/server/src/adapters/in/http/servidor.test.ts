@@ -314,6 +314,16 @@ describe('rutas de los carriles', () => {
       if (ids.includes('a-9999999999999999')) throw new ErrorCarriles('Un adjunto ya no está en la fábrica: vuelve a adjuntarlo.');
       return ids.map((id) => ({ id, nombre: 'captura.png', tipo: 'image/png', tamano: 3 }));
     },
+    subirZip: async (nombre, datos) => {
+      if (!nombre.endsWith('.zip')) throw new ErrorCarriles(`«${nombre}» no es un .zip.`, 415);
+      return { id: 'a-00000000000000z1', nombre, tipo: 'application/zip', tamano: datos.length };
+    },
+    zipDelPedido: async (id) => ({ id, nombre: 'mi-app.zip', tipo: 'application/zip', tamano: 4 }),
+    carpetasLocales: () => [{ repo: 'local:mi-app', ruta: 'C:/proyectos/mi-app' }],
+    agregarCarpetaLocal: async (ruta) => {
+      if (ruta.includes('sin-git')) throw new ErrorCarriles('La carpeta no es un repositorio Git.');
+      return { repo: 'local:mi-app', ruta };
+    },
   };
 
   it('POST /api/adjuntos recibe el archivo crudo con su nombre, con sesión', async () => {
@@ -341,6 +351,36 @@ describe('rutas de los carriles', () => {
     expect(pedidos.at(-1)).toEqual({ texto: 'Mira la captura', modo: 'ajuste', repo: 'johan/tienda', revisar: false, archivos: [{ id: 'a-0000000000000001', nombre: 'captura.png', tipo: 'image/png', tamano: 3 }] });
     const vieja = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'x', modo: 'ajuste', repo: 'johan/tienda', adjuntos: ['a-9999999999999999'] } });
     expect([vieja.statusCode, vieja.json().error]).toEqual([400, expect.stringContaining('vuelve a adjuntarlo')]);
+  });
+
+  it('POST /api/zip recibe el ZIP crudo y el pedido lo junta por su id', async () => {
+    const s = (abierto = montar({ carriles }));
+    const cookie = await entrar(s);
+    const ok = await s.app.inject({ method: 'POST', url: '/api/zip', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'mi-app.zip' }, payload: Buffer.from([80, 75, 3, 4]) });
+    expect([ok.statusCode, ok.json().zip]).toEqual([201, { id: 'a-00000000000000z1', nombre: 'mi-app.zip', tipo: 'application/zip', tamano: 4 }]);
+    const rar = await s.app.inject({ method: 'POST', url: '/api/zip', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'a.rar' }, payload: Buffer.from([1]) });
+    expect(rar.statusCode).toBe(415);
+    const grande = await s.app.inject({ method: 'POST', url: '/api/zip', headers: { cookie, 'content-type': 'application/octet-stream', 'x-nombre': 'g.zip' }, payload: Buffer.alloc(100 * 1024 * 1024 + 2) });
+    expect([grande.statusCode, grande.json().error]).toEqual([413, expect.stringContaining('100 MB')]);
+    const pedido = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Importa', modo: 'nuevo', repo: 'johan/tienda', zip: 'a-00000000000000z1' } });
+    expect(pedido.statusCode).toBe(201);
+    expect(pedidos.at(-1)).toMatchObject({ zip: { id: 'a-00000000000000z1', nombre: 'mi-app.zip' } });
+  });
+
+  it('carpetas locales: se listan, se registran con su ruta y un pedido puede ir a una de ellas', async () => {
+    const s = (abierto = montar({ carriles }));
+    expect((await s.app.inject({ method: 'GET', url: '/api/carpetas-locales' })).statusCode).toBe(401);
+    const cookie = await entrar(s);
+    const lista = await s.app.inject({ method: 'GET', url: '/api/carpetas-locales', headers: { cookie } });
+    expect(lista.json()).toEqual({ carpetas: [{ repo: 'local:mi-app', ruta: 'C:/proyectos/mi-app' }] });
+    const ok = await s.app.inject({ method: 'POST', url: '/api/carpetas-locales', headers: { cookie }, payload: { ruta: 'C:/proyectos/mi-app' } });
+    expect([ok.statusCode, ok.json()]).toEqual([201, { carpeta: { repo: 'local:mi-app', ruta: 'C:/proyectos/mi-app' } }]);
+    const mala = await s.app.inject({ method: 'POST', url: '/api/carpetas-locales', headers: { cookie }, payload: { ruta: 'C:/sin-git' } });
+    expect([mala.statusCode, mala.json()]).toEqual([400, { error: 'La carpeta no es un repositorio Git.' }]);
+    const vacia = await s.app.inject({ method: 'POST', url: '/api/carpetas-locales', headers: { cookie }, payload: {} });
+    expect(vacia.statusCode).toBe(400);
+    const pedido = await s.app.inject({ method: 'POST', url: '/api/peticiones', headers: { cookie }, payload: { texto: 'Algo', modo: 'ajuste', repo: 'local:mi-app' } });
+    expect(pedido.statusCode).toBe(201);
   });
 
   it('GET /api/corridas/:id/pantallas/:archivo sirve la imagen del diseño, con sesión y solo nombres válidos', async () => {

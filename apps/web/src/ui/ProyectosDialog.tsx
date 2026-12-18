@@ -6,14 +6,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Download, ExternalLink, Folder, GitPullRequest, Loader2, MonitorSmartphone, RotateCw, Square } from 'lucide-react';
 import type { ProyectoLocal } from '@jt/shared';
-import { haceCuanto } from '@jt/shared';
+import { esRepoLocal, etiquetaRepo, haceCuanto, nombreDeRepo } from '@jt/shared';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { abrirVistaPrevia, cargarProyectos, cerrarVistaPrevia, traerProyecto } from '@/net/api';
 import { useMundo } from '@/store/mundo';
 import { EtiquetaArea } from './DecisionCards';
 
-const nombreCorto = (repo: string) => repo.split('/')[1] ?? repo;
+const nombreCorto = nombreDeRepo;
 
 function Fila({ p, activa, ocupado, alElegir, alTraer }: {
   p: ProyectoLocal; activa: boolean; ocupado: boolean; alElegir: () => void; alTraer: () => void;
@@ -26,7 +26,7 @@ function Fila({ p, activa, ocupado, alElegir, alTraer }: {
         {p.tipo === 'corrida' ? <GitPullRequest className="mt-0.5 size-3.5 shrink-0 text-sky-300" /> : <Folder className="mt-0.5 size-3.5 shrink-0 text-amber-300" />}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[12.5px] font-medium text-neutral-100">
-            {p.tipo === 'corrida' ? `PR #${p.prNumero} · ${nombreCorto(p.repo)}` : nombreCorto(p.repo)}
+            {p.tipo === 'corrida' ? `${p.prNumero ? `PR #${p.prNumero}` : 'Rama local'} · ${nombreCorto(p.repo)}` : etiquetaRepo(p.repo).replace(p.repo, nombreCorto(p.repo))}
           </span>
           <span className="block truncate text-[11px] text-neutral-400">
             {p.tipo === 'corrida'
@@ -39,7 +39,7 @@ function Fila({ p, activa, ocupado, alElegir, alTraer }: {
       {sinCarpeta && (
         <button type="button" disabled={ocupado} onClick={alTraer}
           className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-white/8 px-2 py-0.5 text-[11px] text-neutral-200 ring-1 ring-white/12 hover:bg-white/14 disabled:opacity-50">
-          <Download className="size-3" /> Traer de GitHub
+          <Download className="size-3" /> {esRepoLocal(p.repo) ? 'Traer de la carpeta' : 'Traer de GitHub'}
         </button>
       )}
     </div>

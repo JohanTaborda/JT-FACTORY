@@ -9,7 +9,7 @@ import type { Almacen } from '../ports/almacen';
 import type { PuertoCopias } from '../ports/copias';
 import type { Publicador } from '../ports/publicador';
 import type { PuertoVistaPrevia } from '../ports/vista-previa';
-import { AJUSTE_SEGUIDOS } from './seguimiento-repos';
+import { AJUSTE_LOCALES, AJUSTE_SEGUIDOS } from './consultar-metricas';
 
 /** El único contenedor de vista previa (hay una a la vez). */
 export const NOMBRE_VISTA = 'jtf-vista';
@@ -60,9 +60,10 @@ export function crearProyectos(deps: DepsProyectos) {
     return e;
   };
 
-  const seguidos = () => almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? [];
+  /** Los repositorios en seguimiento y las carpetas locales registradas. */
+  const seguidos = () => [...(almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? []), ...Object.keys(almacen.leerAjuste<Record<string, string>>(AJUSTE_LOCALES) ?? {})];
   const conPr = () => almacen.leerCorridas(CORRIDAS_LEIDAS)
-    .filter((c) => c.estado === 'esperando_aprobacion' && c.prNumero && c.carpeta && c.repo);
+    .filter((c) => c.estado === 'esperando_aprobacion' && (c.prNumero || c.ramaLocal) && c.carpeta && c.repo);
 
   async function modoEjemplo(carpeta: string) {
     return !!configProyecto(await copias!.archivosProyecto(carpeta)).vistaPrevia;

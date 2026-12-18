@@ -116,3 +116,87 @@ describe('el trabajo de la corrida con git', () => {
     await expect(copias.subir(raiz, 'feature/x')).rejects.toThrow(/GITHUB_TOKEN_AGENTES/);
   });
 });
+
+describe('carpeta local de Johan', () => {
+  /** Un repositorio de Johan en su PC, con develop (y main con el README). */
+  function repoDeJohan(nombre: string, conDevelop = true) {
+    const ruta = join(raiz, 'pc', nombre);
+    mkdirSync(ruta, { recursive: true });
+    git(ruta, 'init', '-b', 'main');
+    git(ruta, 'config', 'user.email', 'johan@ejemplo.com');
+    git(ruta, 'config', 'user.name', 'Johan');
+    writeFileSync(join(ruta, 'README.md'), '# Mi app\n');
+    git(ruta, 'add', '.');
+    git(ruta, 'commit', '-m', 'inicio');
+    if (conDevelop) git(ruta, 'branch', 'develop');
+    return ruta;
+  }
+
+  it('acepta solo la raíz de un repositorio con develop, fuera de CORRIDAS_DIR, y propone un nombre', async () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen });
+    const ruta = repoDeJohan('Mi App Ñandú');
+    expect(await copias.validarLocal(ruta)).toBe('mi-app-nandu');
+    await expect(copias.validarLocal('relativa/mi-app')).rejects.toThrow(/ruta completa/);
+    await expect(copias.validarLocal(join(raiz, 'pc', 'no-existe'))).rejects.toThrow(/no existe/);
+    mkdirSync(join(ruta, 'src'));
+    await expect(copias.validarLocal(join(ruta, 'src'))).rejects.toThrow(/raíz del repositorio/);
+    const sinGit = join(raiz, 'pc', 'sin-git');
+    mkdirSync(sinGit, { recursive: true });
+    await expect(copias.validarLocal(sinGit)).rejects.toThrow(/no es un repositorio Git/);
+    await expect(copias.validarLocal(repoDeJohan('sin-develop', false))).rejects.toThrow(/develop/);
+    const adentro = join(raiz, 'corridas', 'tienda', 'proyecto-copia');
+    mkdirSync(adentro, { recursive: true });
+    git(adentro, 'init', '-b', 'develop');
+    await expect(copias.validarLocal(adentro)).rejects.toThrow(/CORRIDAS_DIR/);
+  });
+
+  it('clona desde la carpeta sin tocarla, entrega la rama en ella y sabe si Johan la fusionó o la borró', async () => {
+    const ruta = repoDeJohan('tienda-local');
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen, rutaLocal: (r) => (r === 'local:tienda-local' ? ruta : null) });
+    const repo = 'local:tienda-local';
+    const carpeta = copias.carpetaDe(repo, 'c-5', 'Agregar envío');
+    expect(carpeta).toBe(join(raiz, 'corridas', 'local-tienda-local', 'corrida-5-agregar-envio'));
+    await copias.preparar(repo, carpeta);
+    await copias.rama(carpeta, 'feature/corrida-5-envio');
+    writeFileSync(join(carpeta, 'envio.ts'), 'export const gratis = 100000;\n');
+    await copias.guardar(carpeta, 'feat: envío gratis');
+    const sha = await copias.cabeza(carpeta);
+    // La carpeta de Johan sigue en su rama y sin cambios.
+    expect(git(ruta, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+
+    await copias.entregarLocal(carpeta, 'feature/corrida-5-envio');
+    expect(git(ruta, 'branch', '--list', 'feature/corrida-5-envio')).toContain('feature/corrida-5-envio');
+    expect(git(ruta, 'status', '--porcelain')).toBe('');
+    expect(existsSync(join(ruta, 'envio.ts'))).toBe(false);
+    await expect(copias.entregarLocal(carpeta, 'develop')).rejects.toThrow(/nunca/);
+    expect(await copias.estadoRamaLocal(repo, 'feature/corrida-5-envio', sha)).toBe('abierta');
+
+    git(ruta, 'switch', 'develop');
+    git(ruta, 'merge', '--no-ff', '-m', 'Merge corrida 5', 'feature/corrida-5-envio');
+    expect(await copias.estadoRamaLocal(repo, 'feature/corrida-5-envio', sha)).toBe('fusionada');
+    git(ruta, 'branch', '-d', 'feature/corrida-5-envio');
+    expect(await copias.estadoRamaLocal(repo, 'feature/corrida-5-envio', sha)).toBe('fusionada');
+
+    // La carpeta proyecto también sale de la carpeta local.
+    expect(await copias.actualizarProyecto(repo)).toBe('clonado');
+    expect(existsSync(join(raiz, 'corridas', 'local-tienda-local', 'proyecto', 'envio.ts'))).toBe(true);
+  });
+
+  it('una rama borrada sin fusionar queda como borrada; descartar borra solo esa rama', async () => {
+    const ruta = repoDeJohan('otra-local');
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen, rutaLocal: () => ruta });
+    const repo = 'local:otra-local';
+    const carpeta = copias.carpetaDe(repo, 'c-6', 'Algo');
+    await copias.preparar(repo, carpeta);
+    await copias.rama(carpeta, 'feature/corrida-6-algo');
+    writeFileSync(join(carpeta, 'algo.ts'), 'x\n');
+    await copias.guardar(carpeta, 'feat: algo');
+    const sha = await copias.cabeza(carpeta);
+    await copias.entregarLocal(carpeta, 'feature/corrida-6-algo');
+    await copias.borrarRamaLocal(repo, 'feature/corrida-6-algo');
+    expect(git(ruta, 'branch', '--list', 'feature/corrida-6-algo')).toBe('');
+    expect(git(ruta, 'branch', '--list', 'develop')).toContain('develop');
+    expect(await copias.estadoRamaLocal(repo, 'feature/corrida-6-algo', sha)).toBe('borrada');
+    await expect(copias.borrarRamaLocal(repo, 'develop')).rejects.toThrow(/nunca/);
+  });
+});

@@ -36,7 +36,7 @@ export const esquemaConvocarJunta = z.object({
 });
 
 /** Un repositorio de GitHub como dueño/nombre. */
-const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+const REPO = /^(?:[A-Za-z0-9-]+\/[A-Za-z0-9._-]+|local:[a-z0-9-]{1,48})$/;
 
 /**
  * "Pedirle algo a la oficina" (POST /api/peticiones). Sin `carrilId`, Juan elige el carril. Los
@@ -50,6 +50,8 @@ export const esquemaPeticion = z.object({
   revisar: z.boolean().default(false),
   /** Los ids de los adjuntos que ya se subieron (POST /api/adjuntos). */
   adjuntos: z.array(z.string().regex(/^a-[a-z0-9]{16}$/)).max(5).optional(),
+  /** El ZIP del proyecto, subido antes (POST /api/zip). */
+  zip: z.string().regex(/^a-[a-z0-9]{16}$/).optional(),
 });
 
 /**

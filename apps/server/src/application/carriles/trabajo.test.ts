@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Carril, ConfigModelos, PullRequest } from '@jt/shared';
 import { ALERTAS, ids } from '../../../test/datos';
-import { AlmacenMemoria, ArchivosFalsos, ContenedorFalso, CopiasFalsas, IaFalsa, PrsFalsos, PublicadorMemoria, RelojFijo, StitchFalso } from '../../../test/dobles';
+import { AdjuntosFalsos, AlmacenMemoria, ArchivosFalsos, ContenedorFalso, ImportadorFalso, CopiasFalsas, IaFalsa, PrsFalsos, PublicadorMemoria, RelojFijo, StitchFalso } from '../../../test/dobles';
 import { crearMonitorGithub } from '../monitor-github';
 import { crearMonitorClaude } from '../ia/monitor-claude';
 import { crearDespacharDecision } from '../despachar-decision';
@@ -71,6 +71,8 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
   const prs = o.prs === undefined ? new PrsFalsos() : o.prs;
   const stitch = o.stitch === undefined ? new StitchFalso() : o.stitch;
   const archivos = new ArchivosFalsos();
+  const adjuntos = new AdjuntosFalsos();
+  const importador = new ImportadorFalso();
   almacen.ajustes['github.seguidos'] = ['JohanTaborda/tienda'];
   const guion: Required<Guion> = {
     brief: () => BRIEF(),
@@ -106,13 +108,13 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
   const procesados: PrRemoto[] = [];
   const antesDeLimpiar: string[] = [];
   const carriles = crearCarriles({
-    ...deps, ia, monitor, copias, contenedor, prs, stitch, archivos, carriles: [o.carril ?? AJUSTE], modelos: MODELOS, personajes: PERSONAJES,
+    ...deps, ia, monitor, copias, contenedor, prs, stitch, archivos, adjuntos, importador, carriles: [o.carril ?? AJUSTE], modelos: MODELOS, personajes: PERSONAJES,
     promptTrabajo: 'Trabajas en JT Factory. Eres {{nombre}}, {{cargo}}.', instruccionesBrief: '<tarea>Arma el brief.</tarea>', instruccionesPasos: INSTRUCCIONES,
     carpetaSinRepo: 'C:/fabrica/trabajo', sincronizar: () => sincronizados.push(1), procesarPr: (pr) => procesados.push(pr),
     antesDeLimpiar: async (id) => { antesDeLimpiar.push(id); },
   });
   const despachar = crearDespacharDecision({ ...deps, acciones: carriles.acciones });
-  return { almacen, publicador, ia, copias, contenedor, prs, stitch, archivos, carriles, despachar, sincronizados, procesados, antesDeLimpiar };
+  return { almacen, publicador, ia, copias, contenedor, prs, stitch, archivos, adjuntos, importador, carriles, despachar, sincronizados, procesados, antesDeLimpiar };
 }
 
 const pedido = { texto: 'Mostrar el envío gratis en el carrito', modo: 'ajuste' as const, repo: 'JohanTaborda/tienda', revisar: false };
@@ -423,6 +425,143 @@ describe('la bandeja con las corridas', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(corrida(s)).toMatchObject({ estado: 'cancelada' });
     expect(s.copias.borradas).toEqual([corrida(s).carpeta]);
+  });
+});
+
+describe('carpeta local de Johan', () => {
+  const RUTA = 'C:\\Users\\Johan\\proyectos\\tienda-local';
+  /** Una corrida de Ajuste sobre la carpeta local, sin token de agentes, hasta la rama entregada. */
+  async function hastaLaRama() {
+    const s = montar({ contenedor: ROJO_VERDE(), prs: null });
+    const { repo } = await s.carriles.agregarCarpetaLocal(RUTA);
+    s.carriles.recibir({ ...pedido, repo });
+    await s.carriles.esperar();
+    return { s, repo };
+  }
+
+  it('registra la carpeta con su nombre, sin repetirlo, y explica por qué una carpeta no sirve', async () => {
+    const s = montar();
+    expect(await s.carriles.agregarCarpetaLocal(RUTA)).toEqual({ repo: 'local:tienda-local', ruta: RUTA });
+    expect(await s.carriles.agregarCarpetaLocal(RUTA)).toEqual({ repo: 'local:tienda-local', ruta: RUTA });
+    expect(await s.carriles.agregarCarpetaLocal('D:\\otra\\tienda-local')).toEqual({ repo: 'local:tienda-local-2', ruta: 'D:\\otra\\tienda-local' });
+    expect(s.carriles.carpetasLocales()).toEqual([{ repo: 'local:tienda-local', ruta: RUTA }, { repo: 'local:tienda-local-2', ruta: 'D:\\otra\\tienda-local' }]);
+    s.copias.rechazoLocal = 'El repositorio no tiene la rama develop.';
+    await expect(s.carriles.agregarCarpetaLocal('C:\\sin-develop')).rejects.toThrow(/no tiene la rama develop/);
+    expect(() => s.carriles.recibir({ ...pedido, repo: 'local:no-registrada' })).toThrow(/no está en el seguimiento/);
+  });
+
+  it('la corrida entrega la rama en la carpeta, sin PR, y la tarjeta pide fusionarla con git', async () => {
+    const { s } = await hastaLaRama();
+    const c = corrida(s);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', pasoActual: 6, repo: 'local:tienda-local', ramaLocal: { rama: c.rama, sha: 's2' } });
+    expect(c.prUrl).toBeUndefined();
+    expect(s.copias.entregadas).toEqual([{ carpeta: c.carpeta, rama: c.rama }]);
+    expect(s.copias.subidas).toEqual([]);
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')!;
+    expect(d).toMatchObject({ corridaId: c.id, estado: 'pendiente', opciones: [{ id: 'descartar', texto: 'Descartar', accion: 'cancelar_corrida' }] });
+    expect(d.titulo).toMatch(/Revisar la rama local de la corrida #1/);
+    expect(d.contexto).toContain(c.rama!);
+    expect(d.contexto).toContain(RUTA);
+    s.carriles.bombear();
+    expect(corrida(s).estado).toBe('esperando_aprobacion');
+  });
+
+  it('cuando Johan fusiona la rama en develop la corrida termina; si la borra, queda cancelada', async () => {
+    const { s } = await hastaLaRama();
+    await s.carriles.revisarRamasLocales();
+    expect(corrida(s).estado).toBe('esperando_aprobacion');
+
+    s.copias.estadoLocal = 'fusionada';
+    await s.carriles.revisarRamasLocales();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(corrida(s)).toMatchObject({ estado: 'terminada', limpia: true });
+    expect(s.copias.proyectos).toEqual(['local:tienda-local']);
+    expect(s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')).toMatchObject({ estado: 'cerrada', resultado: expect.stringMatching(/fusionaste/i) });
+    expect(s.copias.ramasLocalesBorradas).toEqual([]);
+
+    const otra = await hastaLaRama();
+    otra.s.copias.estadoLocal = 'borrada';
+    await otra.s.carriles.revisarRamasLocales();
+    expect(corrida(otra.s).estado).toBe('cancelada');
+    expect(otra.s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')).toMatchObject({ estado: 'cerrada' });
+  });
+
+  it('Descartar cancela la corrida y borra solo la rama que entregó', async () => {
+    const { s, repo } = await hastaLaRama();
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'revisar_pr')!;
+    expect(await s.despachar(d.id, 'descartar')).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(corrida(s).estado).toBe('cancelada');
+    expect(s.copias.ramasLocalesBorradas).toEqual([{ repo, rama: corrida(s).rama }]);
+  });
+});
+
+describe('importar un ZIP', () => {
+  const ZIP = new Uint8Array([80, 75, 3, 4]);
+  /** Sube el ZIP y pide algo sobre el repositorio vacío; la corrida llega hasta el PR de importación. */
+  async function hastaLaImportacion(s = montar({ contenedor: ROJO_VERDE() })) {
+    const zip = await s.carriles.subirZip('mi-app.zip', ZIP);
+    s.carriles.recibir({ ...pedido, zip });
+    await s.carriles.esperar();
+    return s;
+  }
+  const prImportacion = (_s: ReturnType<typeof montar>, estado: PullRequest['estado']): PullRequest =>
+    ({ numero: 8, titulo: 't', repo: 'JohanTaborda/tienda', url: 'u', rama: 'feature/corrida-1-importar', corridaId: 'c-1', estado, ci: 'sin_ci', abierto: 'x' });
+
+  it('abre el PR de importación sin secretos ni dependencias y espera; al fusionarlo, la corrida sigue con el brief', async () => {
+    const s = await hastaLaImportacion();
+    const c = corrida(s);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', pasoActual: 0, importacion: { prNumero: 8, rama: 'feature/corrida-1-importar' } });
+    expect(c.motivoEspera).toMatch(/fusiones la importación \(PR #8\)/);
+    expect(s.importador.extraidos[0]!.plan.incluir).toEqual([{ nombre: 'mi-app/package.json', destino: 'package.json' }]);
+    expect(s.copias.ramas.at(-1)).toEqual({ carpeta: c.carpeta, rama: 'feature/corrida-1-importar' });
+    expect(s.copias.subidas).toEqual([{ carpeta: c.carpeta, rama: 'feature/corrida-1-importar' }]);
+    expect(s.prs!.creados[0]).toMatchObject({ repo: 'JohanTaborda/tienda', base: 'develop', titulo: 'chore: importar proyecto desde mi-app.zip' });
+    expect(s.prs!.creados[0]!.cuerpo).toMatch(/`\.env`: archivo de entorno con secretos/);
+    expect(s.ia.llamadas).toHaveLength(0);
+    s.carriles.bombear();
+    expect(corrida(s).estado).toBe('esperando_aprobacion');
+
+    s.carriles.alCambiarPrs([prImportacion(s, 'abierto')]);
+    expect(corrida(s).estado).toBe('esperando_aprobacion');
+    s.carriles.alCambiarPrs([prImportacion(s, 'fusionado')]);
+    await new Promise((r) => setTimeout(r, 0));
+    await s.carriles.esperar();
+    expect(s.copias.borradas).toContain(c.carpeta);
+    expect(corrida(s)).toMatchObject({ importada: true, estado: 'esperando_aprobacion', pasoActual: 6 });
+    expect(s.almacen.consumo.map((x) => x.uso)[0]).toBe('brief');
+    expect(s.importador.extraidos).toHaveLength(1);
+  });
+
+  it('cerrar el PR de importación sin fusionarlo cancela la corrida', async () => {
+    const s = await hastaLaImportacion();
+    s.carriles.alCambiarPrs([prImportacion(s, 'cerrado')]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(corrida(s).estado).toBe('cancelada');
+    expect(s.prs!.ramasBorradas).toEqual(['feature/corrida-1-importar']);
+  });
+
+  it('un repositorio que no está vacío no recibe el ZIP: la corrida falla con el motivo', async () => {
+    const s = montar();
+    s.importador.raizArchivos = ['README.md', 'src'];
+    await hastaLaImportacion(s);
+    expect(corrida(s)).toMatchObject({ estado: 'fallida', error: expect.stringMatching(/no está vacío/) });
+    expect(s.prs!.creados).toEqual([]);
+  });
+
+  it('se rechaza un ZIP inseguro, uno que no es .zip, uno sin repositorio de GitHub o sin token de agentes', async () => {
+    const s = montar();
+    s.importador.enlaces = ['mi-app/enlace'];
+    await expect(s.carriles.subirZip('mi-app.zip', ZIP)).rejects.toThrow(/enlaces simbólicos/);
+    await expect(s.carriles.subirZip('mi-app.rar', ZIP)).rejects.toThrow(/no es un \.zip/);
+    s.importador.enlaces = [];
+    const zip = await s.carriles.subirZip('mi-app.zip', ZIP);
+    expect(zip).toMatchObject({ nombre: 'mi-app.zip', tipo: 'application/zip', tamano: 4 });
+    const { repo } = await s.carriles.agregarCarpetaLocal('C:/proyectos/local');
+    expect(() => s.carriles.recibir({ ...pedido, repo, zip })).toThrow(/repositorio de GitHub vacío/);
+    const sinToken = montar({ prs: null });
+    const otro = await sinToken.carriles.subirZip('mi-app.zip', ZIP);
+    expect(() => sinToken.carriles.recibir({ ...pedido, zip: otro })).toThrow(/GITHUB_TOKEN_AGENTES/);
   });
 });
 

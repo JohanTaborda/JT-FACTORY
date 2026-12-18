@@ -16,6 +16,8 @@ import type { PuertoPrs } from '../src/ports/git';
 import type { PuertoStitch } from '../src/ports/stitch';
 import type { PuertoArchivosCorrida } from '../src/ports/archivos-corrida';
 import type { PuertoAdjuntos } from '../src/ports/adjuntos';
+import type { PuertoImportador } from '../src/ports/importador';
+import type { EntradaZip, PlanImportacion } from '../src/domain/carriles/zip';
 import type { ArchivosProyecto } from '../src/domain/carriles/proyecto';
 import { AHORA } from './datos';
 
@@ -185,7 +187,7 @@ export class CopiasFalsas implements PuertoCopias {
   proyectos: string[] = [];
   estadoProyecto: 'clonado' | 'actualizado' | 'sucio' = 'actualizado';
   archivos: ArchivosProyecto = { packageJson: '{"scripts":{"test":"vitest run"}}', bloqueos: ['package-lock.json'] };
-  carpetaDe(repo: string, corridaId: string, resumen: string) { return `C:/corridas/${repo.split('/')[1]}/${corridaId}-${resumen.slice(0, 10)}`; }
+  carpetaDe(repo: string, corridaId: string, resumen: string) { return `C:/corridas/${repo.replace('local:', 'local-').split('/').pop()}/${corridaId}-${resumen.slice(0, 10)}`; }
   async preparar(repo: string, carpeta: string) {
     if (this.falla) throw this.falla;
     this.preparadas.push({ repo, carpeta });
@@ -218,6 +220,19 @@ export class CopiasFalsas implements PuertoCopias {
   /** La carpeta proyecto de cada repositorio (sin entrada: todavía no existe). */
   info: Record<string, { carpeta: string; commit: { sha: string; mensaje: string; fecha: string } }> = {};
   async infoProyecto(repo: string) { return this.info[repo] ?? null; }
+  /** Carpeta local: ramas entregadas, ramas borradas, lo que responde la revisión y lo que se valida. */
+  entregadas: { carpeta: string; rama: string }[] = [];
+  ramasLocalesBorradas: { repo: string; rama: string }[] = [];
+  estadoLocal: 'abierta' | 'fusionada' | 'borrada' = 'abierta';
+  /** Si tiene texto, validarLocal falla con ese mensaje. */
+  rechazoLocal: string | null = null;
+  async entregarLocal(carpeta: string, rama: string) { this.entregadas.push({ carpeta, rama }); }
+  async validarLocal(ruta: string) {
+    if (this.rechazoLocal) throw new Error(this.rechazoLocal);
+    return ruta.split(/[\\/]/).pop()!.toLowerCase();
+  }
+  async estadoRamaLocal(_repo: string, _rama: string, _sha: string) { return this.estadoLocal; }
+  async borrarRamaLocal(repo: string, rama: string) { this.ramasLocalesBorradas.push({ repo, rama }); }
 }
 
 /** Doble de Docker: devuelve los resultados en orden (por defecto, código 0) y anota los comandos. */
@@ -285,6 +300,17 @@ export class ArchivosFalsos implements PuertoArchivosCorrida {
 }
 
 /** Doble de los adjuntos: en memoria, con ids correlativos. */
+/** Doble del importador de ZIP: responde las entradas que diga la prueba y anota lo extraído. */
+export class ImportadorFalso implements PuertoImportador {
+  entradas: EntradaZip[] = [{ nombre: 'mi-app/package.json', tamano: 2 }, { nombre: 'mi-app/.env', tamano: 1 }];
+  enlaces: string[] = [];
+  raizArchivos = ['README.md'];
+  extraidos: { plan: PlanImportacion; carpeta: string }[] = [];
+  leer(_datos: Uint8Array) { return { entradas: this.entradas, enlaces: this.enlaces }; }
+  async extraer(_datos: Uint8Array, plan: PlanImportacion, carpeta: string) { this.extraidos.push({ plan, carpeta }); }
+  async raiz(_carpeta: string) { return this.raizArchivos; }
+}
+
 export class AdjuntosFalsos implements PuertoAdjuntos {
   guardados = new Map<string, { adjunto: ArchivoAdjunto; datos: Uint8Array }>();
   copias: { nombres: string[]; carpeta: string }[] = [];
@@ -298,6 +324,7 @@ export class AdjuntosFalsos implements PuertoAdjuntos {
     return id;
   }
   async leer(id: string) { return this.guardados.get(id)?.adjunto ?? null; }
+  async datos(id: string) { return this.guardados.get(id)?.datos ?? null; }
   async copiarALaCopia(adjuntos: ArchivoAdjunto[], carpeta: string) {
     if (this.fallaCopia) throw this.fallaCopia;
     this.copias.push({ nombres: adjuntos.map((a) => a.nombre), carpeta });
