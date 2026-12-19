@@ -1,6 +1,6 @@
 // Esquema de SQLite (Drizzle). Cada entidad se guarda completa en JSON, con las columnas que
 // sirven para buscar u ordenar aparte. Las migraciones se generan con `pnpm --filter server db:generar`.
-import type { Corrida, Decision, Junta, LineaActividad, Memoria, Peticion, PullRequest } from '@jt/shared';
+import type { Corrida, Decision, Hallazgo, IssueSentry, Junta, LineaActividad, Memoria, Peticion, PullRequest } from '@jt/shared';
 import type { ConversacionGuardada } from '../../../ports/almacen';
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
@@ -86,6 +86,22 @@ export const corridas = sqliteTable('corridas', {
   inicio: text('inicio').notNull(),
   datos: text('datos', { mode: 'json' }).$type<Corrida>().notNull(),
 }, (t) => [index('corridas_estado').on(t.estado)]);
+
+/** Hallazgos de Auditoría (revisión de Martín y errores de Sentry). */
+export const hallazgos = sqliteTable('hallazgos', {
+  id: text('id').primaryKey(),
+  estado: text('estado').notNull(),
+  fecha: text('fecha').notNull(),
+  datos: text('datos', { mode: 'json' }).$type<Hallazgo>().notNull(),
+}, (t) => [index('hallazgos_estado').on(t.estado)]);
+
+/** Issues de Sentry que la fábrica conoce, con sus usuarios afectados en 24 horas. */
+export const issues = sqliteTable('issues', {
+  id: text('id').primaryKey(),
+  estado: text('estado').notNull(),
+  visto: text('visto').notNull(),
+  datos: text('datos', { mode: 'json' }).$type<IssueSentry>().notNull(),
+});
 
 /** Ajustes del servidor por clave (por ejemplo, la última verificación del token de Claude). */
 export const ajustes = sqliteTable('ajustes', {

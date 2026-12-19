@@ -25,6 +25,14 @@ describe('cola de corridas', () => {
     expect(plan.esperas[a.id]).toMatch(/2 corridas en curso/);
   });
 
+  it('la revisión de Auditoría ocupa un lugar: con ella en marcha sale solo una corrida', () => {
+    const a = corrida({ inicio: '2026-12-16T09:01', carrilId: 'investigar' });
+    const b = corrida({ inicio: '2026-12-16T09:02', carrilId: 'investigar' });
+    const plan = planificarCola([a, b], AHORA, { ...reglas(), ocupadosFuera: 1 });
+    expect(plan.iniciar).toEqual([a.id]);
+    expect(plan.esperas[b.id]).toMatch(/revisión de Auditoría/);
+  });
+
   it('las que ya están en curso ocupan su lugar; las que esperan a Johan no', () => {
     const enCurso = corrida({ estado: 'en_curso', carrilId: 'investigar', arranque: '2026-12-16T08:00' });
     const esperando = corrida({ estado: 'esperando_aprobacion', carrilId: 'investigar', arranque: '2026-12-16T08:00' });

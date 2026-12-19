@@ -2,8 +2,9 @@
 // corrida, la cola decide cuándo trabaja, la fábrica prepara la copia del repositorio y Juan arma el
 // brief. Si Juan tiene preguntas (o Johan pidió revisar el brief), la corrida espera a Johan. Cuando
 // el brief sale, las áreas trabajan sus pasos (trabajo.ts) hasta el PR, y Johan decide si se fusiona.
-import type { AccionDecision, ArchivoAdjunto, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
-import { AREA_CARRIL, carrilActivo, esRepoLocal, esquemaBriefIA, nombreDeRepo, numeroDeCorrida } from '@jt/shared';
+import type { AccionDecision, ArchivoAdjunto, Brief, Carril, CarrilId, ConfigModelos, Corrida, Decision, CuerpoAccionBrief, Hallazgo, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
+import { AREA_CARRIL, carrilActivo, esRepoLocal, esquemaBriefIA, nombreDeRepo, numeroDeCorrida, rutaBaseDe } from '@jt/shared';
+import { decisionDeHallazgo } from '../../domain/auditoria';
 import { briefDeJuan, pedidoBrief, perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { planificarCola, retomarCorridas, siguienteIdCorrida } from '../../domain/carriles/cola';
 import { rutaDeCorrida, tipoDePaso } from '../../domain/carriles/pasos';
@@ -119,8 +120,10 @@ export function crearCarriles(deps: DepsCarriles) {
   const registrar = crearRegistrarConsumo(deps);
   /** Trabajos en marcha (para esperar en las pruebas y no lanzar dos veces la misma corrida). */
   const enMarcha = new Map<string, Promise<void>>();
-  /** Lo que hace cada persona ahora, por id: la burbuja de la escena. */
-  const ocupados = new Map<string, { texto: string; corridaId: string }>();
+  /** Lo que hace cada persona ahora, por id: la burbuja de la escena (sin corrida: la revisión de Auditoría). */
+  const ocupados = new Map<string, { texto: string; corridaId: string | null }>();
+  /** Lugares de trabajo reservados por algo que no es una corrida (la revisión de Martín). */
+  let reservados = 0;
 
   const nombres = Object.fromEntries(Object.entries(personajes).map(([id, p]) => [id, p.nombre]));
   const carrilDe = (id: CarrilId) => carriles.find((c) => c.id === id);
@@ -142,7 +145,7 @@ export function crearCarriles(deps: DepsCarriles) {
     publicador.publicar(m);
   };
   const ponerOcupado = (id: string, texto: string | null, corridaId: string | null) => {
-    if (texto && corridaId) ocupados.set(id, { texto, corridaId }); else ocupados.delete(id);
+    if (texto) ocupados.set(id, { texto, corridaId }); else ocupados.delete(id);
     publicador.publicar({ tipo: 'personaje.estado', id, estado: texto ? 'trabajando' : 'inactivo' });
     publicador.publicar({ tipo: 'personaje.ahora', id, ahora: texto, corridaId });
   };
@@ -372,7 +375,7 @@ export function crearCarriles(deps: DepsCarriles) {
     const ahora = reloj.ahora();
     const corridas = almacen.leerCorridas(CERRADAS);
     const enPausa = estadoContadores(almacen, ahora, alertas).consumo.carrilesEnPausa;
-    const plan = planificarCola(corridas, ahora, { maxEnCurso: MAX_EN_CURSO, carriles, enPausa, pasoPendiente });
+    const plan = planificarCola(corridas, ahora, { maxEnCurso: MAX_EN_CURSO, carriles, enPausa, pasoPendiente, ocupadosFuera: reservados });
     for (const [id, motivo] of Object.entries(plan.esperas)) {
       const c = corridas.find((x) => x.id === id)!;
       guardarCorrida({ ...c, motivoEspera: motivo });
@@ -418,6 +421,7 @@ export function crearCarriles(deps: DepsCarriles) {
 
   /** Después de fusionar o cerrar el PR: limpieza, carpeta proyecto al día o rama borrada. */
   async function cerrarCorrida(c: Corrida, fusionado: boolean, pr?: PullRequest) {
+    if (c.hallazgoId) cerrarHallazgo(c, fusionado, pr);
     await limpiar(c);
     if (fusionado && c.repo && copias) {
       const r = await copias.actualizarProyecto(c.repo).catch((e) => e instanceof Error ? e : new Error(String(e)));
@@ -426,6 +430,79 @@ export function crearCarriles(deps: DepsCarriles) {
       else if (r instanceof Error) hito('gerencia', `No se pudo actualizar la carpeta proyecto de ${nombreRepo}: ${r.message}`);
     }
     if (!fusionado && pr && c.repo && deps.prs) await deps.prs.borrarRama(c.repo, pr.rama).catch(() => {});
+  }
+
+  /** El hallazgo de una Corrección: corregido si su PR se fusionó; si no, vuelve a la bandeja. */
+  function cerrarHallazgo(c: Corrida, fusionado: boolean, pr?: PullRequest) {
+    const h = almacen.leerHallazgos().find((x) => x.id === c.hallazgoId);
+    if (!h || h.estado !== 'aprobado' || h.corridaId !== c.id) return;
+    const ahora = reloj.ahora();
+    if (fusionado) {
+      const corregido: Hallazgo = { ...h, estado: 'corregido', motivoCierre: `Corregido por la corrida ${num(c)}${pr ? ` (PR #${pr.numero})` : ''}.` };
+      almacen.guardar({ hallazgos: [corregido] });
+      publicador.publicar({ tipo: 'hallazgo.actualizado', hallazgo: corregido });
+      return;
+    }
+    const { corridaId: _, ...resto } = h;
+    const nuevo: Hallazgo = { ...resto, estado: 'nuevo' };
+    const d = decisionDeHallazgo(nuevo, `d-${nuevoId()}`, ahora);
+    almacen.guardar({ hallazgos: [nuevo], decisiones: [d] });
+    publicador.publicar({ tipo: 'hallazgo.actualizado', hallazgo: nuevo });
+    publicador.publicar({ tipo: 'decision.nueva', decision: d });
+    hito('auditoria', `La corrección de «${corto(h.titulo)}» se cerró sin fusionar: el hallazgo vuelve a la bandeja.`);
+  }
+
+  /**
+   * Johan aprobó un hallazgo: nacen una petición y su corrida de Corrección, que arranca en la prueba
+   * de Brayan (el hallazgo ya es el error documentado y la aprobación ya ocurrió).
+   */
+  function corregirHallazgo(h: Hallazgo): { peticion: Peticion; corrida: Corrida } {
+    const repo = [...seguidos(), ...Object.keys(locales())].find((r) => r.toLowerCase() === h.repo.toLowerCase());
+    if (!repo) throw new ErrorCarriles(`El repositorio ${h.repo} no está en el seguimiento de la fábrica: agrégalo para corregir este hallazgo.`);
+    if (!copias) throw new ErrorCarriles('Falta CORRIDAS_DIR en el .env: la fábrica no tiene dónde clonar el repositorio.', 503);
+    const carril = carrilDe('correccion');
+    if (!carril) throw new ErrorCarriles('El carril Corrección no está en data/carriles.json.', 503);
+    const ruta = rutaBaseDe(carril);
+    const inicio = ruta.findIndex((p) => tipoDePaso(p) === 'pruebas');
+    if (inicio < 0) throw new ErrorCarriles('El carril Corrección no tiene el paso de la prueba que reproduce el error.', 503);
+    const ahora = reloj.ahora();
+    const donde = h.archivo ? `\n<archivo>${h.archivo}${h.linea ? `:${h.linea}` : ''}</archivo>` : '';
+    const brief: Brief = {
+      carrilId: 'correccion', areaId: AREA_CARRIL.correccion, motivo: `Hallazgo de Auditoría (${h.origen === 'sentry' ? 'Sentry' : 'revisión de Martín'}) aprobado por Johan.`,
+      prompt: `<hallazgo>\n<titulo>${h.titulo}</titulo>\n<severidad>${h.severidad}</severidad>${donde}\n<detalle>\n${h.detalle}\n</detalle>\n</hallazgo>`,
+      ruta: ruta.map((p) => ({ pasoId: p.id, origen: 'base' as const })), supuestos: [], preguntas: [], estado: 'enviado', version: 1,
+    };
+    const peticion: Peticion = {
+      id: `p-${nuevoId()}`, texto: `Corregir: ${h.titulo}`, modo: 'ajuste', archivos: [], repo, carrilId: 'correccion', areaDestinoId: AREA_CARRIL.correccion,
+      estado: 'en_curso', fecha: ahora, carrilElegido: true, revisar: false, brief,
+    };
+    const corrida: Corrida = {
+      id: siguienteIdCorrida(almacen.leerCorridas(CERRADAS)), carrilId: 'correccion', peticionId: peticion.id, hallazgoId: h.id, repo,
+      pasoActual: inicio, intentosPaso: 0, estado: 'en_cola', tokens: 0, inicio: ahora, spec: h.detalle, especialista: h.especialista ?? 'johnatan',
+    };
+    const aprobado: Hallazgo = { ...h, estado: 'aprobado', corridaId: corrida.id };
+    almacen.guardar({ hallazgos: [aprobado] });
+    guardarCorrida(corrida, { peticiones: [peticion] }, 'peticion.recibida');
+    publicador.publicar({ tipo: 'hallazgo.actualizado', hallazgo: aprobado });
+    hito('auditoria', `Aprobaste la corrección de «${corto(h.titulo)}»: corrida ${num(corrida)} en cola para la prueba de Brayan.`);
+    bombear();
+    return { peticion, corrida };
+  }
+
+  /** Johan descarta un hallazgo (con su motivo, si lo da): deja de contar y no se vuelve a reportar. */
+  function descartarHallazgo(h: Hallazgo, motivo?: string): Hallazgo {
+    const descartado: Hallazgo = { ...h, estado: 'descartado', motivoCierre: motivo || 'Descartado por Johan.' };
+    almacen.guardar({ hallazgos: [descartado] });
+    publicador.publicar({ tipo: 'hallazgo.actualizado', hallazgo: descartado });
+    return descartado;
+  }
+
+  /** El hallazgo de una tarjeta, si todavía espera a Johan. */
+  function hallazgoPendiente(id: string | undefined): Hallazgo {
+    const h = almacen.leerHallazgos().find((x) => x.id === id);
+    if (!h) throw new Error('El hallazgo ya no está en la fábrica.');
+    if (h.estado !== 'nuevo' && h.estado !== 'por_confirmar') throw new Error('El hallazgo ya se decidió.');
+    return h;
   }
 
   /** Cierra las tarjetas pendientes de una corrida porque su condición desapareció (con el motivo). */
@@ -596,6 +673,17 @@ export function crearCarriles(deps: DepsCarriles) {
 
     /** Acciones de la bandeja que mueven corridas (el despachador resuelve la tarjeta). */
     acciones: {
+      /** "Aprobar corrección" en la tarjeta de un hallazgo: arranca su Corrección. */
+      abrir_correccion: (d: Decision): Efecto => {
+        const { corrida } = corregirHallazgo(hallazgoPendiente(d.hallazgoId));
+        return { estado: 'resuelta', resultado: `Johan aprobó la corrección: corrida ${num(corrida)}.` };
+      },
+      /** "Descartar" en la tarjeta de un hallazgo, con el motivo opcional. */
+      descartar_hallazgo: (d: Decision, motivo?: string): Efecto => {
+        descartarHallazgo(hallazgoPendiente(d.hallazgoId), motivo);
+        return { estado: 'resuelta', resultado: `Johan descartó el hallazgo.${motivo ? ` Motivo: ${motivo}` : ''}` };
+      },
+
       /**
        * En "Revisar PR": fusiona el PR con el token de los agentes, solo con el CI en verde. En una
        * corrida detenida: la reintenta desde el mismo paso, con intentos, vueltas y tope de nuevo.
@@ -653,11 +741,23 @@ export function crearCarriles(deps: DepsCarriles) {
       },
 
       /** Cancela la corrida de la tarjeta: se borra su copia (el PR, si existe, sigue en GitHub). */
+      /** Una corrida detenida: Brayan (Calidad) revisa dónde está el error y la manda al área responsable. */
+      mandar_a_calidad: (d: Decision) => {
+        const c = corridaDe(d);
+        if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera una decisión.', 409);
+        guardarCorrida({ ...c, estado: 'en_cola', diagnostico: { motivo: c.error ?? 'La corrida se detuvo.' } }, {}, 'corrida.a_calidad');
+        hito('qa', `Johan mandó la corrida ${num(c)} a Calidad: Brayan revisa dónde está el error.`);
+        queueMicrotask(bombear);
+        return { estado: 'resuelta' as const, resultado: 'Calidad revisa dónde está el error y manda la corrida al responsable.' };
+      },
+
       cancelar_corrida: (d: Decision) => {
         const c = corridaDe(d);
         if (c && c.estado !== 'terminada' && c.estado !== 'cancelada' && c.estado !== 'fallida') {
           guardarCorrida({ ...c, estado: 'cancelada', fin: reloj.ahora(), motivoEspera: undefined }, {}, 'corrida.cancelada');
           hito('gerencia', `Johan canceló la corrida ${num(c)}.`);
+          // Una Corrección de un hallazgo: el hallazgo vuelve a la bandeja.
+          if (c.hallazgoId) cerrarHallazgo(c, false);
           void limpiar(c);
           // Carpeta local: se borra la rama que entregó la corrida, solo si Johan no la fusionó.
           if (copias && c.repo && esRepoLocal(c.repo) && c.ramaLocal) {
@@ -777,6 +877,29 @@ export function crearCarriles(deps: DepsCarriles) {
 
     /** Revisa la cola (cada minuto: el plan se renueva, cambia la semana o vuelve el token). */
     bombear,
+
+    /** Los 2 lugares de trabajo, compartidos con la revisión de Auditoría. */
+    lugares: {
+      reservar(): boolean {
+        const enCurso = almacen.leerCorridas(0).filter((c) => c.estado === 'en_curso').length;
+        if (enCurso + reservados >= MAX_EN_CURSO) return false;
+        reservados++;
+        return true;
+      },
+      liberar() {
+        reservados = Math.max(0, reservados - 1);
+        bombear();
+      },
+    },
+
+    /** Un hallazgo de severidad baja (sin tarjeta), desde la pantalla de Auditoría. */
+    corregirHallazgo: (id: string) => corregirHallazgo(hallazgoPendiente(id)),
+    descartarHallazgo: (id: string, motivo?: string) => descartarHallazgo(hallazgoPendiente(id), motivo),
+
+    /** Llama a Claude registrando el consumo (la revisión de Auditoría usa la misma vigilancia del token). */
+    llamar: (l: LlamadaIA) => llamar(l),
+    hito,
+    ponerOcupado: (id: string, texto: string | null) => ponerOcupado(id, texto, null),
 
     /** Lo que hace cada persona ahora (la burbuja), para la foto de la oficina. */
     ahora: (): Record<string, string> => Object.fromEntries([...ocupados].map(([id, o]) => [id, o.texto])),

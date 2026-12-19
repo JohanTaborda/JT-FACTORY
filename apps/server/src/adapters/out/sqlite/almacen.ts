@@ -52,6 +52,8 @@ export function crearAlmacenSqlite(ruta: string): AlmacenSqlite {
       })),
     leerPeticiones: (limite) => db.select({ datos: t.peticiones.datos }).from(t.peticiones).orderBy(desc(t.peticiones.fecha)).limit(limite).all().map((r) => r.datos),
     leerPeticion: (id) => db.select({ datos: t.peticiones.datos }).from(t.peticiones).where(eq(t.peticiones.id, id)).all()[0]?.datos ?? null,
+    leerHallazgos: () => db.select({ datos: t.hallazgos.datos }).from(t.hallazgos).orderBy(desc(t.hallazgos.fecha)).all().map((r) => r.datos),
+    leerIssues: () => db.select({ datos: t.issues.datos }).from(t.issues).orderBy(desc(t.issues.visto)).all().map((r) => r.datos),
     leerCorridas: (limiteCerradas) => [
       ...db.select({ datos: t.corridas.datos }).from(t.corridas).where(inArray(t.corridas.estado, ['en_cola', 'en_curso', 'esperando_aprobacion']))
         .orderBy(asc(t.corridas.inicio)).all().map((r) => r.datos),
@@ -93,6 +95,14 @@ export function crearAlmacenSqlite(ruta: string): AlmacenSqlite {
         for (const x of c.corridas ?? []) {
           const fila = { estado: x.estado, inicio: x.inicio, datos: x };
           tx.insert(t.corridas).values({ id: x.id, ...fila }).onConflictDoUpdate({ target: t.corridas.id, set: fila }).run();
+        }
+        for (const h of c.hallazgos ?? []) {
+          const fila = { estado: h.estado, fecha: h.fecha, datos: h };
+          tx.insert(t.hallazgos).values({ id: h.id, ...fila }).onConflictDoUpdate({ target: t.hallazgos.id, set: fila }).run();
+        }
+        for (const i of c.issues ?? []) {
+          const fila = { estado: i.estado, visto: i.visto, datos: i };
+          tx.insert(t.issues).values({ id: i.id, ...fila }).onConflictDoUpdate({ target: t.issues.id, set: fila }).run();
         }
         if (c.borrar?.juntas?.length) tx.delete(t.juntas).where(inArray(t.juntas.id, c.borrar.juntas)).run();
         if (c.borrar?.memorias?.length) tx.delete(t.memorias).where(inArray(t.memorias.id, c.borrar.memorias)).run();

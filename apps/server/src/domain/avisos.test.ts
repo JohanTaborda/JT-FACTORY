@@ -14,8 +14,14 @@ describe('qué decisiones avisan al celular', () => {
     expect(debeAvisar(decision({ tipo: 'alerta', prioridad: 'alta' }))).toBe(false);
   });
 
-  it('propuestas, hallazgos y campañas no avisan', () => {
-    for (const tipo of ['propuesta', 'hallazgo', 'aprobar_campana'] as const) {
+  it('un hallazgo solo avisa si es crítico (urgente)', () => {
+    expect(debeAvisar(decision({ tipo: 'hallazgo', prioridad: 'urgente' }))).toBe(true);
+    expect(debeAvisar(decision({ tipo: 'hallazgo', prioridad: 'alta' }))).toBe(false);
+    expect(avisoDe(decision({ tipo: 'hallazgo', prioridad: 'urgente' })).titulo).toBe('Hallazgo crítico');
+  });
+
+  it('propuestas y campañas no avisan', () => {
+    for (const tipo of ['propuesta', 'aprobar_campana'] as const) {
       expect(debeAvisar(decision({ tipo, prioridad: 'urgente' }))).toBe(false);
     }
   });

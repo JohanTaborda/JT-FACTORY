@@ -1,5 +1,5 @@
 // Dobles de los puertos para probar los casos de uso en memoria, sin red ni base de datos.
-import type { ArchivoAdjunto, Corrida, Decision, Junta, LineaActividad, Memoria, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
+import type { ArchivoAdjunto, Corrida, Decision, Hallazgo, IssueSentry, Junta, LineaActividad, Memoria, MensajeMundo, Peticion, PullRequest } from '@jt/shared';
 import { msDe } from '@jt/shared';
 import type { PrRemoto } from '../src/domain/office/engine';
 import type { ArranqueVista, PuertoVistaPrevia } from '../src/ports/vista-previa';
@@ -10,7 +10,7 @@ import { ErrorAccesoGit, type PuertoGit } from '../src/ports/git';
 import type { Publicador } from '../src/ports/publicador';
 import type { Reloj } from '../src/ports/reloj';
 import type { PuertoRespaldos } from '../src/ports/respaldos';
-import type { PuertoCopias } from '../src/ports/copias';
+import type { DiffAuditoria, PuertoCopias } from '../src/ports/copias';
 import type { EjecucionContenedor, PuertoContenedor, ResultadoContenedor } from '../src/ports/contenedor';
 import type { PuertoPrs } from '../src/ports/git';
 import type { PuertoStitch } from '../src/ports/stitch';
@@ -35,6 +35,8 @@ export class AlmacenMemoria implements Almacen {
   ajustes: Record<string, unknown> = {};
   peticiones: Peticion[] = [];
   corridas: Corrida[] = [];
+  hallazgos: Hallazgo[] = [];
+  issues: IssueSentry[] = [];
   guardados = 0;
   /** La base deja de contestar (para probar /salud). */
   roto = false;
@@ -61,6 +63,8 @@ export class AlmacenMemoria implements Almacen {
   leerAjuste<T>(clave: string) { return (structuredClone(this.ajustes[clave]) as T | undefined) ?? null; }
   leerPeticiones(limite: number) { return structuredClone([...this.peticiones].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, limite)); }
   leerPeticion(id: string) { return structuredClone(this.peticiones.find((p) => p.id === id) ?? null); }
+  leerHallazgos() { return [...this.hallazgos].sort((a, b) => b.fecha.localeCompare(a.fecha)); }
+  leerIssues() { return [...this.issues].sort((a, b) => b.visto.localeCompare(a.visto)); }
   leerCorridas(limiteCerradas: number) {
     const abierta = (c: Corrida) => c.estado === 'en_cola' || c.estado === 'en_curso' || c.estado === 'esperando_aprobacion';
     return structuredClone([
@@ -82,6 +86,8 @@ export class AlmacenMemoria implements Almacen {
     Object.assign(this.ajustes, structuredClone(c.ajustes ?? {}));
     for (const x of c.peticiones ?? []) this.peticiones = [...this.peticiones.filter((y) => y.id !== x.id), structuredClone(x)];
     for (const x of c.corridas ?? []) this.corridas = [...this.corridas.filter((y) => y.id !== x.id), structuredClone(x)];
+    for (const x of c.hallazgos ?? []) this.hallazgos = [...this.hallazgos.filter((y) => y.id !== x.id), structuredClone(x)];
+    for (const x of c.issues ?? []) this.issues = [...this.issues.filter((y) => y.id !== x.id), structuredClone(x)];
     this.juntas = this.juntas.filter((j) => !c.borrar?.juntas?.includes(j.id));
     this.memorias = this.memorias.filter((m) => !c.borrar?.memorias?.includes(m.id));
     this.prs = this.prs.filter((p) => !c.borrar?.prs?.some((b) => b.repo === p.repo && b.numero === p.numero));
@@ -204,6 +210,16 @@ export class CopiasFalsas implements PuertoCopias {
     return carpeta;
   }
   async rama(carpeta: string, rama: string) { this.ramas.push({ carpeta, rama }); }
+  carpetaAuditoria(repo: string, fecha: string) { return `C:/corridas/${repo.replace('local:', 'local-').split('/').pop()}/auditoria-${fecha.slice(0, 10).replaceAll('-', '')}`; }
+  /** Lo que devuelve diffDesde() por repositorio (por la carpeta); sin entrada, sin cambios. */
+  diffs: Record<string, DiffAuditoria> = {};
+  /** Las llamadas a diffDesde(): carpeta, base y ventana. */
+  pedidosDiff: { carpeta: string; base: string | null; ventanaDias: number }[] = [];
+  async diffDesde(carpeta: string, base: string | null, ventanaDias: number): Promise<DiffAuditoria> {
+    this.pedidosDiff.push({ carpeta, base, ventanaDias });
+    const nombre = Object.keys(this.diffs).find((r) => carpeta.includes(`/${r.split('/').pop()}/`));
+    return nombre ? this.diffs[nombre]! : { diff: '', archivos: [], cabeza: base ?? 'c0', desde: base };
+  }
   async guardar(carpeta: string, mensaje: string) {
     if (!this.cambios.length) return null;
     const sha = `s${this.commits.length + 1}`;

@@ -46,7 +46,8 @@ describe('reglas de color de los contadores', () => {
 
   it('los contadores sin fuente conectada no se colorean aunque su valor lo pida', () => {
     const n = niveles({ metricas: base({ erroresProduccion: 3, hallazgosCriticos: 1, usoPlanSemana: 95 }) });
-    expect([n.curso, n.errores, n.hallazgos]).toEqual([null, null, null]);
+    expect([n.curso, n.errores]).toEqual([null, null]);
+    expect(n.hallazgos).toBe('rojo');                   // Hallazgos abiertos ya tiene fuente (fase 13)
     expect(n.uso).toBe('rojo');                         // Uso del plan ya tiene fuente (fase 9)
     const conectadas = calcularNiveles(
       { metricas: base({ erroresProduccion: 3, hallazgosCriticos: 1, usoPlanSemana: 95 }), prs: [], decisiones: [], corridas: [] }, AHORA, ALERTAS, {});

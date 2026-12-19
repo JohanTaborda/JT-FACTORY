@@ -5,8 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { crearCarriles } from './application/carriles/carriles';
+import { crearAuditoria } from './application/auditoria';
+import { perfilDeTrabajo, sistemaDePaso } from './domain/carriles/brief';
 import { crearProyectos } from './application/proyectos';
-import { AJUSTE_LOCALES, crearConsultas } from './application/consultar-metricas';
+import { AJUSTE_LOCALES, crearConsultas, estadoContadores } from './application/consultar-metricas';
 import { crearIniciarSesion } from './application/iniciar-sesion';
 import { crearAsistente } from './application/ia/asistente';
 import { crearMonitorClaude } from './application/ia/monitor-claude';
@@ -111,10 +113,11 @@ const copias = config.CORRIDAS_DIR
 // el modo de ejemplo del proyecto y sin tokens. Al arrancar se borra la que haya quedado de antes.
 const proyectos = crearProyectos({ ...deps, copias, vista: crearVistaPreviaDocker(), puerto: config.VISTA_PREVIA_PUERTO });
 void proyectos.limpiar();
+const contenedor = crearContenedorDocker();
 const carriles = crearCarriles({
   ...deps, ia, monitor: monitorClaude, modelos: config.modelos, personajes: config.personajesIA, carriles: config.carriles,
   copias,
-  contenedor: crearContenedorDocker(),
+  contenedor,
   prs: config.GITHUB_TOKEN_AGENTES ? crearPrsGithub(config.GITHUB_TOKEN_AGENTES) : null,
   stitch: config.STITCH_API_KEY ? crearStitch({ clave: config.STITCH_API_KEY }) : null,
   archivos: crearArchivosCorrida(config.carpetaCorridas),
@@ -134,6 +137,24 @@ const bombeo = setInterval(() => carriles.bombear(), 60_000);
 // Carpetas locales: si Johan ya fusionó (o borró) la rama que entregó una corrida.
 void carriles.revisarRamasLocales().catch(() => {});
 const ramasLocales = setInterval(() => void carriles.revisarRamasLocales().catch(() => {}), 5 * 60_000);
+// Auditoría (fase 13): la revisión semanal de Martín. Cada hora mira si pasaron los días del
+// intervalo desde la última revisión completa; comparte con las corridas los 2 lugares de trabajo.
+const martin = config.personajesIA.martin;
+const auditoria = crearAuditoria({
+  ...deps, copias, contenedor, config: config.auditoria, modelo: config.modelos.usos.auditoria,
+  sistema: sistemaDePaso({ base: config.promptTrabajo, nombre: martin?.nombre ?? 'Martín', cargo: martin?.cargo ?? 'Coordinador de Auditoría', trabajo: perfilDeTrabajo(martin?.perfil ?? ''), instrucciones: config.instruccionesPasos.auditoria ?? '' }),
+  llamar: carriles.llamar, hito: carriles.hito, ponerOcupado: carriles.ponerOcupado, lugares: carriles.lugares, repos: carriles.repos,
+  planEnPausa: () => estadoContadores(almacen, relojReal.ahora(), config.alertas).consumo.carrilesEnPausa,
+  iaNoDisponible: () => {
+    const d = monitorClaude.disponible();
+    if (!d.ok) return d.motivo;
+    return monitorClaude.acceso()?.estado === 'invalido' ? 'Claude rechaza el token del plan.' : null;
+  },
+});
+const revisionAuditoria = () => void auditoria.revisarSiToca().catch((e) => app.log.warn(`Auditoría: ${e instanceof Error ? e.message : String(e)}`));
+// La primera comprobación, un minuto después de arrancar (deja terminar la verificación de Claude).
+const auditoriaInicial = setTimeout(revisionAuditoria, 60_000);
+const auditoriaCadaHora = setInterval(revisionAuditoria, 60 * 60_000);
 const adminHash = config.ADMIN_PASSWORD_HASH;
 const salud = crearSalud({ almacen, version: config.version });
 const carpetaWeb = config.carpetaWeb && existsSync(config.carpetaWeb) ? config.carpetaWeb : undefined;
@@ -160,6 +181,7 @@ const { app } = crearServidor({
   },
   carriles,
   proyectos,
+  auditoria: { iniciar: auditoria.iniciar, corregirHallazgo: carriles.corregirHallazgo, descartarHallazgo: carriles.descartarHallazgo },
   log: true,
 });
 const detener = sincronizarGithub
@@ -204,6 +226,8 @@ void monitorClaude.alArrancar()
 const cerrar = async () => {
   clearInterval(bombeo);
   clearInterval(ramasLocales);
+  clearTimeout(auditoriaInicial);
+  clearInterval(auditoriaCadaHora);
   detener();
   detenerTareas();
   await proyectos.limpiar();

@@ -17,6 +17,8 @@ import type { PuertoCopias } from '../../../ports/copias';
 const ejecutar = promisify(execFile);
 const LIMITE_MS = 5 * 60_000;
 const MAX_DIFF = 60_000;
+/** El árbol vacío de git: comparar contra él da todo el repositorio. */
+const ARBOL_VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 /** Quién firma los commits de las corridas. */
 const AUTOR = ['-c', 'user.name=JT Factory', '-c', 'user.email=fabrica@jt-factory.local'];
 const BLOQUEOS = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'];
@@ -101,6 +103,25 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
       } catch (e) {
         throw new Error(`No se pudo clonar ${repo}: ${e instanceof Error ? e.message : String(e)}`);
       }
+    },
+
+    carpetaAuditoria: (repo, fecha) => join(dir, carpetaRepo(repo), `auditoria-${fecha.slice(0, 10).replaceAll('-', '')}`),
+
+    async diffDesde(carpeta, base, ventanaDias) {
+      if (!(await git(['branch', '-r', '--list', 'origin/develop'], carpeta)).trim()) {
+        throw new Error('El repositorio no tiene la rama develop: Martín revisa lo que cambió en develop.');
+      }
+      const cabeza = (await git(['rev-parse', 'origin/develop'], carpeta)).trim();
+      const existe = base ? await si(['merge-base', '--is-ancestor', base, cabeza], carpeta) : false;
+      const desde = existe ? base : (await git(['rev-list', '-1', `--before=${ventanaDias} days ago`, cabeza], carpeta)).trim() || null;
+      // Sin commit de partida: contra el árbol vacío de git (todo el repositorio).
+      const partida = desde ?? ARBOL_VACIO;
+      const archivos = lineas(await git(['diff', '--name-only', partida, cabeza], carpeta)).sort();
+      if (!archivos.length) return { diff: '', archivos, cabeza, desde };
+      const resumen = await git(['diff', '--stat', partida, cabeza], carpeta);
+      const completo = await git(['diff', partida, cabeza], carpeta);
+      const recortado = completo.length > MAX_DIFF ? `${completo.slice(0, MAX_DIFF)}\n[… diff recortado: ${completo.length - MAX_DIFF} caracteres más]` : completo;
+      return { diff: `${resumen.trim()}\n\n${recortado}`, archivos, cabeza, desde };
     },
 
     async rama(carpeta, rama) {

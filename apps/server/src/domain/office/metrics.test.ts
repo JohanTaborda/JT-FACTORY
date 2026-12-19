@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Corrida } from '@jt/shared';
+import type { Corrida, Hallazgo } from '@jt/shared';
 import { AHORA, decision, prGuardado } from '../../../test/datos';
 import { calcularMetricas, FUENTES_PENDIENTES, ritmoEntregas } from './metrics';
 
@@ -45,8 +45,14 @@ describe('métricas de la barra superior', () => {
     expect(calcularMetricas({ prs: [], decisiones: [], corridas }, AHORA)).toMatchObject({ corridasEnCurso: 1, corridasEnCola: 2 });
   });
 
-  it('marca las fuentes que se conectan en fases posteriores (En curso y Uso del plan ya están conectados)', () => {
-    expect(FUENTES_PENDIENTES).toEqual({ errores: 13, hallazgos: 13 });
+  it('marca las fuentes que se conectan en fases posteriores (los hallazgos ya están conectados)', () => {
+    expect(FUENTES_PENDIENTES).toEqual({ errores: 13 });
+  });
+
+  it('Hallazgos abiertos: los nuevos y los que están en corrección; críticos aparte', () => {
+    const h = (id: string, estado: Hallazgo['estado'], severidad: Hallazgo['severidad'] = 'media'): Hallazgo => ({ id, origen: 'auditoria', severidad, titulo: id, detalle: 'x', repo: 'r/r', estado, fecha: AHORA });
+    const hallazgos = [h('a', 'nuevo'), h('b', 'aprobado', 'critica'), h('c', 'descartado', 'critica'), h('d', 'corregido')];
+    expect(calcularMetricas({ prs: [], decisiones: [], hallazgos }, AHORA)).toMatchObject({ hallazgosAbiertos: 2, hallazgosCriticos: 1 });
   });
 
   it('Uso del plan: el porcentaje del consumo de la semana', () => {

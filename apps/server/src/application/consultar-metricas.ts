@@ -31,7 +31,7 @@ export function estadoContadores(almacen: Almacen, ahora: string, alertas: Alert
   const decisiones = almacen.leerDecisiones();
   const corridas = almacen.leerCorridas(MAX_CORRIDAS_HISTORIAL);
   const consumo = consumoDeLaSemana(almacen, ahora, alertas);
-  const metricas = calcularMetricas({ prs, decisiones, usoPlan: consumo.porcentaje, corridas }, ahora);
+  const metricas = calcularMetricas({ prs, decisiones, usoPlan: consumo.porcentaje, corridas, hallazgos: almacen.leerHallazgos() }, ahora);
   const niveles = calcularNiveles({ metricas, prs, decisiones, corridas }, ahora, alertas, FUENTES_PENDIENTES);
   return { metricas, niveles, consumo };
 }
@@ -66,7 +66,7 @@ export function crearConsultas({ almacen, reloj, alertas, costos, servidor, ahor
         conversaciones: almacen.leerConversacionesAbiertas().map(({ id, coordinadorId, mensajes, resumida }) => ({ id, coordinadorId, mensajes, resumida })),
         junta: almacen.leerJuntaActiva(),
         corridas: almacen.leerCorridas(MAX_CORRIDAS_CERRADAS),
-        hallazgos: [],
+        hallazgos: almacen.leerHallazgos(),
         peticiones: almacen.leerPeticiones(MAX_PETICIONES),
         repos: [...(almacen.leerAjuste<string[]>(AJUSTE_SEGUIDOS) ?? []), ...Object.keys(almacen.leerAjuste<Record<string, string>>(AJUSTE_LOCALES) ?? {})],
         ahora: ocupados(),

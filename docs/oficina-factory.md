@@ -1525,14 +1525,14 @@ Auditoría busca problemas antes de que los vean tus usuarios y te avisa de los 
 
 ### Revisión de código (preventiva)
 
-- Una vez por semana, de noche, Martín revisa solo lo que cambió desde la revisión anterior en cada repositorio conectado, no el código completo.
+- Una vez por semana, Martín revisa solo lo que cambió en `develop` desde la revisión anterior en cada repositorio conectado, no el código completo. Con la fábrica en el PC, arranca en cuanto pasaron 7 días y la fábrica está encendida; también con el botón Revisar ahora (ver la fase 13).
 - Busca errores probables, código frágil o duplicado, dependencias con vulnerabilidades conocidas y pruebas que faltan.
-- Tiene un tope de revisiones por semana. Si un repositorio no tuvo cambios, no se revisa.
+- Tiene un tope de tokens por repositorio revisado. Si un repositorio no tuvo cambios, no se revisa.
 
 ### Sentry (reactiva)
 
 - Cada aplicación envía sus errores a Sentry; el plan gratuito alcanza para empezar.
-- Sentry avisa a la fábrica por webhook (`POST /api/webhooks/sentry`) solo cuando un issue es nuevo o reaparece (regresión) y supera un umbral; por ejemplo, más de 5 usuarios afectados.
+- Solo cuentan los issues nuevos o que reaparecen (regresión) y superan un umbral de usuarios afectados en 24 horas (`sentryUmbralUsuarios`, hoy 10). La fábrica los consulta cada 5 minutos en la API de Sentry; en el servidor también puede avisar Sentry por webhook (`POST /api/webhooks/sentry`).
 - Martín lee el issue (traza, archivo, línea y usuarios afectados) y lo convierte en un hallazgo con severidad.
 - Para consultar Sentry, el servidor usa la API de Sentry con un token de solo lectura. El MCP de Sentry es una alternativa si más adelante prefieres darle esa herramienta directamente a Martín.
 
@@ -1753,6 +1753,16 @@ Empieza cuando el diseño esté aprobado.
 - **Fase 13. Auditoría y Sentry**
   - Entregable: revisión semanal de cambios por Martín, webhook de Sentry con umbral, el contador "Errores en producción" con datos reales, hallazgos en la bandeja y carril Corrección conectado.
   - Terminado cuando: un error de prueba en Sentry que supera el umbral aparece como hallazgo, lo apruebas y termina en un PR con la corrección.
+  - Decisiones (dic-2026), tomadas con Johan:
+    - **Para qué.** Lo que más le sirve hoy a Johan es la revisión semanal de Martín. Sentry queda conectado y probado de punta a punta para cuando despliegue sus apps; hoy no hay nada en producción.
+    - **La revisión es un trabajo propio de Auditoría,** aparte de las corridas: reusa la copia en `CORRIDAS_DIR`, Docker, Claude con herramientas de lectura y el registro de tokens, pero no aparece en Corridas, Números ni el tiempo de ciclo. Mientras corre ocupa uno de los 2 lugares de trabajo de las corridas. Su consumo sale en Uso del plan como "Revisión de Auditoría" (uso `auditoria`, Opus 5.5 medio).
+    - **Cuándo.** Con la fábrica en el PC no hay horario nocturno garantizado: cada hora la fábrica mira si pasaron 7 días desde la última revisión completa y, si es así, la arranca. El botón **Revisar ahora** del panel de Auditoría (PC) la pide cuando Johan quiera. Si el uso del plan está al 100 %, espera.
+    - **Qué revisa.** Cada repositorio en seguimiento (y las carpetas locales), solo los commits de `develop` desde el último revisado (la primera vez, los de los últimos 7 días). Sin cambios no se llama a Claude. Si hay archivo de bloqueo, `npm audit` (o `pnpm audit`) corre en Docker sin tokens. Tope de 250.000 tokens por repositorio; si se pasa, se guarda lo encontrado y la siguiente revisión sigue desde el mismo punto. Configuración en `data/auditoria.json`.
+    - **Hallazgos.** Severidad, título, detalle con evidencia, archivo, línea y quién corrige. No se repite uno abierto o descartado (misma huella: repositorio, archivo y título). Tarjeta en la bandeja solo para severidad media, alta o crítica; los de baja quedan en la pantalla "Hallazgos" de Auditoría, con los mismos botones. Solo los críticos generan aviso al celular.
+    - **Corrección desde un hallazgo.** **Aprobar corrección** crea una petición y su corrida de Corrección que arranca en la prueba de Brayan: el hallazgo ya es el error documentado y la aprobación de Johan ya ocurrió. Al fusionar el PR, el hallazgo queda corregido; si la corrida se cancela, el hallazgo vuelve a la bandeja. **Descartar** lleva un motivo opcional que Martín recuerda.
+    - **Sentry.** La fábrica consulta la API de Sentry cada 5 minutos con `SENTRY_AUTH_TOKEN` (solo lectura), así funciona en el PC sin abrir nada a internet; el webhook firmado (`SENTRY_WEBHOOK_SECRET`) queda listo para el servidor. `data/sentry.json` dice la región de la API, la organización y qué proyecto corresponde a qué repositorio. Un issue nuevo o en regresión con más usuarios afectados en 24 h que el umbral cuenta en "Errores en producción" y se vuelve hallazgo una sola vez (severidad mínima media, escrita por Martín). Si se resuelve en Sentry, el hallazgo se cierra solo con ese motivo.
+    - **Una corrida trabada no pregunta primero a Johan: diagnostica Calidad.** Cuando un paso agota sus intentos o la corrida vuelve a Desarrollo más de 2 veces, Brayan (uso `diagnostico`, Sonnet 5.5 medio) lee el historial de la corrida, el código y lo que falló, y la manda al paso responsable con instrucciones concretas (por ejemplo, Tiffanni si la spec está mal o Desarrollo si es el código). Si el error está en sus propias pruebas protegidas, las corrige él en su commit y la corrida sigue con Desarrollo; si Desarrollo vuelve y su código ya cumple, sigue sin fallar. Solo llegan a Johan los fallos del entorno (Docker, GitHub, tokens, la red), lo que Brayan juzga que nadie del equipo puede arreglar y la corrida que ya tuvo 3 diagnósticos. El tope de tokens por corrida sigue igual y detiene la corrida sin diagnóstico. La tarjeta de una corrida detenida trae **Mandar a Calidad** (además de Reintentar y Cancelar) para pedir el diagnóstico a mano.
+    - **Se construye en 2 PRs:** la revisión de Martín, los hallazgos y la Corrección desde un hallazgo (13a); Sentry (13b), con la prueba que cierra la fase sobre `factory-pruebas`.
 
 ## Riesgos y consideraciones
 

@@ -1,11 +1,12 @@
 // Contadores de la barra superior, calculados con datos reales (sección "Interfaz de usuario").
 // GitHub, la bandeja, el uso del plan y las corridas de los carriles (En curso, tiempo de ciclo y
-// pruebas en verde); los errores y los hallazgos se conectan en la fase 13.
-import type { Corrida, Decision, FuentesPendientes, Metricas, PullRequest, SemanaEntregas } from '@jt/shared';
+// pruebas en verde) y los hallazgos de Auditoría; los errores de Sentry llegan en la fase 13.
+import type { Corrida, Decision, FuentesPendientes, Hallazgo, Metricas, PullRequest, SemanaEntregas } from '@jt/shared';
 import { horasEntre, lunesDe } from '@jt/shared';
+import { abiertos as hallazgosAbiertos, criticos as hallazgosCriticos } from '../auditoria';
 
 /** Contadores sin fuente todavía, con la fase en que se conectan: muestran "—". */
-export const FUENTES_PENDIENTES: FuentesPendientes = { errores: 13, hallazgos: 13 };
+export const FUENTES_PENDIENTES: FuentesPendientes = { errores: 13 };
 
 export interface DatosMetricas {
   prs: PullRequest[];
@@ -14,12 +15,14 @@ export interface DatosMetricas {
   usoPlan?: number;
   /** Las corridas abiertas de los carriles (En curso). */
   corridas?: Corrida[];
+  /** Los hallazgos de Auditoría (Hallazgos abiertos). */
+  hallazgos?: Hallazgo[];
 }
 
 /** PRs que esperan revisión: abiertos y sin borradores, sin importar el CI. */
 export const porRevisar = (prs: PullRequest[]) => prs.filter((p) => p.estado === 'abierto' && !p.borrador);
 
-export function calcularMetricas({ prs, decisiones, usoPlan = 0, corridas = [] }: DatosMetricas, ahora: string): Metricas {
+export function calcularMetricas({ prs, decisiones, usoPlan = 0, corridas = [], hallazgos = [] }: DatosMetricas, ahora: string): Metricas {
   const abiertos = porRevisar(prs);
   const lunes = lunesDe(ahora);
   return {
@@ -31,8 +34,8 @@ export function calcularMetricas({ prs, decisiones, usoPlan = 0, corridas = [] }
     entregadoSemana: prs.filter((p) => p.estado === 'fusionado' && (p.fusionado ?? '') >= lunes).length,
     erroresProduccion: 0,
     usuariosAfectados24h: 0,
-    hallazgosAbiertos: 0,
-    hallazgosCriticos: 0,
+    hallazgosAbiertos: hallazgosAbiertos(hallazgos).length,
+    hallazgosCriticos: hallazgosCriticos(hallazgos).length,
     usoPlanSemana: usoPlan,
     esperanAJohan: decisiones.filter((d) => d.estado === 'pendiente').length,
     tiempoCicloHoras: tiempoCiclo(corridas, restarDias(ahora, DIAS_HISTORIAL), ahora),

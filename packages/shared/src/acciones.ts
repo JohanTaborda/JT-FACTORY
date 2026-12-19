@@ -9,7 +9,7 @@ export type OpcionDecision = Decision['opciones'][number];
 /** Acciones que ya ejecutan su caso de uso en el servidor. */
 export const ACCIONES_CONECTADAS: readonly AccionDecision[] = [
   'archivar', 'atender', 'responder_brief', 'seguir_con_supuestos', 'cancelar_corrida',
-  'aprobar_propuesta', 'rechazar_propuesta', 'crear_peticion',
+  'aprobar_propuesta', 'rechazar_propuesta', 'crear_peticion', 'mandar_a_calidad',
 ];
 
 /**
@@ -59,9 +59,7 @@ export function accionPendiente(tipo: TipoDecision, accion: AccionDecision): Acc
   if ((tipo === 'revisar_pr' || tipo === 'reintentos_agotados') && accion === 'aprobar_paso') return null;
   // Aprobar la spec (o pedir cambios con una instrucción) mueve la corrida de Nueva función (parte 3).
   if (tipo === 'aprobar_spec' && (accion === 'aprobar_paso' || accion === 'pedir_cambios')) return null;
-  if (tipo === 'hallazgo' || accion === 'abrir_correccion' || accion === 'descartar_hallazgo') {
-    return { fase: 13, motivo: 'Los hallazgos llegan con Auditoría y Sentry en la fase 13.' };
-  }
+  if (tipo === 'hallazgo' && (accion === 'abrir_correccion' || accion === 'descartar_hallazgo')) return null;
   if (tipo === 'aprobar_campana') return { motivo: 'El carril Campaña está en pausa por decisión de Johan.' };
   return SIN_CONECTAR;
 }

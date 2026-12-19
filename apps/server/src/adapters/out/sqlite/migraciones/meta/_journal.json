@@ -29,6 +29,13 @@
       "when": 1797470032742,
       "tag": "0003_carriles",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797623128800,
+      "tag": "0004_auditoria",
+      "breakpoints": true
     }
   ]
 }

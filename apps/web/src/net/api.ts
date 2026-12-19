@@ -146,6 +146,7 @@ function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: str
     case 'crear_peticion':
     case 'aprobar_propuesta':
     case 'rechazar_propuesta':
+    case 'mandar_a_calidad':
       break;
   }
 }
@@ -166,6 +167,7 @@ function efectoEjemplo(d: Decision, accion: AccionDecision, instruccion?: string
     rechazar_propuesta: `Johan rechazó la propuesta.${instruccion ? ` Motivo: ${instruccion}` : ''}`,
     atender: 'Atendida por Johan.',
     archivar: 'Archivada por Johan.',
+    mandar_a_calidad: 'Calidad revisa dónde está el error y manda la corrida al responsable.',
   };
   return { estado: 'resuelta', resultado: texto[accion] };
 }
@@ -937,4 +939,34 @@ export async function cerrarVistaPrevia(): Promise<string | null> {
   } catch {
     return 'El servidor no responde.';
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// Auditoría (fase 13): Revisar ahora y los hallazgos sin tarjeta (severidad baja)
+// ---------------------------------------------------------------------------------------
+
+const INICIO_REVISION: Record<string, string> = {
+  iniciada: 'Martín empezó la revisión: los hallazgos llegan a la bandeja y a Actividad.',
+  en_curso: 'Martín ya está revisando.',
+  sin_lugar: 'Hay 2 corridas trabajando: la revisión arranca cuando termine una (o pídela otra vez).',
+  en_pausa: 'El uso del plan llegó al tope de la semana: la revisión espera al lunes.',
+  sin_ia: 'Claude no está disponible: revisa la conexión en la barra superior.',
+  sin_copias: 'Falta CORRIDAS_DIR en el .env: no hay dónde clonar los repositorios.',
+};
+
+/** "Revisar ahora": responde enseguida con lo que pasó (arrancó, o por qué no). */
+const SIN_DEMO_AUDITORIA = 'La revisión de Auditoría necesita el servidor: en la Demostración no se revisa nada.';
+
+export async function revisarAuditoria(): Promise<{ ok: boolean; mensaje: string }> {
+  if (DEMOSTRACION) return { ok: false, mensaje: SIN_DEMO_AUDITORIA };
+  const r = await enviarJson<{ estado: string }>('/api/auditoria/revisar');
+  if (!r.ok) return { ok: false, mensaje: r.error };
+  return { ok: r.datos.estado === 'iniciada', mensaje: INICIO_REVISION[r.datos.estado] ?? r.datos.estado };
+}
+
+/** Corrige o descarta un hallazgo de severidad baja (los demás se deciden en su tarjeta). Devuelve el error, o null. */
+export async function decidirHallazgo(id: string, accion: 'corregir' | 'descartar', motivo?: string): Promise<string | null> {
+  if (DEMOSTRACION) return SIN_DEMO_AUDITORIA;
+  const r = await enviarJson<{ ok: true }>(`/api/hallazgos/${encodeURIComponent(id)}`, { accion, ...(motivo ? { motivo } : {}) });
+  return r.ok ? null : r.error;
 }
