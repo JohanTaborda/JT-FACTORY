@@ -34,6 +34,7 @@ const MODELOS: ConfigModelos = {
     seguridad: { modelo: 'claude-opus-5-5', esfuerzo: 'high' },
     hallazgo: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
     auditoria: { modelo: 'claude-opus-5-5', esfuerzo: 'medium' },
+    diagnostico: { modelo: 'claude-sonnet-5-5', esfuerzo: 'medium' },
   },
   presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
 };

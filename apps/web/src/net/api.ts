@@ -146,6 +146,7 @@ function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: str
     case 'crear_peticion':
     case 'aprobar_propuesta':
     case 'rechazar_propuesta':
+    case 'mandar_a_calidad':
       break;
   }
 }
@@ -166,6 +167,7 @@ function efectoEjemplo(d: Decision, accion: AccionDecision, instruccion?: string
     rechazar_propuesta: `Johan rechazó la propuesta.${instruccion ? ` Motivo: ${instruccion}` : ''}`,
     atender: 'Atendida por Johan.',
     archivar: 'Archivada por Johan.',
+    mandar_a_calidad: 'Calidad revisa dónde está el error y manda la corrida al responsable.',
   };
   return { estado: 'resuelta', resultado: texto[accion] };
 }

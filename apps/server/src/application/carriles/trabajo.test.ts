@@ -17,7 +17,7 @@ const MODELOS = {
     verificacion: uso('claude-haiku-5-5', 'low'), brief: uso('claude-sonnet-5-5', 'high'), spec: uso('claude-sonnet-5-5', 'medium'),
     implementacion: uso('claude-sonnet-5-5', 'high'), escalado: uso('claude-opus-5-5', 'medium'), revision: uso('claude-sonnet-5-5', 'high'),
     suite: uso('claude-sonnet-5-5', 'medium'), pr: uso('claude-sonnet-5-5', 'low'), aporte: uso('claude-sonnet-5-5', 'medium'),
-    hallazgo: uso('claude-sonnet-5-5', 'medium'), diseno: uso('claude-sonnet-5-5', 'medium'), pruebas: uso('claude-sonnet-5-5', 'medium'), plan: uso('claude-sonnet-5-5', 'high'), seguridad: uso('claude-opus-5-5', 'high'),
+    hallazgo: uso('claude-sonnet-5-5', 'medium'), diagnostico: uso('claude-sonnet-5-5', 'medium'), diseno: uso('claude-sonnet-5-5', 'medium'), pruebas: uso('claude-sonnet-5-5', 'medium'), plan: uso('claude-sonnet-5-5', 'high'), seguridad: uso('claude-opus-5-5', 'high'),
   },
   presupuesto: { sistema: 1200, fabrica: 500, memorias: 400, maxMemorias: 8, historial: 600, maxMensajes: 6, respuesta: 700 },
 } as unknown as ConfigModelos;
@@ -51,7 +51,7 @@ const INSTRUCCIONES = {
   spec: '<tarea>PASO-SPEC</tarea>', 'impl-prueba': '<tarea>PASO-PRUEBA</tarea>', 'impl-codigo': '<tarea>PASO-CODIGO</tarea>',
   revision: '<tarea>PASO-REVISION</tarea>', suite: '<tarea>PASO-SUITE</tarea>', pr: '<tarea>PASO-PR</tarea>', aporte: '<tarea>PASO-APORTE</tarea>',
   diseno: '<tarea>PASO-DISENO</tarea>', pruebas: '<tarea>PASO-PRUEBAS</tarea>', plan: '<tarea>PASO-PLAN</tarea>', seguridad: '<tarea>PASO-SEGURIDAD</tarea>',
-  hallazgo: '<tarea>PASO-HALLAZGO</tarea>', 'prueba-error': '<tarea>PASO-PRUEBA-ERROR</tarea>', datos: '<tarea>PASO-DATOS</tarea>', 'suite-pruebas': '<tarea>PASO-SUITE-PRUEBAS</tarea>',
+  hallazgo: '<tarea>PASO-HALLAZGO</tarea>', 'prueba-error': '<tarea>PASO-PRUEBA-ERROR</tarea>', datos: '<tarea>PASO-DATOS</tarea>', 'suite-pruebas': '<tarea>PASO-SUITE-PRUEBAS</tarea>', diagnostico: '<tarea>PASO-DIAGNOSTICO</tarea>',
 };
 
 const BRIEF = (ruta = [{ pasoId: 'aj-brief', origen: 'base' }]) => JSON.stringify({
@@ -93,6 +93,7 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
     'prueba-error': () => { copias.cambios = ['src/contador.test.ts']; return JSON.stringify({ resumen: 'Prueba que reproduce el contador desactualizado.' }); },
     datos: () => { copias.cambios = ['db/esquema.sql']; return JSON.stringify({ resumen: 'Agrega la columna envio_gratis.' }); },
     'suite-pruebas': () => { copias.cambios = ['src/carrito.test.ts']; return JSON.stringify({ resumen: 'Quité la variable sin usar.' }); },
+    diagnostico: () => JSON.stringify({ responsable: 'johan', instrucciones: '', resumen: 'Ningún área puede arreglarlo.' }),
     ...o.guion,
   };
   ia.porDefecto = 'sin guion';
@@ -255,7 +256,7 @@ describe('carril Ajuste de punta a punta', () => {
     expect(llamadasDe(s, 'impl-codigo')[2]!.modelo.modelo).toBe('claude-opus-5-5');
     const d = s.almacen.decisiones.find((x) => x.tipo === 'reintentos_agotados')!;
     expect(d).toMatchObject({ corridaId: c.id, prioridad: 'alta', areaOrigenId: 'desarrollo', estado: 'pendiente' });
-    expect(d.opciones.map((o) => o.accion)).toEqual(['aprobar_paso', 'cancelar_corrida']);
+    expect(d.opciones.map((o) => o.accion)).toEqual(['aprobar_paso', 'mandar_a_calidad', 'cancelar_corrida']);
 
     // Johan pide reintentar: la corrida vuelve a la cola desde el mismo paso, con los intentos en cero.
     s.copias.cambios = [];
@@ -360,6 +361,92 @@ describe('carril Ajuste de punta a punta', () => {
     await s.carriles.esperar();
     expect(corrida(s)).toMatchObject({ estado: 'esperando_aprobacion', pasoActual: 2 });
     expect(corrida(s).error).toMatch(/tope de 2\.000 tokens/);
+    expect(s.almacen.decisiones.filter((d) => d.tipo === 'reintentos_agotados')).toHaveLength(1);
+  });
+});
+
+describe('Calidad diagnostica cuando una corrida se traba', () => {
+  const sinCambios = (s: { copias: CopiasFalsas }) => { s.copias.cambios = []; return JSON.stringify({ resumen: 'No cambié nada.' }); };
+
+  it('un paso que agota sus intentos no pregunta a Johan: Brayan encuentra al responsable y la corrida sigue', async () => {
+    let impl = 0;
+    const s = montar({ contenedor: ROJO_VERDE(), guion: {
+      'impl-codigo': () => (++impl <= 3 ? sinCambios(s) : (s.copias.cambios = ['src/carrito.ts'], JSON.stringify({ resumen: 'Calcula el envío.' }))),
+      diagnostico: () => JSON.stringify({ responsable: 'aj-spec', instrucciones: 'La spec no dice desde qué monto es gratis el envío.', resumen: 'Falta el monto en la spec.' }),
+    } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(s.almacen.decisiones.filter((d) => d.tipo === 'reintentos_agotados')).toHaveLength(0);
+    expect(llamadasDe(s, 'diagnostico')).toHaveLength(1);
+    expect(llamadasDe(s, 'diagnostico')[0]!).toMatchObject({ personajeId: 'brayan', uso: 'diagnostico' });
+    expect(llamadasDe(s, 'diagnostico')[0]!.mensaje).toMatch(/No cambió ningún archivo/);
+    expect(llamadasDe(s, 'spec')).toHaveLength(2);
+    expect(llamadasDe(s, 'spec')[1]!.mensaje).toContain('<pendiente>\nLa spec no dice desde qué monto es gratis el envío.\n</pendiente>');
+    expect(c.registro!.some((r) => r.pasoId === 'diagnostico' && r.agenteId === 'brayan' && /Falta el monto/.test(r.resumen))).toBe(true);
+    expect(c).toMatchObject({ diagnosticos: 1, prNumero: 8 });
+  });
+
+  it('si el error está en las pruebas, Brayan las corrige y la corrida vuelve a Desarrollo, que sigue aunque su código ya cumpla', async () => {
+    let revisiones = 0;
+    let impl = 0;
+    const s = montar({ contenedor: ROJO_VERDE(), guion: {
+      suite: () => (++revisiones <= 3
+        ? JSON.stringify({ verde: false, resumen: 'Falla el build.', observaciones: 'npm run build falla.' })
+        : JSON.stringify({ verde: true, resumen: 'Cubre los criterios.', observaciones: '' })),
+      'impl-codigo': () => (++impl <= 3 ? (s.copias.cambios = ['src/carrito.ts'], JSON.stringify({ resumen: 'Ajusté el código.' })) : sinCambios(s)),
+      diagnostico: () => JSON.stringify({ responsable: 'pruebas', instrucciones: 'src/carrito.test.ts: TS6133, una variable sin usar.', resumen: 'El error está en la prueba.' }),
+    } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(s.almacen.decisiones.filter((d) => d.tipo === 'reintentos_agotados')).toHaveLength(0);
+    expect(llamadasDe(s, 'suite-pruebas')).toHaveLength(1);
+    expect(llamadasDe(s, 'suite-pruebas')[0]!.mensaje).toContain('TS6133');
+    const corregida = s.copias.commits.find((x) => /^test: corregir la prueba/.test(x.mensaje))!;
+    expect(c.commitPrueba).toBe(corregida.sha);
+    expect(llamadasDe(s, 'impl-codigo')[3]!.mensaje).toMatch(/Brayan corrigió las pruebas: Quité la variable sin usar\./);
+    expect(c.registro!.filter((r) => r.agenteId === 'camila').at(-1)).toMatchObject({ resultado: 'ok' });
+    expect(c).toMatchObject({ diagnosticos: 1, prNumero: 8 });
+  });
+
+  it('si Brayan ve que nadie del equipo puede arreglarlo, la corrida se detiene con su explicación y la tarjeta trae Mandar a Calidad', async () => {
+    const s = montar({ contenedor: ROJO_VERDE(), guion: { 'impl-codigo': () => sinCambios(s) } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const c = corrida(s);
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'reintentos_agotados')!;
+    expect(d.contexto).toMatch(/Brayan \(Calidad\) lo revisó: Ningún área puede arreglarlo\./);
+    expect(d.opciones.map((o) => o.texto)).toEqual(['Reintentar', 'Mandar a Calidad', 'Cancelar corrida']);
+    expect(c).toMatchObject({ estado: 'esperando_aprobacion', diagnosticos: 1 });
+    expect(c.diagnostico).toBeUndefined();
+  });
+
+  it('Mandar a Calidad desde la tarjeta: Brayan diagnostica otra vez y la corrida sigue con el responsable', async () => {
+    let diagnosticos = 0;
+    let impl = 0;
+    const s = montar({ contenedor: ROJO_VERDE(), guion: {
+      'impl-codigo': () => (++impl <= 3 ? sinCambios(s) : (s.copias.cambios = ['src/carrito.ts'], JSON.stringify({ resumen: 'Calcula el envío.' }))),
+      diagnostico: () => (++diagnosticos === 1
+        ? JSON.stringify({ responsable: 'johan', instrucciones: '', resumen: 'No lo veo claro.' })
+        : JSON.stringify({ responsable: 'aj-impl', instrucciones: 'Usa calcularEnvio de src/envio.ts.', resumen: 'Falta usar la función existente.' })),
+    } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'reintentos_agotados')!;
+    expect(await s.despachar(d.id, 'calidad')).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    await s.carriles.esperar();
+    expect(llamadasDe(s, 'diagnostico')).toHaveLength(2);
+    expect(llamadasDe(s, 'impl-codigo').at(-1)!.mensaje).toContain('Usa calcularEnvio de src/envio.ts.');
+    expect(corrida(s)).toMatchObject({ diagnosticos: 2, prNumero: 8 });
+  });
+
+  it('un fallo del entorno no gasta un diagnóstico: la corrida se detiene directo', async () => {
+    const s = montar({ contenedor: ROJO_VERDE(), guion: { 'impl-codigo': () => { throw new Error('Cannot connect to the Docker daemon'); } } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    expect(llamadasDe(s, 'diagnostico')).toHaveLength(0);
     expect(s.almacen.decisiones.filter((d) => d.tipo === 'reintentos_agotados')).toHaveLength(1);
   });
 });

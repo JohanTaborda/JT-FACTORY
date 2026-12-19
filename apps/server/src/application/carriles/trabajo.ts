@@ -4,11 +4,12 @@
 // pruebas, corre la suite, sube la rama y abre el PR. Después de cada paso, la corrida sigue, vuelve
 // a Desarrollo o se reintenta; al agotar intentos, vueltas o tokens, llega una decisión a Johan.
 import type { Carril, Corrida, Decision, PasoCarril, Peticion, RegistroPaso, UsoIA } from '@jt/shared';
-import { accionDePaso, esRepoLocal, esquemaAporteIA, esquemaDisenoIA, esquemaImplIA, esquemaPlanIA, esquemaPrIA, esquemaRevisionIA, esquemaSeguridadIA, esquemaSpecIA, esquemaSuiteIA, numeroDeCorrida } from '@jt/shared';
+import { accionDePaso, esRepoLocal, esquemaAporteIA, esquemaDiagnosticoIA, esquemaDisenoIA, esquemaImplIA, esquemaPlanIA, esquemaPrIA, esquemaRevisionIA, esquemaSeguridadIA, esquemaSpecIA, esquemaSuiteIA, numeroDeCorrida } from '@jt/shared';
 import { perfilDeTrabajo, sistemaDePaso } from '../../domain/carriles/brief';
 import { mensajeDePaso } from '../../domain/carriles/mensajes';
 import { agenteDelPaso, esUltimaImplementacion, nombreRama, pasoOmitido, rutaDeCorrida, tipoDePaso, transicion, type ResultadoPaso, type TipoPaso } from '../../domain/carriles/pasos';
 import { carpetaDiseno, documentoDiseno, firmaDiseno } from '../../domain/carriles/diseno';
+import { aplicarDiagnostico, destinosDiagnostico, historialDiagnostico, tocaDiagnostico, volverConPruebasCorregidas } from '../../domain/carriles/diagnostico';
 import { configProyecto, type ConfigProyecto } from '../../domain/carriles/proyecto';
 import { extraerJson } from '../../domain/ia/json';
 import type { PuertoContenedor, ResultadoContenedor } from '../../ports/contenedor';
@@ -84,13 +85,23 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     return { carril, p, ruta, paso: ruta[c.pasoActual] as PasoCarril | undefined };
   }
 
-  /** La tarjeta cuando la corrida se detiene (intentos, vueltas o tokens agotados). */
-  function detener(c: Corrida, paso: PasoCarril, motivo: string) {
+  /** Quien diagnostica una corrida trabada: Calidad. */
+  const CALIDAD = 'brayan';
+
+  /**
+   * La tarjeta cuando la corrida se detiene (intentos, vueltas o tokens agotados). Salvo por el
+   * tope de tokens, trae "Mandar a Calidad": Brayan revisa dónde está el error.
+   */
+  function detener(c: Corrida, paso: PasoCarril, motivo: string, conCalidad = true) {
     const d: Decision = {
       id: `d-${nuevoId()}`, tipo: 'reintentos_agotados', areaOrigenId: paso.areaId, corridaId: c.id, prioridad: 'alta', estado: 'pendiente', creada: reloj.ahora(),
       titulo: `La corrida ${num(c)} se detuvo: ${nombre(agenteDelPaso(paso, c))} ${accionDePaso(paso.id)}`,
       contexto: corto(motivo, 300),
-      opciones: [{ id: 'reintentar', texto: 'Reintentar', accion: 'aprobar_paso' }, { id: 'cancelar', texto: 'Cancelar corrida', accion: 'cancelar_corrida' }],
+      opciones: [
+        { id: 'reintentar', texto: 'Reintentar', accion: 'aprobar_paso' },
+        ...(conCalidad ? [{ id: 'calidad', texto: 'Mandar a Calidad', accion: 'mandar_a_calidad' as const }] : []),
+        { id: 'cancelar', texto: 'Cancelar corrida', accion: 'cancelar_corrida' },
+      ],
     };
     guardarCorrida({ ...c, estado: 'esperando_aprobacion', error: motivo, motivoEspera: undefined }, { decisiones: [d] }, 'corrida.detenida');
     publicador.publicar({ tipo: 'decision.nueva', decision: d });
@@ -137,6 +148,12 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const motivo = r.tipo === 'volver'
         ? `Volvió a Desarrollo ${siguiente.vueltas} veces. Lo último: ${r.motivo}`
         : `${nombre(quien)} no pudo terminar el paso tras ${siguiente.intentosPaso} intentos: ${r.tipo === 'fallo' ? r.error : ''}`;
+      // Antes de preguntar a Johan, Calidad busca el área responsable (salvo un fallo del entorno).
+      if (tocaDiagnostico(siguiente, motivo)) {
+        guardarCorrida({ ...siguiente, estado: 'en_cola', diagnostico: { motivo } }, {}, 'corrida.a_calidad');
+        hito('qa', `La corrida ${num(c)} se trabó cuando ${nombre(quien)} ${accionDePaso(paso.id)}: ${nombre(CALIDAD)} revisa dónde está el error.`);
+        return;
+      }
       detener(siguiente, paso, motivo);
       return;
     }
@@ -190,9 +207,11 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     }
     const tope = carril.maxTokensCorrida;
     if (tope && c.tokens - (c.tokensAprobados ?? 0) >= tope) {
-      detener(c, paso, `La corrida pasó su tope de ${tope.toLocaleString('es-CO')} tokens (lleva ${c.tokens.toLocaleString('es-CO')}).`);
+      detener(c, paso, `La corrida pasó su tope de ${tope.toLocaleString('es-CO')} tokens (lleva ${c.tokens.toLocaleString('es-CO')}).`, false);
       return;
     }
+    // Trabada: Calidad revisa dónde está el error antes que el paso.
+    if (c.diagnostico) return diagnosticar(c, carril, p, ruta, paso);
     const tipo = tipoDePaso(paso);
     const agente = agenteDelPaso(paso, c);
     const inicio = reloj.ahora();
@@ -332,6 +351,16 @@ export function crearTrabajo(a: AyudantesTrabajo) {
    * protegida de las pruebas; con la suite en rojo después, la corrida vuelve a Desarrollo.
    */
   async function corregirPruebas(x: ContextoPaso, pruebas: string[], encontrado: string, resumen: string): Promise<Hecho> {
+    const arreglo = await arreglarPruebas(x, pruebas, encontrado);
+    if ('error' in arreglo) return fallo(arreglo.error);
+    const { sha, tocados, resumen: f } = arreglo;
+    const despues = await x.suite(await x.config());
+    if (despues.codigo !== 0) return volver(`La suite quedó en rojo después de corregir la prueba:\n${cola(despues.salida)}`, `${resumen} Corregí mi prueba, pero la suite quedó en rojo.`);
+    return ok(`${resumen} Corregí mi prueba: ${f}`, { archivos: tocados, commit: sha, cambios: { commitPrueba: sha } });
+  }
+
+  /** Brayan corrige solo las pruebas protegidas, en su commit (la nueva versión protegida). */
+  async function arreglarPruebas(x: ContextoPaso, pruebas: string[], encontrado: string): Promise<{ sha: string; tocados: string[]; resumen: string } | { error: string }> {
     const f = await x.agenteResponde(esquemaImplIA, {
       uso: 'suite', instrucciones: 'suite-pruebas', permitidas: ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR],
       extra: { pruebas_que_corriges: pruebas.join('\n'), lo_que_encontraste: encontrado },
@@ -340,16 +369,88 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     const otros = tocados.filter((t) => !pruebas.includes(t));
     if (otros.length) {
       await x.copias.descartar(x.carpeta);
-      return fallo(`Al corregir su prueba cambió otros archivos (${otros.join(', ')}): se deshacen sus cambios.`);
+      return { error: `Al corregir su prueba cambió otros archivos (${otros.join(', ')}): se deshacen sus cambios.` };
     }
     const sha = await x.copias.guardar(x.carpeta, `test: corregir la prueba de la corrida ${numeroDeCorrida(x.c.id)}\n\n${f.resumen}`);
-    if (!sha) return fallo('Encontró un error en su prueba, pero no la cambió.');
+    if (!sha) return { error: 'Encontró un error en su prueba, pero no la cambió.' };
     x.c = { ...x.c, commitPrueba: sha };
     guardarCorrida(x.c);
-    const despues = await x.suite(await x.config());
-    if (despues.codigo !== 0) return volver(`La suite quedó en rojo después de corregir la prueba:\n${cola(despues.salida)}`, `${resumen} Corregí mi prueba, pero la suite quedó en rojo.`);
-    return ok(`${resumen} Corregí mi prueba: ${f.resumen}`, { archivos: tocados, commit: sha, cambios: { commitPrueba: sha } });
+    return { sha, tocados, resumen: f.resumen };
   }
+
+  /**
+   * Diagnóstico de Calidad de una corrida trabada: Brayan lee el historial, el código y lo que
+   * falló, y la manda al paso responsable (o corrige él mismo sus pruebas y sigue Desarrollo). Solo
+   * si nadie del equipo puede arreglarlo, o si el diagnóstico falla, la corrida espera a Johan.
+   */
+  async function diagnosticar(inicial: Corrida, carril: Carril, p: Peticion, ruta: PasoCarril[], paso: PasoCarril) {
+    let c = inicial;
+    const motivo = c.diagnostico!.motivo;
+    const inicio = reloj.ahora();
+    let x: ContextoPaso | undefined;
+    ponerOcupado(CALIDAD, `Revisa por qué se trabó «${corto(p.texto)}»`, c.id);
+    const cerrar = (cc: Corrida, resumen: string, tokens: number): Corrida => ({
+      ...cc, diagnostico: undefined, diagnosticos: (inicial.diagnosticos ?? 0) + 1, tokens: inicial.tokens + tokens,
+      registro: [...(inicial.registro ?? []), { pasoId: 'diagnostico', agenteId: CALIDAD, inicio, fin: reloj.ahora(), resultado: 'ok', resumen: corto(resumen, 400), archivos: [], tokens }],
+    });
+    try {
+      let carpeta = deps.carpetaSinRepo;
+      const { copias } = deps;
+      if (c.repo && copias) {
+        carpeta = await copias.preparar(c.repo, c.carpeta ?? copias.carpetaDe(c.repo, c.id, p.texto));
+        if (c.rama) await copias.rama(carpeta, c.rama);
+      }
+      x = new ContextoPaso(c, p, carril, paso, CALIDAD, carpeta);
+      const pruebas = c.archivosPrueba ?? [];
+      const lista = [
+        ...destinosDiagnostico(c, ruta).map((d) => `- ${d.id}: ${nombre(agenteDelPaso(d, c))} ${accionDePaso(d.id)}`),
+        ...(pruebas.length ? [`- pruebas: tú corriges las pruebas protegidas (${pruebas.join(', ')}); después sigue Desarrollo`] : []),
+        '- johan: nadie del equipo puede arreglarlo (Docker, GitHub, tokens, la red o una decisión que solo toma Johan)',
+      ].join('\n');
+      const diff = c.repo && copias ? await copias.diff(carpeta).catch(() => '') : '';
+      const r = await x.agenteResponde(esquemaDiagnosticoIA, {
+        uso: 'diagnostico', instrucciones: 'diagnostico', permitidas: [...LEER, HERRAMIENTA_EJECUTAR],
+        extra: { motivo_de_la_detencion: motivo, historial_de_la_corrida: historialDiagnostico(c, nombre) || 'Sin pasos todavía.', a_quien_puedes_mandarla: lista, ...(diff ? { diff } : {}) },
+      });
+      const instrucciones = r.instrucciones || r.resumen;
+      let siguiente: Corrida | null = null;
+      let problema = '';
+      if (r.responsable === 'pruebas' && pruebas.length) {
+        const arreglo = await arreglarPruebas(x, pruebas, instrucciones);
+        if ('error' in arreglo) problema = `encontró el error en sus pruebas, pero no pudo corregirlas: ${arreglo.error}`;
+        else siguiente = volverConPruebasCorregidas(x.c, ruta, arreglo.resumen);
+      } else if (r.responsable !== 'johan') {
+        siguiente = aplicarDiagnostico(x.c, ruta, r.responsable, instrucciones);
+      }
+      if (siguiente) {
+        const destino = ruta[siguiente.pasoActual]!;
+        const quien = agenteDelPaso(destino, siguiente);
+        guardarCorrida(cerrar({ ...siguiente, diagnosticos: undefined }, `Diagnóstico: ${r.resumen} Sigue ${nombre(quien)}.`, x.tokens), {}, 'corrida.diagnosticada');
+        hito('qa', `${nombre(CALIDAD)} revisó por qué se trabó la corrida ${num(c)}: ${corto(r.resumen, 160)} Sigue ${nombre(quien)} (${accionDePaso(destino.id)}).`);
+        // Brayan lleva el trabajo al área responsable y vuelve a su puesto.
+        if (destino.areaId !== 'qa') publicador.publicar({ tipo: 'personaje.mover', id: CALIDAD, origenAreaId: 'qa', destinoAreaId: destino.areaId });
+        return;
+      }
+      const explicacion = problema ? `${nombre(CALIDAD)} (Calidad) ${problema}` : `${nombre(CALIDAD)} (Calidad) lo revisó: ${r.resumen}${r.instrucciones ? ` ${r.instrucciones}` : ''}`;
+      detener(cerrar(x.c, `Diagnóstico: ${r.resumen} Necesita a Johan.`, x.tokens), paso, `${explicacion}\n\nLo que pasó: ${motivo}`);
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      const tokens = x?.tokens ?? 0;
+      if (e instanceof ErrorAccesoIA) {
+        // El token no sirve: espera en la cola con el diagnóstico pendiente, sin gastar uno.
+        guardarCorrida({ ...c, tokens: c.tokens + tokens, estado: 'en_cola', error, motivoEspera: ESPERA_TOKEN }, {}, 'corrida.sin_acceso');
+      } else {
+        c = cerrar(x?.c ?? c, `Diagnóstico sin terminar: ${error}`, tokens);
+        detener(c, paso, `${nombre(CALIDAD)} (Calidad) no pudo revisarla: ${corto(error, 200)}\n\nLo que pasó: ${motivo}`);
+      }
+    } finally {
+      ponerOcupado(CALIDAD, null, null);
+      a.publicarMetricas();
+    }
+  }
+
+  /** El paso ya entregó código antes en esta corrida (ahora vuelve). */
+  const yaImplementado = (x: ContextoPaso) => (x.c.registro ?? []).some((r) => r.pasoId === x.paso.id && r.resultado === 'ok' && !!r.commit);
 
   /** Pasos que van antes del diseño o son el diseño mismo: ahí todavía no se guarda en el repositorio. */
   const ANTES_DEL_DISENO = new Set<TipoPaso>(['brief', 'spec', 'diseno', 'aprobacion']);
@@ -444,7 +545,10 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     if (ultimo && r.codigo !== 0) return fallo(`La suite no pasa${r.agotado ? ' (se detuvo por tiempo)' : ''}:\n${cola(r.salida)}`);
     const cambiados = await x.copias.cambiados(x.carpeta, desde);
     const sha = await x.copias.guardar(x.carpeta, `feat: ${nombre(x.agente).toLowerCase()} implementa su parte de la corrida ${numeroDeCorrida(x.c.id)}\n\n${b.resumen}`);
-    if (!sha) return fallo('No cambió ningún archivo en su parte del plan.');
+    if (!sha) {
+      if (yaImplementado(x)) return ok(`${b.resumen} El código ya cumplía: no hizo falta cambiarlo.`, { cambios: { pendiente: undefined } });
+      return fallo('No cambió ningún archivo en su parte del plan.');
+    }
     const estado = ultimo ? '' : r.codigo === 0 ? ' La suite ya pasa.' : ' La suite aún no pasa completa (sigue el resto del plan).';
     return ok(`${b.resumen}${estado}`, { archivos: cambiados, commit: sha, cambios: { pendiente: undefined } });
   }
@@ -592,7 +696,11 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       if (r.codigo !== 0) return fallo(`La suite no pasa${r.agotado ? ' (se detuvo por tiempo)' : ''}:\n${cola(r.salida)}`);
       const cambiados = await x.copias.cambiados(x.carpeta, await x.copias.cabeza(x.carpeta));
       const sha = await x.copias.guardar(x.carpeta, `${correccion ? 'fix' : 'feat'}: implementar la corrida ${n}\n\n${b.resumen}`);
-      if (!sha) return fallo('No cambió ningún archivo: la suite pasa, pero no hay código nuevo.');
+      if (!sha) {
+        // Al volver (por ejemplo, después de que Brayan corrigió sus pruebas), el código puede ya cumplir.
+        if (yaImplementado(x)) return ok(`${b.resumen} El código ya cumplía: no hizo falta cambiarlo.`, { cambios: { pendiente: undefined } });
+        return fallo('No cambió ningún archivo: la suite pasa, pero no hay código nuevo.');
+      }
       resumenes.push(b.resumen);
       return ok(resumenes.join(' '), { archivos: [...(archivosPrueba ?? []), ...cambiados], commit: sha, cambios: { commitPrueba, archivosPrueba, pendiente: undefined } });
     },

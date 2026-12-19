@@ -741,6 +741,16 @@ export function crearCarriles(deps: DepsCarriles) {
       },
 
       /** Cancela la corrida de la tarjeta: se borra su copia (el PR, si existe, sigue en GitHub). */
+      /** Una corrida detenida: Brayan (Calidad) revisa dónde está el error y la manda al área responsable. */
+      mandar_a_calidad: (d: Decision) => {
+        const c = corridaDe(d);
+        if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera una decisión.', 409);
+        guardarCorrida({ ...c, estado: 'en_cola', diagnostico: { motivo: c.error ?? 'La corrida se detuvo.' } }, {}, 'corrida.a_calidad');
+        hito('qa', `Johan mandó la corrida ${num(c)} a Calidad: Brayan revisa dónde está el error.`);
+        queueMicrotask(bombear);
+        return { estado: 'resuelta' as const, resultado: 'Calidad revisa dónde está el error y manda la corrida al responsable.' };
+      },
+
       cancelar_corrida: (d: Decision) => {
         const c = corridaDe(d);
         if (c && c.estado !== 'terminada' && c.estado !== 'cancelada' && c.estado !== 'fallida') {

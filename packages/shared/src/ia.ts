@@ -9,7 +9,7 @@ export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
 export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief'
   | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte'
-  | 'diseno' | 'pruebas' | 'plan' | 'seguridad' | 'hallazgo' | 'auditoria';
+  | 'diseno' | 'pruebas' | 'plan' | 'seguridad' | 'hallazgo' | 'auditoria' | 'diagnostico';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */
@@ -226,6 +226,16 @@ export const esquemaSuiteIA = z.object({
   observaciones: z.string().trim().max(4000).default(''),
   /** El problema está en las pruebas de aceptación de Brayan (Desarrollo no puede tocarlas): él las corrige. */
   enPruebas: z.boolean().default(false),
+});
+
+/**
+ * Diagnóstico de Calidad cuando una corrida se traba: a quién va (un paso de la ruta, "pruebas" si
+ * Brayan debe corregir sus pruebas, o "johan" si nadie del equipo puede arreglarlo) y qué debe hacer.
+ */
+export const esquemaDiagnosticoIA = z.object({
+  responsable: z.string().trim().min(1).max(80),
+  instrucciones: z.string().trim().max(4000).default(''),
+  resumen: z.string().trim().min(1).max(600),
 });
 
 /** PR de Luisa: título (Conventional Commits) y resumen para la descripción. */

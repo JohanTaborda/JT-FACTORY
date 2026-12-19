@@ -497,6 +497,15 @@ export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta
         <div className="flex">{pedir.map((o) => opcion(o, SECUNDARIO, false, 'Abre Pedirle algo con el texto de la propuesta'))}</div>
       </div>
     );
+  } else if (d.tipo === 'reintentos_agotados' && opciones.some((o) => o.accion === 'mandar_a_calidad')) {
+    // Corrida detenida: lo principal es que Calidad encuentre dónde está el error; debajo, Reintentar y Cancelar.
+    const calidad = opciones.filter((o) => o.accion === 'mandar_a_calidad');
+    botones = (
+      <div className="mt-2.5 space-y-1.5">
+        <div className="flex">{calidad.map((o) => opcion(o, PRINCIPAL, false, 'Brayan revisa dónde está el error y manda la corrida al área responsable'))}</div>
+        <div className="flex gap-1.5">{opciones.filter((o) => o.accion !== 'mandar_a_calidad').map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}</div>
+      </div>
+    );
   } else if (d.items) {
     // "Propuestas de la junta": los botones de cada propuesta van en el detalle; aquí, "Archivar todas".
     botones = (

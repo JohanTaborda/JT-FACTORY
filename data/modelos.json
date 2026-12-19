@@ -26,7 +26,8 @@
     "plan": { "modelo": "claude-sonnet-5-5", "esfuerzo": "high" },
     "seguridad": { "modelo": "claude-opus-5-5", "esfuerzo": "high", "respaldo": ["claude-sonnet-5-5"] },
     "hallazgo": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium" },
-    "auditoria": { "modelo": "claude-opus-5-5", "esfuerzo": "medium", "respaldo": ["claude-sonnet-5-5"] }
+    "auditoria": { "modelo": "claude-opus-5-5", "esfuerzo": "medium", "respaldo": ["claude-sonnet-5-5"] },
+    "diagnostico": { "modelo": "claude-sonnet-5-5", "esfuerzo": "medium", "respaldo": ["claude-haiku-5-5"] }
   },
   "presupuesto": {
     "sistema": 1200,
