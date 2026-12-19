@@ -2,6 +2,30 @@
 
 Cambios de cada versión de JT Factory, agrupados por tipo de commit ([Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/)). Las versiones siguen [SemVer](https://semver.org/lang/es/): cada fase de la Etapa B publica una versión menor, y la fase 13 cierra en `v1.0.0`.
 
+## [v0.13.0] · 2026-12-18 · Fase 13 (parte a): revisión de Auditoría y diagnóstico de Calidad
+
+Primera parte de la fase 13. Martín revisa cada semana lo que cambió en los repositorios y sus hallazgos llegan a la bandeja; aprobar uno arranca una Corrección. Cuando una corrida se traba, Calidad encuentra el error y la manda al área responsable sin preguntar a Johan. La conexión con Sentry quedó para después, por decisión de Johan: llega con la `v1.0.0`, que cierra la fase 13.
+
+### feat
+
+**Revisión de Auditoría y hallazgos** (#40)
+- **server:** revisión semanal de Martín (Opus 5.5 medio, solo lectura): por cada repositorio en seguimiento, el diff de `develop` desde la revisión anterior (la primera vez, los últimos 7 días) y `npm audit` / `pnpm audit` en Docker sin tokens. Tope de 250.000 tokens por repositorio; configuración en `data/auditoria.json`.
+- **server:** cada hora mira si pasaron 7 días desde la última revisión completa; espera si el plan está al 100 % y ocupa uno de los 2 lugares de trabajo de las corridas.
+- **server:** hallazgos guardados en la base (migración `0004_auditoria`), sin repetir los abiertos o descartados. Tarjeta solo para severidad media, alta o crítica; aviso al celular solo para los críticos. «Hallazgos abiertos» deja de mostrar «—».
+- **server:** **Aprobar corrección** crea una Corrección que arranca en la prueba de Brayan; al fusionar el PR, el hallazgo queda corregido, y si la corrida se cancela o el PR se cierra, vuelve a la bandeja. **Descartar** con motivo opcional.
+- **web:** pantalla Hallazgos de Auditoría con **Revisar ahora** y los botones de los hallazgos de severidad baja.
+
+**Diagnóstico de Calidad** (#40)
+- **server:** cuando un paso agota sus intentos o la corrida vuelve a Desarrollo más de 2 veces, Brayan (Sonnet 5.5 medio) lee el historial, el código y lo que falló, y la manda al paso responsable con instrucciones, o corrige él mismo sus pruebas protegidas y sigue Desarrollo. Solo llegan a Johan los fallos del entorno, lo que nadie del equipo puede arreglar, la corrida con 3 diagnósticos o el tope de tokens.
+- **web:** la tarjeta de una corrida detenida trae **Mandar a Calidad**.
+
+### fix
+- **server:** si Brayan encuentra en su revisión que el error está en sus propias pruebas, las corrige él en lugar de devolver la corrida a Desarrollo, que no puede tocarlas (#40).
+- **server:** si Desarrollo vuelve y su código ya cumple, con la suite en verde, sigue adelante en lugar de fallar con «No cambió ningún archivo» (#40).
+
+### docs
+- `docs/oficina-factory.md`: decisiones de la fase 13 y la sección de Auditoría y Sentry al día (#40).
+
 ## [v0.12.0] · 2026-12-18 · Fase 12: versión para celular
 
 La oficina tiene una interfaz propia para el celular, con los mismos datos y el mismo servidor. Se abre por Tailscale con el PC encendido, sin el servidor de Contabo. La interfaz del PC no cambia.
