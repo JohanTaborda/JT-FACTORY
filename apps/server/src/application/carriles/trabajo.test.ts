@@ -51,7 +51,7 @@ const INSTRUCCIONES = {
   spec: '<tarea>PASO-SPEC</tarea>', 'impl-prueba': '<tarea>PASO-PRUEBA</tarea>', 'impl-codigo': '<tarea>PASO-CODIGO</tarea>',
   revision: '<tarea>PASO-REVISION</tarea>', suite: '<tarea>PASO-SUITE</tarea>', pr: '<tarea>PASO-PR</tarea>', aporte: '<tarea>PASO-APORTE</tarea>',
   diseno: '<tarea>PASO-DISENO</tarea>', pruebas: '<tarea>PASO-PRUEBAS</tarea>', plan: '<tarea>PASO-PLAN</tarea>', seguridad: '<tarea>PASO-SEGURIDAD</tarea>',
-  hallazgo: '<tarea>PASO-HALLAZGO</tarea>', 'prueba-error': '<tarea>PASO-PRUEBA-ERROR</tarea>', datos: '<tarea>PASO-DATOS</tarea>',
+  hallazgo: '<tarea>PASO-HALLAZGO</tarea>', 'prueba-error': '<tarea>PASO-PRUEBA-ERROR</tarea>', datos: '<tarea>PASO-DATOS</tarea>', 'suite-pruebas': '<tarea>PASO-SUITE-PRUEBAS</tarea>',
 };
 
 const BRIEF = (ruta = [{ pasoId: 'aj-brief', origen: 'base' }]) => JSON.stringify({
@@ -92,6 +92,7 @@ function montar(o: { guion?: Guion; contenedor?: ContenedorFalso; prs?: PrsFalso
     hallazgo: () => JSON.stringify({ spec: '## Qué pasa\nEl contador del carrito no se actualiza al vaciarlo.', especialista: 'camila', resumen: 'El contador no se actualiza al vaciar.' }),
     'prueba-error': () => { copias.cambios = ['src/contador.test.ts']; return JSON.stringify({ resumen: 'Prueba que reproduce el contador desactualizado.' }); },
     datos: () => { copias.cambios = ['db/esquema.sql']; return JSON.stringify({ resumen: 'Agrega la columna envio_gratis.' }); },
+    'suite-pruebas': () => { copias.cambios = ['src/carrito.test.ts']; return JSON.stringify({ resumen: 'Quité la variable sin usar.' }); },
     ...o.guion,
   };
   ia.porDefecto = 'sin guion';
@@ -288,6 +289,38 @@ describe('carril Ajuste de punta a punta', () => {
     expect(llamadasDe(s, 'impl-codigo')[1]!.mensaje).toMatch(/<pendiente>\nLa suite quedó en rojo:\nFAIL carrito vacío/);
     expect(llamadasDe(s, 'suite')).toHaveLength(1);
     expect(c).toMatchObject({ vueltas: 1, prNumero: 8 });
+  });
+
+  it('si el error está en su propia prueba, Brayan la corrige: no vuelve a Desarrollo, que no puede tocarla', async () => {
+    let revisiones = 0;
+    const s = montar({ contenedor: ROJO_VERDE(), guion: { suite: () => (++revisiones === 1
+      ? JSON.stringify({ verde: false, enPruebas: true, resumen: 'La compilación falla en la prueba nueva.', observaciones: 'src/carrito.test.ts: TS6133, una variable sin usar.' })
+      : JSON.stringify({ verde: true, resumen: 'Cubre los criterios.', observaciones: '' })) } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(llamadasDe(s, 'suite-pruebas')).toHaveLength(1);
+    expect(llamadasDe(s, 'suite-pruebas')[0]!.mensaje).toContain('src/carrito.test.ts: TS6133');
+    expect(llamadasDe(s, 'impl-codigo')).toHaveLength(1);
+    expect(s.copias.commits.at(-1)!.mensaje).toMatch(/^test: corregir la prueba de la corrida/);
+    expect(c.commitPrueba).toBe(s.copias.commits.at(-1)!.sha);
+    expect(c.vueltas ?? 0).toBe(0);
+    expect(c.prNumero).toBe(8);
+  });
+
+  it('al corregir su prueba, si Brayan toca otro archivo se deshace y el paso se reintenta', async () => {
+    let revisiones = 0;
+    const s = montar({ contenedor: ROJO_VERDE(), guion: {
+      suite: () => (++revisiones === 1
+        ? JSON.stringify({ verde: false, enPruebas: true, resumen: 'Falla la prueba.', observaciones: 'TS6133.' })
+        : JSON.stringify({ verde: true, resumen: 'Cubre los criterios.', observaciones: '' })),
+      'suite-pruebas': () => { s.copias.cambios = ['src/carrito.test.ts', 'src/carrito.ts']; return JSON.stringify({ resumen: 'Cambié también el código.' }); },
+    } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const fallo = corrida(s).registro!.find((r) => r.resultado === 'fallo');
+    expect(fallo).toMatchObject({ agenteId: 'brayan', resumen: expect.stringMatching(/Al corregir su prueba cambió otros archivos \(src\/carrito\.ts\)/) });
+    expect(s.copias.commits.some((x) => /corregir la prueba/.test(x.mensaje))).toBe(false);
   });
 
   it('el aporte de otra área en la ruta llega a los pasos siguientes', async () => {

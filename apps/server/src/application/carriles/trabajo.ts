@@ -326,6 +326,31 @@ export function crearTrabajo(a: AyudantesTrabajo) {
   const fallo = (error: string): Hecho => ({ resultado: { tipo: 'fallo', error }, resumen: error });
   const volver = (motivo: string, resumen: string): Hecho => ({ resultado: { tipo: 'volver', motivo }, resumen });
 
+  /**
+   * Brayan corrige sus propias pruebas de aceptación cuando el error está en ellas (por ejemplo, no
+   * compilan): solo puede cambiar esos archivos. Queda en su commit, que pasa a ser la versión
+   * protegida de las pruebas; con la suite en rojo después, la corrida vuelve a Desarrollo.
+   */
+  async function corregirPruebas(x: ContextoPaso, pruebas: string[], encontrado: string, resumen: string): Promise<Hecho> {
+    const f = await x.agenteResponde(esquemaImplIA, {
+      uso: 'suite', instrucciones: 'suite-pruebas', permitidas: ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR],
+      extra: { pruebas_que_corriges: pruebas.join('\n'), lo_que_encontraste: encontrado },
+    });
+    const tocados = await x.copias.cambiados(x.carpeta, await x.copias.cabeza(x.carpeta));
+    const otros = tocados.filter((t) => !pruebas.includes(t));
+    if (otros.length) {
+      await x.copias.descartar(x.carpeta);
+      return fallo(`Al corregir su prueba cambió otros archivos (${otros.join(', ')}): se deshacen sus cambios.`);
+    }
+    const sha = await x.copias.guardar(x.carpeta, `test: corregir la prueba de la corrida ${numeroDeCorrida(x.c.id)}\n\n${f.resumen}`);
+    if (!sha) return fallo('Encontró un error en su prueba, pero no la cambió.');
+    x.c = { ...x.c, commitPrueba: sha };
+    guardarCorrida(x.c);
+    const despues = await x.suite(await x.config());
+    if (despues.codigo !== 0) return volver(`La suite quedó en rojo después de corregir la prueba:\n${cola(despues.salida)}`, `${resumen} Corregí mi prueba, pero la suite quedó en rojo.`);
+    return ok(`${resumen} Corregí mi prueba: ${f.resumen}`, { archivos: tocados, commit: sha, cambios: { commitPrueba: sha } });
+  }
+
   /** Pasos que van antes del diseño o son el diseño mismo: ahí todavía no se guarda en el repositorio. */
   const ANTES_DEL_DISENO = new Set<TipoPaso>(['brief', 'spec', 'diseno', 'aprobacion']);
 
@@ -586,7 +611,11 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         uso: 'suite', instrucciones: 'suite', permitidas: [...LEER, HERRAMIENTA_EJECUTAR],
         extra: { diff: await x.copias.diff(x.carpeta), salida_de_la_suite: cola(salida.salida) },
       });
-      return r.verde ? ok(r.resumen) : volver(r.observaciones || r.resumen, r.resumen);
+      if (r.verde) return ok(r.resumen);
+      const pruebas = x.c.archivosPrueba ?? [];
+      // El error está en las pruebas de aceptación: Desarrollo no puede tocarlas, así que las corrige Brayan.
+      if (r.enPruebas && pruebas.length) return corregirPruebas(x, pruebas, r.observaciones || r.resumen, r.resumen);
+      return volver(r.observaciones || r.resumen, r.resumen);
     },
 
     /** Samuel revisa la seguridad del cambio; si encuentra algo, la corrida vuelve a Desarrollo con sus hallazgos. */

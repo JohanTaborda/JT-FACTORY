@@ -224,6 +224,8 @@ export const esquemaSuiteIA = z.object({
   verde: z.boolean(),
   resumen: z.string().trim().min(1).max(600),
   observaciones: z.string().trim().max(4000).default(''),
+  /** El problema está en las pruebas de aceptación de Brayan (Desarrollo no puede tocarlas): él las corrige. */
+  enPruebas: z.boolean().default(false),
 });
 
 /** PR de Luisa: título (Conventional Commits) y resumen para la descripción. */

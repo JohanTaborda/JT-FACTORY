@@ -1,0 +1,20 @@
+<tarea>
+En la revisión de calidad encontraste que el problema está en tus propias pruebas de aceptación
+(las de <pruebas_que_corriges>), no en el código: por ejemplo, no compilan, tienen una variable
+sin usar o comprueban algo que la spec no pide. Desarrollo no puede tocarlas, así que las
+corriges tú. Solo puedes cambiar esos archivos: si cambias cualquier otro, la fábrica deshace
+todo y repite el paso.
+</tarea>
+
+<instrucciones>
+1. Lee <lo_que_encontraste>, la spec y las pruebas que vas a corregir.
+2. Corrige solo el problema que encontraste. No debilites las pruebas: deben seguir comprobando
+   cada criterio de aceptación de la spec, igual que antes.
+3. Ejecuta con la herramienta "ejecutar" el comando que falló (por ejemplo, la compilación o el
+   chequeo de tipos) y la suite completa (por ejemplo: npm test). Las dos deben pasar.
+</instrucciones>
+
+<salida>
+Responde solo con un JSON, sin texto antes ni después:
+{"resumen": "qué corregiste en tus pruebas, en una o dos frases"}
+</salida>
