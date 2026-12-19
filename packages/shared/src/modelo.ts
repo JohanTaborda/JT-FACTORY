@@ -63,7 +63,8 @@ export type AccionDecision =
   | 'abrir_correccion' | 'descartar_hallazgo' | 'responder_brief'
   | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar'
   | 'aprobar_propuesta' | 'rechazar_propuesta'   // la propuesta de un personaje (o de una junta)
-  | 'atender';                    // "ya lo atendí": cierra una alerta que Johan resolvió por fuera
+  | 'atender'                     // "ya lo atendí": cierra una alerta que Johan resolvió por fuera
+  | 'mandar_a_calidad';           // una corrida detenida: Brayan revisa dónde está el error y la manda al responsable
 
 export type EstadoDecision = 'pendiente' | 'resuelta' | 'archivada' | 'cerrada';
 
@@ -362,6 +363,10 @@ export interface Corrida {
   ramaLocal?: { rama: string; sha: string };
   /** Lo que pidió Johan con "Pedir cambios" en su aprobación; lo leen los pasos que se repiten. */
   cambiosPedidos?: string;
+  /** La corrida se trabó: Calidad (Brayan) revisa dónde está el error antes de preguntar a Johan. */
+  diagnostico?: { motivo: string };
+  /** Diagnósticos de Calidad hechos en esta corrida (máximo 3 automáticos). */
+  diagnosticos?: number;
 }
 
 /** Un paso trabajado de una corrida (historial de la corrida). */
@@ -395,6 +400,12 @@ export interface Hallazgo {
   linea?: number;
   usuariosAfectados?: number;     // solo Sentry
   sentryIssueId?: string;
+  /** Quién corrige, según Martín (Camila interfaz, Johnatan código, Andrés datos). */
+  especialista?: 'camila' | 'johnatan' | 'andres';
+  /** La Corrección que abrió Johan al aprobarlo. */
+  corridaId?: string;
+  /** Por qué se cerró (descartado con motivo, corregido o resuelto en Sentry). */
+  motivoCierre?: string;
   estado: 'nuevo' | 'por_confirmar' | 'aprobado' | 'descartado' | 'corregido';
   fecha: string;
 }

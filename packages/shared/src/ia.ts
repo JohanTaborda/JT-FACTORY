@@ -9,7 +9,7 @@ export type EsfuerzoIA = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** Para qué se llama a Claude: decide el modelo, el esfuerzo y cómo se cuenta el consumo. */
 export type UsoIA = 'conversacion' | 'junta' | 'opinion' | 'memoria' | 'bandeja' | 'verificacion' | 'brief'
   | 'spec' | 'implementacion' | 'escalado' | 'revision' | 'suite' | 'pr' | 'aporte'
-  | 'diseno' | 'pruebas' | 'plan' | 'seguridad' | 'hallazgo';
+  | 'diseno' | 'pruebas' | 'plan' | 'seguridad' | 'hallazgo' | 'auditoria' | 'diagnostico';
 
 export interface ModeloUso {
   /** Identificador exacto, nunca un alias (por ejemplo, claude-sonnet-5-5). */
@@ -180,6 +180,33 @@ export const esquemaSpecIA = z.object({
   resumen: z.string().trim().min(1).max(400),
 });
 
+const especialistaIA = z.enum(['camila', 'johnatan', 'andres']);
+const hallazgoIA = {
+  titulo: z.string().trim().min(1).max(140),
+  detalle: z.string().trim().min(40).max(8000),
+  archivo: z.string().trim().min(1).max(300).optional(),
+  linea: z.number().int().min(1).optional(),
+  especialista: especialistaIA,
+};
+
+/** La revisión semanal de Martín: los problemas que encontró en lo que cambió (máximo 20). */
+export const esquemaAuditoriaIA = z.object({
+  hallazgos: z.array(z.object({ severidad: z.enum(['baja', 'media', 'alta', 'critica']), ...hallazgoIA })).max(20),
+  resumen: z.string().trim().min(1).max(400),
+});
+export type AuditoriaIA = z.infer<typeof esquemaAuditoriaIA>;
+
+/** Un issue de Sentry sobre el umbral, convertido por Martín en hallazgo: nunca de severidad baja. */
+export const esquemaHallazgoSentryIA = z.object({ severidad: z.enum(['media', 'alta', 'critica']), ...hallazgoIA });
+export type HallazgoSentryIA = z.infer<typeof esquemaHallazgoSentryIA>;
+
+/** Configuración de la revisión semanal (data/auditoria.json). */
+export interface ConfigAuditoria {
+  intervaloDias: number;
+  ventanaPrimeraDias: number;
+  maxTokensRepo: number;
+}
+
 /** Implementación (la prueba primero o el código): qué hizo. */
 export const esquemaImplIA = z.object({
   resumen: z.string().trim().min(1).max(600),
@@ -197,6 +224,18 @@ export const esquemaSuiteIA = z.object({
   verde: z.boolean(),
   resumen: z.string().trim().min(1).max(600),
   observaciones: z.string().trim().max(4000).default(''),
+  /** El problema está en las pruebas de aceptación de Brayan (Desarrollo no puede tocarlas): él las corrige. */
+  enPruebas: z.boolean().default(false),
+});
+
+/**
+ * Diagnóstico de Calidad cuando una corrida se traba: a quién va (un paso de la ruta, "pruebas" si
+ * Brayan debe corregir sus pruebas, o "johan" si nadie del equipo puede arreglarlo) y qué debe hacer.
+ */
+export const esquemaDiagnosticoIA = z.object({
+  responsable: z.string().trim().min(1).max(80),
+  instrucciones: z.string().trim().max(4000).default(''),
+  resumen: z.string().trim().min(1).max(600),
 });
 
 /** PR de Luisa: título (Conventional Commits) y resumen para la descripción. */

@@ -11,6 +11,7 @@ import { TiempoRealWs } from '../../out/ws/tiempo-real';
 import type { RutasIA } from './ia';
 import type { RutasCarriles } from './carriles';
 import type { RutasProyectos } from './proyectos';
+import type { RutasAuditoria } from './auditoria';
 import type { RutasAvisos } from './avisos';
 import { ErrorProyectos } from '../../../application/proyectos';
 import { ErrorCarriles } from '../../../application/carriles/carriles';
@@ -18,7 +19,7 @@ import { crearServidor, RUTAS_PUBLICAS } from './servidor';
 
 const FOTO = { metricas: { prsPorRevisar: 1 } } as unknown as FotoServidor;
 
-function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles; proyectos?: RutasProyectos; avisos?: RutasAvisos } = {}) {
+function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpetaWeb?: string; salud?: () => Salud; secretoWebhook?: string; carriles?: RutasCarriles; proyectos?: RutasProyectos; avisos?: RutasAvisos; auditoria?: RutasAuditoria } = {}) {
   const resueltas: [string, string][] = [];
   const eventos: unknown[] = [];
   const tiempoReal = new TiempoRealWs();
@@ -40,6 +41,7 @@ function montar(opciones: { ahoraMs?: () => number; produccion?: boolean; carpet
     carriles: opciones.carriles,
     proyectos: opciones.proyectos,
     avisos: opciones.avisos,
+    auditoria: opciones.auditoria,
   });
   return { ...servidor, resueltas, tiempoReal, eventos };
 }
@@ -601,6 +603,41 @@ describe('rutas de la pantalla de Proyectos', () => {
     const cerrar = await s.app.inject({ method: 'DELETE', url: '/api/vista-previa', headers: { cookie } });
     expect(cerrar.json()).toEqual({ vista: { estado: 'apagada' } });
     expect(pedidos).toEqual(['p:johan/tienda', 'c:c-99']);
+  });
+});
+
+describe('rutas de Auditoría', () => {
+  const pedidos: unknown[] = [];
+  const auditoria: RutasAuditoria = {
+    iniciar: () => { pedidos.push('revisar'); return 'iniciada'; },
+    corregirHallazgo: (id) => {
+      pedidos.push(['corregir', id]);
+      if (id === 'h-9') throw new Error('El hallazgo ya se decidió.');
+      return { corrida: { id: 'c-4' } };
+    },
+    descartarHallazgo: (id, motivo) => { pedidos.push(['descartar', id, motivo]); },
+  };
+
+  it('piden la sesión', async () => {
+    const s = (abierto = montar({ auditoria }));
+    for (const url of ['/api/auditoria/revisar', '/api/hallazgos/h-1']) {
+      expect((await s.app.inject({ method: 'POST', url })).statusCode).toBe(401);
+    }
+  });
+
+  it('Revisar ahora responde enseguida; un hallazgo se corrige o se descarta con su motivo', async () => {
+    const s = (abierto = montar({ auditoria }));
+    const cookie = await entrar(s);
+    expect((await s.app.inject({ method: 'POST', url: '/api/auditoria/revisar', headers: { cookie } })).json()).toEqual({ estado: 'iniciada' });
+    const corregir = await s.app.inject({ method: 'POST', url: '/api/hallazgos/h-1', headers: { cookie }, payload: { accion: 'corregir' } });
+    expect(corregir.json()).toEqual({ ok: true, corridaId: 'c-4' });
+    const descartar = await s.app.inject({ method: 'POST', url: '/api/hallazgos/h-2', headers: { cookie }, payload: { accion: 'descartar', motivo: 'No aplica.' } });
+    expect(descartar.json()).toEqual({ ok: true });
+    const ya = await s.app.inject({ method: 'POST', url: '/api/hallazgos/h-9', headers: { cookie }, payload: { accion: 'corregir' } });
+    expect([ya.statusCode, ya.json().error]).toEqual([409, 'El hallazgo ya se decidió.']);
+    const malo = await s.app.inject({ method: 'POST', url: '/api/hallazgos/h-1', headers: { cookie }, payload: { accion: 'borrar' } });
+    expect(malo.statusCode).toBe(400);
+    expect(pedidos).toEqual(['revisar', ['corregir', 'h-1'], ['descartar', 'h-2', 'No aplica.'], ['corregir', 'h-9']]);
   });
 });
 

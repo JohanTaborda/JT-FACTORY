@@ -200,3 +200,69 @@ describe('carpeta local de Johan', () => {
     await expect(copias.borrarRamaLocal(repo, 'develop')).rejects.toThrow(/nunca/);
   });
 });
+
+describe('lo que revisa Martín: el diff de develop desde la última revisión', () => {
+  // Un repositorio con un commit viejo (hace 30 días) y dos recientes en develop.
+  let origenA: string;
+  let trabajo: string;
+  const fecha = (dias: number) => new Date(Date.now() - dias * 86_400_000).toISOString();
+  const commit = (archivo: string, texto: string, dias: number) => {
+    writeFileSync(join(trabajo, archivo), texto);
+    git(trabajo, 'add', '.');
+    execFileSync('git', ['commit', '-q', '-m', archivo], { cwd: trabajo, env: { ...process.env, GIT_AUTHOR_DATE: fecha(dias), GIT_COMMITTER_DATE: fecha(dias) } });
+    return git(trabajo, 'rev-parse', 'HEAD');
+  };
+  let viejo: string;
+  let medio: string;
+  beforeAll(() => {
+    origenA = join(raiz, 'origen-auditoria');
+    const desnudo = join(origenA, 'JohanTaborda', 'revisada.git');
+    mkdirSync(desnudo, { recursive: true });
+    git(desnudo, 'init', '--bare', '-b', 'main');
+    trabajo = join(raiz, 'trabajo-auditoria');
+    mkdirSync(trabajo);
+    git(trabajo, 'init', '-b', 'develop');
+    git(trabajo, 'config', 'user.email', 'prueba@ejemplo.com');
+    git(trabajo, 'config', 'user.name', 'Prueba');
+    viejo = commit('viejo.ts', 'export const a = 1;\n', 30);
+    medio = commit('medio.ts', 'export const b = 2;\n', 3);
+    commit('nuevo.ts', 'export const c = 3;\n', 1);
+    git(trabajo, 'remote', 'add', 'origin', desnudo);
+    git(trabajo, 'push', '-q', 'origin', 'develop');
+  });
+
+  it('la carpeta de la revisión va en CORRIDAS_DIR\\<repositorio>\\auditoria-<fecha>', () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok' });
+    expect(copias.carpetaAuditoria('JohanTaborda/revisada', '2026-12-18T09:30')).toBe(join(raiz, 'corridas', 'revisada', 'auditoria-20261218'));
+  });
+
+  it('desde el último commit revisado trae solo lo nuevo, con sus archivos y la cabeza', async () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen: origenA });
+    const carpeta = await copias.preparar('JohanTaborda/revisada', copias.carpetaAuditoria('JohanTaborda/revisada', '2026-12-18T09:30'));
+    const r = await copias.diffDesde(carpeta, medio, 7);
+    expect(r.archivos).toEqual(['nuevo.ts']);
+    expect(r.diff).toContain('export const c = 3;');
+    expect(r.cabeza).toBe(git(carpeta, 'rev-parse', 'HEAD'));
+    expect(r.desde).toBe(medio);
+  });
+
+  it('sin revisión anterior (o si su commit ya no existe), revisa los de la ventana de días', async () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen: origenA });
+    const carpeta = copias.carpetaAuditoria('JohanTaborda/revisada', '2026-12-18T09:30');
+    const r = await copias.diffDesde(carpeta, null, 7);
+    expect(r.archivos).toEqual(['medio.ts', 'nuevo.ts']);
+    expect(r.desde).toBe(viejo);
+    expect((await copias.diffDesde(carpeta, 'f'.repeat(40), 7)).archivos).toEqual(['medio.ts', 'nuevo.ts']);
+    // Si todo el repositorio es más nuevo que la ventana, revisa desde el primer commit.
+    const todo = await copias.diffDesde(carpeta, null, 60);
+    expect(todo.archivos).toEqual(['medio.ts', 'nuevo.ts', 'viejo.ts']);
+    expect(todo.desde).toBeNull();
+  });
+
+  it('sin cambios desde la última revisión, no hay archivos', async () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen: origenA });
+    const carpeta = copias.carpetaAuditoria('JohanTaborda/revisada', '2026-12-18T09:30');
+    const cabeza = git(carpeta, 'rev-parse', 'HEAD');
+    expect(await copias.diffDesde(carpeta, cabeza, 7)).toMatchObject({ archivos: [], diff: '', cabeza });
+  });
+});

@@ -1,8 +1,9 @@
 // Vista ampliada de una pizarra o pantalla de área: lo mismo que se ve en el tablero 3D, pero
 // completo y legible. Cada tablero muestra su trabajo real (corridas, PRs, hallazgos, ritmo de
 // entregas o costos) y debajo el registro de actividad del área.
-import type { ReactNode } from 'react';
-import { ExternalLink, MonitorSmartphone, StickyNote } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import type { Hallazgo } from '@jt/shared';
+import { ExternalLink, MonitorSmartphone, ScanSearch, StickyNote } from 'lucide-react';
 import { haceCuanto, hora, type EtiquetaActividad } from '@jt/shared';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,8 @@ import { columnasCalidad, columnasProducto, columnasRevops, semanasRitmo, titulo
 import { EtiquetaArea } from './DecisionCards';
 import { CI, ESTADO_CORRIDA } from './formato';
 import { DEMOSTRACION } from '@/net/modo';
+import { decidirHallazgo, revisarAuditoria } from '@/net/api';
+import { Button } from '@/components/ui/button';
 import { ProyectosDialog } from './ProyectosDialog';
 
 const NOTAS: Record<string, string> = {
@@ -169,20 +172,90 @@ function Costos() {
   );
 }
 
-function Hallazgos() {
-  const hallazgos = useMundo((s) => s.hallazgos);
+const SEVERIDAD: Record<Hallazgo['severidad'], string> = { baja: 'baja', media: 'media', alta: 'alta', critica: 'crítica' };
+const ESTADO_HALLAZGO: Record<Hallazgo['estado'], string> = { nuevo: 'nuevo', por_confirmar: 'por confirmar', aprobado: 'en corrección', descartado: 'descartado', corregido: 'corregido' };
+
+/** Revisar ahora: Martín revisa lo que cambió desde la última revisión, sin esperar la semana. */
+function RevisarAhora() {
+  const conectado = useMundo((s) => s.conexion === 'en_linea');
+  // Martín también trabaja en las corridas (documenta errores): solo cuenta la revisión.
+  const revisando = useMundo((s) => !!s.ahora?.martin?.startsWith('Revisa los cambios'));
+  const [enviando, setEnviando] = useState(false);
+  const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null);
+  const motivo = DEMOSTRACION ? 'En la Demostración no se revisa nada.' : !conectado ? 'Sin conexión con el servidor.' : revisando ? 'Martín ya está revisando.' : null;
   return (
-    <div className="space-y-1.5">
-      {hallazgos.map((x) => (
-        <div key={x.id} className={cn('rounded-lg bg-white/5 p-2.5 ring-1', x.severidad === 'critica' && x.estado === 'nuevo' ? 'ring-red-500/60' : 'ring-white/8')}>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-semibold">{x.titulo}</span>
-            <span className="shrink-0 rounded bg-white/10 px-1.5 py-px text-[10px] font-bold">{x.origen === 'sentry' ? 'Sentry' : 'Revisión'} · {x.severidad} · {x.estado.replace('_', ' ')}</span>
-          </div>
-          <div className="mt-0.5 text-[11.5px] text-neutral-400">{x.detalle}</div>
-          <div className="mt-0.5 font-mono text-[10.5px] text-neutral-500">{x.repo}{x.archivo ? ' · ' + x.archivo + (x.linea ? ':' + x.linea : '') : ''}{x.usuariosAfectados !== undefined ? ' · ' + x.usuariosAfectados + ' usuarios afectados' : ''}</div>
+    <div className="mb-2.5 rounded-lg bg-white/5 p-2.5 ring-1 ring-white/8">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[11.5px] text-neutral-400">Martín revisa cada semana lo que cambió en develop. También puedes pedirla ahora.</span>
+        <Button size="sm" disabled={!!motivo || enviando} title={motivo ?? undefined}
+          onClick={async () => { setEnviando(true); const r = await revisarAuditoria(); setMensaje({ ok: r.ok, texto: r.mensaje }); setEnviando(false); }}>
+          <ScanSearch className="size-3.5" />{revisando ? 'Revisando…' : 'Revisar ahora'}
+        </Button>
+      </div>
+      {mensaje && <div className={cn('mt-1.5 text-[11.5px]', mensaje.ok ? 'text-emerald-300' : 'text-amber-300')}>{mensaje.texto}</div>}
+    </div>
+  );
+}
+
+/** Los botones de un hallazgo de severidad baja (los demás se deciden en su tarjeta de la bandeja). */
+function AccionesHallazgo({ id }: { id: string }) {
+  const [descartando, setDescartando] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const hacer = async (accion: 'corregir' | 'descartar') => {
+    setEnviando(true);
+    setError(await decidirHallazgo(id, accion, accion === 'descartar' ? motivo.trim() || undefined : undefined));
+    setEnviando(false);
+  };
+  return (
+    <div className="mt-2 space-y-1.5">
+      {descartando ? (
+        <div className="flex gap-1.5">
+          <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={500} placeholder="¿Por qué? (opcional)"
+            className="min-w-0 flex-1 rounded-md bg-black/30 px-2 py-1 text-[12px] ring-1 ring-white/10 outline-none focus:ring-white/30" />
+          <Button size="sm" variant="secondary" disabled={enviando} onClick={() => hacer('descartar')}>Descartar</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDescartando(false)}>Cancelar</Button>
         </div>
-      ))}
+      ) : (
+        <div className="flex gap-1.5">
+          <Button size="sm" disabled={enviando} onClick={() => hacer('corregir')}>Aprobar corrección</Button>
+          <Button size="sm" variant="secondary" disabled={enviando} onClick={() => setDescartando(true)}>Descartar</Button>
+        </div>
+      )}
+      {error && <div className="text-[11.5px] text-red-300">{error}</div>}
+    </div>
+  );
+}
+
+const ORDEN_SEVERIDAD: Record<Hallazgo['severidad'], number> = { critica: 0, alta: 1, media: 2, baja: 3 };
+const abierto = (h: Hallazgo) => h.estado === 'nuevo' || h.estado === 'por_confirmar' || h.estado === 'aprobado';
+/** Primero los abiertos, de más a menos grave; después los cerrados, el más reciente primero. */
+const ordenar = (hs: Hallazgo[]) => [...hs].sort((a, b) => Number(abierto(b)) - Number(abierto(a))
+  || (abierto(a) ? ORDEN_SEVERIDAD[a.severidad] - ORDEN_SEVERIDAD[b.severidad] : 0) || b.fecha.localeCompare(a.fecha));
+/** El detalle en texto plano (Martín lo escribe en Markdown). */
+const sinMarcas = (t: string) => t.replace(/\*\*|__|^#+\s*/gm, '');
+
+function Hallazgos() {
+  const hallazgos = ordenar(useMundo((s) => s.hallazgos));
+  return (
+    <div>
+      <RevisarAhora />
+      {!hallazgos.length && <div className="text-[12px] text-neutral-500">Todavía no hay hallazgos.</div>}
+      <div className="space-y-1.5">
+        {hallazgos.map((x) => (
+          <div key={x.id} className={cn('rounded-lg bg-white/5 p-2.5 ring-1', x.severidad === 'critica' && x.estado === 'nuevo' ? 'ring-red-500/60' : 'ring-white/8')}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-semibold">{x.titulo}</span>
+              <span className="shrink-0 rounded bg-white/10 px-1.5 py-px text-[10px] font-bold">{x.origen === 'sentry' ? 'Sentry' : 'Revisión'} · {SEVERIDAD[x.severidad]} · {ESTADO_HALLAZGO[x.estado]}</span>
+            </div>
+            <div className="mt-0.5 line-clamp-4 whitespace-pre-wrap text-[11.5px] text-neutral-400">{sinMarcas(x.detalle)}</div>
+            <div className="mt-0.5 font-mono text-[10.5px] text-neutral-500">{x.repo}{x.archivo ? ' · ' + x.archivo + (x.linea ? ':' + x.linea : '') : ''}{x.usuariosAfectados !== undefined ? ' · ' + x.usuariosAfectados + ' usuarios afectados' : ''}</div>
+            {x.motivoCierre && <div className="mt-0.5 text-[11px] text-neutral-500">{x.motivoCierre}</div>}
+            {x.severidad === 'baja' && x.estado === 'nuevo' && <AccionesHallazgo id={x.id} />}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

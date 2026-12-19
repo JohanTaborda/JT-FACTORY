@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import type { Alertas, AreaId, Carril, ConfigModelos, Costos } from '@jt/shared';
+import type { Alertas, AreaId, Carril, ConfigAuditoria, ConfigModelos, Costos } from '@jt/shared';
 import type { PersonajeIA } from './application/ia/asistente';
 
 const RAIZ_SERVIDOR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,6 +85,8 @@ export const carpetaClaudeDe = (e: Entorno) =>
 export type Config = Entorno & {
   alertas: Alertas;
   costos: Costos;
+  /** La revisión semanal de Martín (data/auditoria.json). */
+  auditoria: ConfigAuditoria;
   modelos: ConfigModelos;
   /** Prompt base de conversación (data/prompts/base-conversacion.txt). */
   promptBase: string;
@@ -138,6 +140,7 @@ export function cargarConfig(): Config {
     ...entorno,
     alertas: json<Alertas>('alertas.json'),
     costos: json<Costos>('costos.json'),
+    auditoria: json<ConfigAuditoria>('auditoria.json'),
     modelos: json<ConfigModelos>('modelos.json'),
     promptBase: texto('prompts/base-conversacion.txt'),
     promptTrabajo: texto('prompts/base-trabajo.txt'),
