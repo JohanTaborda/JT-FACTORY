@@ -671,7 +671,13 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const otros = cambiados.filter((f) => !permitido(f));
       if (otros.length) { await x.copias.descartar(x.carpeta); return fallo(`Cambió archivos que no son pruebas (${otros.slice(0, 5).join(', ')}): en este paso solo van ${correccion ? 'la prueba que reproduce el error' : 'las pruebas de aceptación'}.`); }
       if (!pruebas.length) return fallo(`No escribió ${correccion ? 'la prueba que reproduce el error' : 'ninguna prueba de aceptación'} (archivos *.test.* o *.spec.*).`);
-      const r = await x.suite(await x.config());
+      const cfg = await x.config();
+      if (!cfg.pruebas) {
+        // Sin comando de pruebas no hay con qué comprobar que fallan: se deshace y el siguiente intento lo sabe.
+        await x.copias.descartar(x.carpeta);
+        return fallo('No dejó con qué correr las pruebas: falta en la raíz un package.json con el script "test" y el corredor de pruebas instalado (o un fabrica.json con "pruebas"). En este proyecto puedes crearlos en este paso.');
+      }
+      const r = await x.suite(cfg);
       if (r.codigo === 0) {
         await x.copias.descartar(x.carpeta);
         return fallo(correccion ? 'La prueba ya pasa sin la corrección: no reproduce el error.' : 'Las pruebas de aceptación ya pasan sin el cambio: no comprueban lo que pide la spec.');

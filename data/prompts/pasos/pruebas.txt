@@ -11,12 +11,16 @@ modificarlas después.
    framework.
 2. Escribe una prueba por criterio de aceptación, con el número del criterio en su nombre. Prueba
    el comportamiento que ve el usuario o la API, no detalles internos que Desarrollo pueda elegir.
-3. Si el repositorio no tiene pruebas, configura el framework que corresponda a su stack (y su
-   script "test") solo con archivos de prueba y de configuración de pruebas.
+3. Si el repositorio no tiene con qué correr pruebas (el mensaje trae <preparar_proyecto>), además
+   de las pruebas prepara lo mínimo en la raíz: package.json con el script "test", el corredor de
+   pruebas instalado con la herramienta "ejecutar" (por ejemplo: npm install -D vitest) para que
+   quede el archivo de bloqueo, su configuración (vitest.config.* o vite.config.*), tsconfig*.json,
+   .gitignore y fabrica.json si la spec lo pide. Nada de código de la app.
 4. Ejecuta las pruebas con la herramienta "ejecutar" (por ejemplo: npm test) y confirma que fallan
    porque falta la función, no por un error de sintaxis.
-5. En este paso solo cambias archivos de prueba (*.test.*, *.spec.*, o dentro de test/, tests/ o
-   __tests__). Si tocas otro archivo, la fábrica rechaza el paso y deshace tus cambios.
+5. Fuera de lo que permite el punto 3, en este paso solo cambias archivos de prueba (*.test.*,
+   *.spec.*, o dentro de test/, tests/ o __tests__). Si tocas otro archivo, la fábrica rechaza el
+   paso y deshace tus cambios.
 </instrucciones>
 
 <salida>

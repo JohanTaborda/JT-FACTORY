@@ -479,6 +479,17 @@ describe('Calidad diagnostica cuando una corrida se traba', () => {
     expect(corrida(s).autorizaciones).toBeUndefined();
   });
 
+  it('Reintentar desde la tarjeta le devuelve a Calidad sus diagnósticos', async () => {
+    let impl = 0;
+    const s = montar({ contenedor: ROJO_VERDE(), guion: { 'impl-codigo': () => (++impl <= 3 ? sinCambios(s) : (s.copias.cambios = ['src/carrito.ts'], JSON.stringify({ resumen: 'Calcula el envío.' }))) } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    expect(corrida(s).diagnosticos).toBe(1);
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'reintentos_agotados')!;
+    await s.despachar(d.id, 'reintentar');
+    expect(corrida(s).diagnosticos).toBeUndefined();
+  });
+
   it('un fallo del entorno no gasta un diagnóstico: la corrida se detiene directo', async () => {
     const s = montar({ contenedor: ROJO_VERDE(), guion: { 'impl-codigo': () => { throw new Error('Cannot connect to the Docker daemon'); } } });
     s.carriles.recibir(pedido);
@@ -887,6 +898,27 @@ describe('carril Nueva función de punta a punta', () => {
     expect(prep).toBeGreaterThanOrEqual(0);
     expect(mensajes[prep + 1]).toBe('test: agregar las pruebas de aceptación de la corrida 1');
     expect(c.commitPrueba).toBe(s.copias.commits[prep + 1]!.sha);
+  });
+
+  it('si Brayan no deja con qué correr las pruebas, el intento falla con lo que falta, se deshace y el siguiente intento lo ve', async () => {
+    let intentos = 0;
+    const s = montarNF({ guion: { pruebas: () => {
+      if (++intentos === 1) { s.copias.cambios = ['tests/landing.test.ts']; return JSON.stringify({ resumen: 'Solo las pruebas.' }); }
+      s.copias.cambios = ['package.json', 'package-lock.json', 'tests/landing.test.ts'];
+      s.copias.archivos = { packageJson: '{"scripts":{"test":"vitest run"}}', bloqueos: ['package-lock.json'] };
+      return JSON.stringify({ resumen: 'Preparé el proyecto y las pruebas.' });
+    } } });
+    s.copias.archivos = { bloqueos: [] };
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    const descartesAntes = s.copias.descartes;
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    const intentosPruebas = corrida(s).registro!.filter((r) => r.pasoId === 'nf-pruebas');
+    expect(intentosPruebas.map((r) => r.resultado)).toEqual(['fallo', 'ok']);
+    expect(intentosPruebas[0]!.resumen).toMatch(/package\.json con el script "test"/);
+    expect(s.copias.descartes).toBeGreaterThan(descartesAntes);
+    expect(llamadasDe(s, 'pruebas')[1]!.mensaje).toMatch(/<intento_anterior>[\s\S]*package\.json con el script "test"/);
   });
 
   it('en un proyecto sin comando de pruebas, Brayan tampoco puede escribir código de la app', async () => {
