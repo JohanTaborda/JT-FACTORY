@@ -64,7 +64,8 @@ export type AccionDecision =
   | 'seguir_con_supuestos' | 'crear_peticion' | 'archivar'
   | 'aprobar_propuesta' | 'rechazar_propuesta'   // la propuesta de un personaje (o de una junta)
   | 'atender'                     // "ya lo atendí": cierra una alerta que Johan resolvió por fuera
-  | 'mandar_a_calidad';           // una corrida detenida: Brayan revisa dónde está el error y la manda al responsable
+  | 'mandar_a_calidad'            // una corrida detenida: Brayan revisa dónde está el error y la manda al responsable
+  | 'autorizar_excepcion';        // una corrida trabada por una regla de la fábrica: Johan autoriza la excepción
 
 export type EstadoDecision = 'pendiente' | 'resuelta' | 'archivada' | 'cerrada';
 
@@ -367,6 +368,18 @@ export interface Corrida {
   diagnostico?: { motivo: string };
   /** Diagnósticos de Calidad hechos en esta corrida (máximo 3 automáticos). */
   diagnosticos?: number;
+  /** Excepciones a reglas de la fábrica que pidió Calidad; Johan las autoriza desde la bandeja. */
+  autorizaciones?: AutorizacionCorrida[];
+}
+
+/** Una excepción a una regla de la fábrica para un paso: los archivos que ese paso puede cambiar. */
+export interface AutorizacionCorrida {
+  pasoId: string;
+  /** Archivos o patrones ("src/setup.ts", "docs/specs/", "src/estilos/*.css"). */
+  archivos: string[];
+  /** Qué regla traba la corrida y por qué hace falta la excepción. */
+  motivo: string;
+  aprobada: boolean;
 }
 
 /** Un paso trabajado de una corrida (historial de la corrida). */

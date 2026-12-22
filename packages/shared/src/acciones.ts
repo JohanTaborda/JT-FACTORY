@@ -9,7 +9,7 @@ export type OpcionDecision = Decision['opciones'][number];
 /** Acciones que ya ejecutan su caso de uso en el servidor. */
 export const ACCIONES_CONECTADAS: readonly AccionDecision[] = [
   'archivar', 'atender', 'responder_brief', 'seguir_con_supuestos', 'cancelar_corrida',
-  'aprobar_propuesta', 'rechazar_propuesta', 'crear_peticion', 'mandar_a_calidad',
+  'aprobar_propuesta', 'rechazar_propuesta', 'crear_peticion', 'mandar_a_calidad', 'autorizar_excepcion',
 ];
 
 /**

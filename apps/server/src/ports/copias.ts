@@ -33,7 +33,7 @@ export interface PuertoCopias {
   /** Pone la copia en la rama de la corrida (la crea desde origin/develop si no existe). */
   rama(carpeta: string, rama: string): Promise<void>;
   /** Guarda todo lo cambiado en un commit; devuelve su hash corto, o null si no había cambios. */
-  guardar(carpeta: string, mensaje: string): Promise<string | null>;
+  guardar(carpeta: string, mensaje: string, archivos?: string[]): Promise<string | null>;
   /** Deshace lo que no está en un commit (archivos cambiados y nuevos; no toca lo ignorado). */
   descartar(carpeta: string): Promise<void>;
   /** Archivos cambiados desde un commit (incluye lo que todavía no está en un commit). */

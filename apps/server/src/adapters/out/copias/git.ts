@@ -134,9 +134,10 @@ export function crearCopiasGit({ dir, token, tokenEscritura, origen = 'https://g
       await git(['checkout', '-B', rama, 'origin/develop'], carpeta);
     },
 
-    async guardar(carpeta, mensaje) {
-      await git(['add', '-A'], carpeta);
-      if (!(await git(['status', '--porcelain'], carpeta)).trim()) return null;
+    async guardar(carpeta, mensaje, archivos) {
+      // Con archivos, solo esos van al commit (por ejemplo, la preparación antes de las pruebas).
+      await git(archivos?.length ? ['add', '-A', '--', ...archivos] : ['add', '-A'], carpeta);
+      if (!(await git(['diff', '--cached', '--name-only'], carpeta)).trim()) return null;
       await git([...AUTOR, 'commit', '-q', '-m', mensaje], carpeta);
       return (await git(['rev-parse', '--short', 'HEAD'], carpeta)).trim();
     },

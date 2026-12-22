@@ -111,6 +111,21 @@ describe('el trabajo de la corrida con git', () => {
     expect(existsSync(carpeta)).toBe(false);
   });
 
+  it('un commit puede llevar solo algunos archivos: la preparación del proyecto antes de las pruebas', async () => {
+    const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', tokenEscritura: 'escritura', origen });
+    const repo = 'JohanTaborda/tienda';
+    const carpeta = await copias.preparar(repo, copias.carpetaDe(repo, 'c-9', 'preparar'));
+    await copias.rama(carpeta, 'feature/corrida-9-preparar');
+    writeFileSync(join(carpeta, 'package.json'), '{"scripts":{"test":"vitest run"}}\n');
+    mkdirSync(join(carpeta, 'tests'));
+    writeFileSync(join(carpeta, 'tests', 'landing.test.ts'), 'prueba\n');
+    const prep = await copias.guardar(carpeta, 'build: preparar el proyecto para las pruebas', ['package.json']);
+    expect(git(carpeta, 'show', '--name-only', '--format=', prep!)).toBe('package.json');
+    expect(await copias.guardar(carpeta, 'build: nada más', ['package.json'])).toBeNull();
+    const prueba = await copias.guardar(carpeta, 'test: agregar las pruebas de aceptación de la corrida 9');
+    expect(git(carpeta, 'show', '--name-only', '--format=', prueba!)).toBe('tests/landing.test.ts');
+  });
+
   it('sin GITHUB_TOKEN_AGENTES no se sube nada', async () => {
     const copias = crearCopiasGit({ dir: join(raiz, 'corridas'), token: 'tok', origen });
     await expect(copias.subir(raiz, 'feature/x')).rejects.toThrow(/GITHUB_TOKEN_AGENTES/);
