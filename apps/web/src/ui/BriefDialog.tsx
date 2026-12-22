@@ -101,11 +101,11 @@ export function BriefDialog() {
   return (
     <Dialog open={!!peticion} onOpenChange={(v) => !v && cerrar()}>
       <DialogContent onEscapeKeyDown={(e) => e.stopPropagation()}
-        className="dark max-w-[760px] border-white/10 bg-neutral-900/95 text-neutral-100 backdrop-blur-md sm:max-w-[760px]">
+        className="dark flex max-h-[90dvh] max-w-[760px] flex-col border-white/10 bg-neutral-900/95 text-neutral-100 backdrop-blur-md sm:max-w-[760px]">
         {peticion && !brief && (
           <>
             <DialogHeader>
-              <DialogTitle className="text-[16px]">Brief de Juan: «{peticion.texto}»</DialogTitle>
+              <DialogTitle className="line-clamp-2 text-[16px]" title={peticion.texto}>Brief de Juan: «{peticion.texto}»</DialogTitle>
               <DialogDescription className="text-neutral-400">
                 {corrida?.estado === 'fallida' ? `No se pudo armar el brief: ${corrida.error ?? 'Juan no respondió.'}`
                   : corrida?.estado === 'en_curso' ? 'Juan está leyendo la petición y el repositorio para armar el brief.'
@@ -130,13 +130,19 @@ export function BriefDialog() {
                 <span className={cn('rounded-full px-2 py-px text-[10px] font-bold', ESTADO[brief.estado].clase)}>{ESTADO[brief.estado].texto}</span>
                 <span className="text-[10px] text-neutral-500">v{brief.version} · {peticion.id}</span>
               </div>
-              <DialogTitle className="text-[16px]">Brief de Juan: «{peticion.texto}»</DialogTitle>
+              <DialogTitle className="line-clamp-2 text-[16px]" title={peticion.texto}>Brief de Juan: «{peticion.texto}»</DialogTitle>
               <DialogDescription className="text-neutral-400">
                 {brief.motivo}
               </DialogDescription>
             </DialogHeader>
 
-            <div className="max-h-[62vh] space-y-4 overflow-y-auto pr-1">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+              {peticion.texto.length > 160 && (
+                <details className="rounded-md bg-white/4 px-2.5 py-1.5 ring-1 ring-white/10">
+                  <summary className="cursor-pointer text-[11.5px] font-semibold text-neutral-300">Tu pedido completo</summary>
+                  <p className="mt-1.5 text-[12px] leading-relaxed whitespace-pre-wrap text-neutral-200">{peticion.texto}</p>
+                </details>
+              )}
               {DEMOSTRACION && (
                 <p className="rounded-md bg-amber-400/10 px-2.5 py-1.5 text-[11.5px] text-amber-100 ring-1 ring-amber-300/25">
                   Brief de ejemplo (Delta Airlines) del modo Demostración. Tu petición va por el carril{' '}
@@ -230,7 +236,7 @@ export function BriefDialog() {
               </Seccion>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
               {error && <span className="mr-auto text-[11.5px] text-red-300" role="alert">{error}</span>}
               {brief.estado === 'esperando_respuestas' && (
                 <>

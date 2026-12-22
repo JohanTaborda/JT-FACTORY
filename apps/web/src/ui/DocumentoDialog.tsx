@@ -101,7 +101,7 @@ export function DocumentoDialog() {
         {c && (
           <div className="flex min-h-0 flex-col gap-3">
             <DialogHeader>
-              <DialogTitle className="text-[16px]">Corrida {numeroCorrida(c.id)}{peticion ? `: «${peticion.texto}»` : ''}</DialogTitle>
+              <DialogTitle className="line-clamp-2 text-[16px]" title={peticion?.texto}>Corrida {numeroCorrida(c.id)}{peticion ? `: «${peticion.texto}»` : ''}</DialogTitle>
               <DialogDescription className="text-neutral-400">
                 La spec de Tiffanni, el diseño de Carolina y el plan de Asley, a medida que existen.
               </DialogDescription>
