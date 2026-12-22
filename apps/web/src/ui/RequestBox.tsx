@@ -329,7 +329,7 @@ export function FormularioPedido({ movil = false, alEnviar }: { movil?: boolean;
           onChange={(e) => setTexto(e.target.value)}
           onKeyDown={(e) => { if (!movil && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(); } e.stopPropagation(); }}
           placeholder={modo === 'ajuste' ? 'Ej.: El botón de pagar no se ve en móviles' : 'Ej.: Necesito una página para Delta Airlines…'}
-          className={cn('min-h-[48px] resize-none border-white/10 bg-white/5 text-[12.5px] text-neutral-100 placeholder:text-neutral-500', movil && 'min-h-[140px] rounded-lg')}
+          className={cn('min-h-[48px] max-h-[35vh] resize-none overflow-y-auto border-white/10 bg-white/5 text-[12.5px] text-neutral-100 placeholder:text-neutral-500', movil && 'min-h-[140px] max-h-[50vh] rounded-lg')}
         />
 
         <div className={cn('mt-1.5 flex items-center gap-1.5', movil && 'mt-3 flex-wrap gap-2')}>
