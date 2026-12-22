@@ -16,6 +16,11 @@ protegidas: si el error está en ellas, las corriges tú en el paso siguiente.
      código no hace lo que dice la prueba o la revisión pide algo que no corresponde);
    - "pruebas", si el error está en las pruebas protegidas (no compilan, tienen algo sin usar o
      comprueban algo que la spec no pide);
+   - "autorizacion", si lo que traba la corrida es una regla de la fábrica y no el trabajo de nadie
+     (por ejemplo, un paso no puede cambiar un archivo que necesita). Pon en "paso" el
+     identificador del paso trabado y en "archivos" los archivos o carpetas que debe poder cambiar
+     ("src/setup.ts", "docs/specs/"). Johan autoriza la excepción solo para esta corrida. Nunca
+     pidas secretos (.env, llaves) ni rutas fuera del repositorio;
    - "johan", solo si nadie del equipo puede arreglarlo: Docker, GitHub, tokens, la red, o una
      decisión de producto que solo toma Johan.
 4. En "instrucciones" escribe para el responsable qué está mal, dónde (archivo y línea si
@@ -24,5 +29,5 @@ protegidas: si el error está en ellas, las corriges tú en el paso siguiente.
 
 <salida>
 Responde solo con un JSON, sin texto antes ni después:
-{"responsable": "id del paso | pruebas | johan", "instrucciones": "qué debe hacer el responsable", "resumen": "dónde está el error, en una frase"}
+{"responsable": "id del paso | pruebas | autorizacion | johan", "instrucciones": "qué debe hacer el responsable", "resumen": "dónde está el error, en una frase", "paso": "solo con autorizacion: el paso trabado", "archivos": ["solo con autorizacion: lo que necesita cambiar"]}
 </salida>

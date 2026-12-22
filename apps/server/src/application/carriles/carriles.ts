@@ -751,6 +751,23 @@ export function crearCarriles(deps: DepsCarriles) {
         return { estado: 'resuelta' as const, resultado: 'Calidad revisa dónde está el error y manda la corrida al responsable.' };
       },
 
+      /** Johan autoriza la excepción que pidió Calidad: el paso trabado sigue con ella, solo en esta corrida. */
+      autorizar_excepcion: (d: Decision) => {
+        const c = corridaDe(d);
+        if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera una decisión.', 409);
+        const pendiente = (c.autorizaciones ?? []).findLastIndex((z) => !z.aprobada);
+        if (pendiente < 0) throw new ErrorCarriles('Esta corrida no tiene una autorización pendiente.', 409);
+        const z = c.autorizaciones![pendiente]!;
+        const carril = carriles.find((x) => x.id === c.carrilId);
+        const p = c.peticionId ? almacen.leerPeticion(c.peticionId) : null;
+        const indice = carril ? rutaDeCorrida(carril, p?.brief).findIndex((q) => q.id === z.pasoId) : -1;
+        const autorizaciones = c.autorizaciones!.map((x, i) => (i === pendiente ? { ...x, aprobada: true } : x));
+        guardarCorrida({ ...c, estado: 'en_cola', pasoActual: indice >= 0 ? indice : c.pasoActual, intentosPaso: 0, vueltas: 0, error: undefined, tokensAprobados: c.tokens, autorizaciones }, {}, 'corrida.autorizada');
+        hito('gerencia', `Johan autorizó una excepción en la corrida ${num(c)}: ${z.archivos.join(', ')}.`);
+        queueMicrotask(bombear);
+        return { estado: 'resuelta' as const, resultado: `Autorizada: ${z.archivos.join(', ')}. El paso sigue con esa excepción.` };
+      },
+
       cancelar_corrida: (d: Decision) => {
         const c = corridaDe(d);
         if (c && c.estado !== 'terminada' && c.estado !== 'cancelada' && c.estado !== 'fallida') {

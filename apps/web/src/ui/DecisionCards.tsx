@@ -497,6 +497,15 @@ export function Tarjeta({ d, abierta, alternar, grande }: { d: Decision; abierta
         <div className="flex">{pedir.map((o) => opcion(o, SECUNDARIO, false, 'Abre Pedirle algo con el texto de la propuesta'))}</div>
       </div>
     );
+  } else if (d.tipo === 'reintentos_agotados' && opciones.some((o) => o.accion === 'autorizar_excepcion')) {
+    // Una regla de la fábrica traba la corrida: lo principal es autorizar la excepción; debajo, Reintentar y Cancelar.
+    const autorizar = opciones.filter((o) => o.accion === 'autorizar_excepcion');
+    botones = (
+      <div className="mt-2.5 space-y-1.5">
+        <div className="flex">{autorizar.map((o) => opcion(o, PRINCIPAL, false, 'El paso sigue con esa excepción, solo en esta corrida; queda anotada en el PR'))}</div>
+        <div className="flex gap-1.5">{opciones.filter((o) => o.accion !== 'autorizar_excepcion').map((o) => opcion(o, o.accion === 'cancelar_corrida' ? PELIGRO : SECUNDARIO))}</div>
+      </div>
+    );
   } else if (d.tipo === 'reintentos_agotados' && opciones.some((o) => o.accion === 'mandar_a_calidad')) {
     // Corrida detenida: lo principal es que Calidad encuentre dónde está el error; debajo, Reintentar y Cancelar.
     const calidad = opciones.filter((o) => o.accion === 'mandar_a_calidad');

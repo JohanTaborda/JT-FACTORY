@@ -442,6 +442,43 @@ describe('Calidad diagnostica cuando una corrida se traba', () => {
     expect(corrida(s)).toMatchObject({ diagnosticos: 2, prNumero: 8 });
   });
 
+  it('si una regla de la fábrica traba el paso, Brayan pide autorización; Johan autoriza y el paso sigue con esa excepción', async () => {
+    const s = montar({ contenedor: ROJO_VERDE(), guion: {
+      'impl-codigo': () => { s.copias.cambios = ['src/carrito.ts', 'src/carrito.test.ts']; return JSON.stringify({ resumen: 'Ajusté el código y la prueba.' }); },
+      diagnostico: () => JSON.stringify({ responsable: 'autorizacion', paso: 'aj-impl', archivos: ['src/carrito.test.ts', '.env'], instrucciones: 'La prueba protegida usa un monto viejo: Camila necesita cambiarla.', resumen: 'Una regla de la fábrica impide tocar la prueba protegida.' }),
+    } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'reintentos_agotados' && x.estado === 'pendiente')!;
+    expect(d.titulo).toMatch(/necesita tu autorización/);
+    expect(d.contexto).toContain('src/carrito.test.ts');
+    expect(d.contexto).not.toContain('.env');
+    expect(d.opciones.map((o) => o.accion)).toEqual(['autorizar_excepcion', 'aprobar_paso', 'cancelar_corrida']);
+    expect(corrida(s).autorizaciones).toEqual([{ pasoId: 'aj-impl', archivos: ['src/carrito.test.ts'], motivo: expect.stringMatching(/regla de la fábrica/), aprobada: false }]);
+
+    expect(await s.despachar(d.id, 'autorizar')).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(c.autorizaciones![0]!.aprobada).toBe(true);
+    expect(llamadasDe(s, 'impl-codigo').at(-1)!.mensaje).toContain('<autorizacion_de_johan>');
+    expect(c.registro!.filter((r) => r.pasoId === 'aj-impl').at(-1)).toMatchObject({ resultado: 'ok' });
+    expect(c.prNumero).toBe(8);
+    expect(s.prs!.creados[0]!.cuerpo).toMatch(/## Excepciones autorizadas por Johan[\s\S]*src\/carrito\.test\.ts/);
+  });
+
+  it('si la autorización solo pediría secretos, no se ofrece: la corrida se detiene como siempre', async () => {
+    const s = montar({ contenedor: ROJO_VERDE(), guion: {
+      'impl-codigo': () => sinCambios(s),
+      diagnostico: () => JSON.stringify({ responsable: 'autorizacion', paso: 'aj-impl', archivos: ['.env'], instrucciones: 'Necesita la clave.', resumen: 'Falta una clave.' }),
+    } });
+    s.carriles.recibir(pedido);
+    await s.carriles.esperar();
+    const d = s.almacen.decisiones.find((x) => x.tipo === 'reintentos_agotados')!;
+    expect(d.opciones.map((o) => o.texto)).toEqual(['Reintentar', 'Mandar a Calidad', 'Cancelar corrida']);
+    expect(corrida(s).autorizaciones).toBeUndefined();
+  });
+
   it('un fallo del entorno no gasta un diagnóstico: la corrida se detiene directo', async () => {
     const s = montar({ contenedor: ROJO_VERDE(), guion: { 'impl-codigo': () => { throw new Error('Cannot connect to the Docker daemon'); } } });
     s.carriles.recibir(pedido);
@@ -828,6 +865,49 @@ describe('carril Nueva función de punta a punta', () => {
     expect(llamadasDe(s, 'diseno')[0].herramientas?.permitidas).toEqual(['Read', 'Grep', 'Glob']);
     expect(corrida(s).registro!.find((r) => r.pasoId === 'nf-diseno')!.resumen).toMatch(/Stitch no respondió/);
     expect(tarjeta(s, 'aprobar_spec')).toBeDefined();
+  });
+
+  it('en un proyecto sin comando de pruebas, Brayan prepara lo mínimo para correrlas, en su propio commit antes de las pruebas', async () => {
+    const s = montarNF({ guion: { pruebas: () => {
+      s.copias.cambios = ['package.json', 'package-lock.json', 'fabrica.json', 'vitest.config.ts', 'tests/landing.test.ts'];
+      s.copias.archivos = { packageJson: '{"scripts":{"test":"vitest run"}}', bloqueos: ['package-lock.json'] };
+      return JSON.stringify({ resumen: 'Pruebas de la landing.' });
+    } } });
+    s.copias.archivos = { bloqueos: [] };
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    const c = corrida(s);
+    expect(llamadasDe(s, 'pruebas')[0]!.mensaje).toContain('<preparar_proyecto>');
+    expect(c.registro!.find((r) => r.pasoId === 'nf-pruebas')).toMatchObject({ resultado: 'ok' });
+    expect(c.archivosPrueba).toEqual(['tests/landing.test.ts']);
+    const mensajes = s.copias.commits.map((x) => x.mensaje.split('\n')[0]);
+    const prep = mensajes.indexOf('build: preparar el proyecto para las pruebas');
+    expect(prep).toBeGreaterThanOrEqual(0);
+    expect(mensajes[prep + 1]).toBe('test: agregar las pruebas de aceptación de la corrida 1');
+    expect(c.commitPrueba).toBe(s.copias.commits[prep + 1]!.sha);
+  });
+
+  it('en un proyecto sin comando de pruebas, Brayan tampoco puede escribir código de la app', async () => {
+    const s = montarNF({ guion: { pruebas: () => { s.copias.cambios = ['package.json', 'src/main.ts', 'tests/landing.test.ts']; return JSON.stringify({ resumen: 'x' }); } } });
+    s.copias.archivos = { bloqueos: [] };
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    expect(corrida(s).commitPrueba).toBeUndefined();
+    expect(corrida(s).registro!.find((r) => r.pasoId === 'nf-pruebas')!.resumen).toMatch(/no son pruebas \(src\/main\.ts\)/);
+  });
+
+  it('si el proyecto ya tiene comando de pruebas, el paso de Brayan sigue siendo solo de pruebas', async () => {
+    const s = montarNF({ guion: { pruebas: () => { s.copias.cambios = ['package.json', 'src/detalle.test.ts']; return JSON.stringify({ resumen: 'x' }); } } });
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    expect(llamadasDe(s, 'pruebas')[0]!.mensaje).not.toContain('<preparar_proyecto>');
+    expect(corrida(s).registro!.find((r) => r.pasoId === 'nf-pruebas')!.resumen).toMatch(/no son pruebas \(package\.json\)/);
   });
 
   it('Brayan solo escribe pruebas: si toca código, su paso se rechaza', async () => {

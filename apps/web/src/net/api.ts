@@ -147,6 +147,7 @@ function resolverDecisionEjemplo(id: string, opcionId: string, instruccion?: str
     case 'aprobar_propuesta':
     case 'rechazar_propuesta':
     case 'mandar_a_calidad':
+    case 'autorizar_excepcion':
       break;
   }
 }
@@ -168,6 +169,7 @@ function efectoEjemplo(d: Decision, accion: AccionDecision, instruccion?: string
     atender: 'Atendida por Johan.',
     archivar: 'Archivada por Johan.',
     mandar_a_calidad: 'Calidad revisa dónde está el error y manda la corrida al responsable.',
+    autorizar_excepcion: 'Johan autorizó la excepción: el paso sigue con ella.',
   };
   return { estado: 'resuelta', resultado: texto[accion] };
 }

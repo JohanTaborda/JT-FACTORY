@@ -11,6 +11,7 @@ import { agenteDelPaso, esUltimaImplementacion, nombreRama, pasoOmitido, rutaDeC
 import { carpetaDiseno, documentoDiseno, firmaDiseno } from '../../domain/carriles/diseno';
 import { aplicarDiagnostico, destinosDiagnostico, historialDiagnostico, tocaDiagnostico, volverConPruebasCorregidas } from '../../domain/carriles/diagnostico';
 import { configProyecto, type ConfigProyecto } from '../../domain/carriles/proyecto';
+import { esArchivoDePreparacion, patronesActivos, patronesAutorizables, permitidoPorExcepcion } from '../../domain/carriles/autorizacion';
 import { extraerJson } from '../../domain/ia/json';
 import type { PuertoContenedor, ResultadoContenedor } from '../../ports/contenedor';
 import type { PuertoCopias } from '../../ports/copias';
@@ -60,6 +61,8 @@ const cola = (t: string) => (t.length > COLA_SALIDA ? `…${t.slice(-COLA_SALIDA
 const ORDEN_ESPECIALISTAS = ['andres', 'johnatan', 'camila'];
 /** Archivos de prueba: *.test.*, *.spec.*, o dentro de __tests__, test/ o tests/. */
 export const esArchivoDePrueba = (ruta: string) => /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[a-z0-9]+$/i.test(ruta);
+/** Lo que se le dice a Brayan cuando el proyecto todavía no tiene comando de pruebas. */
+const PREPARAR_PROYECTO = 'El repositorio todavía no tiene con qué correr pruebas (ni script "test" en package.json ni fabrica.json). Además de las pruebas, prepara solo lo mínimo para correrlas, en la raíz: package.json con el script "test" y el corredor de pruebas (por ejemplo Vitest) instalado con la herramienta ejecutar para que quede el archivo de bloqueo, la configuración del corredor (vitest.config.* o vite.config.*), tsconfig*.json, .gitignore y un fabrica.json si la spec lo pide. Nada de código de la app: ese lo escribe Desarrollo. Las pruebas deben fallar porque el código todavía no existe.';
 const TIPOS_CONVENCIONALES = /^(feat|fix|test|refactor|docs|style|perf|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .+/;
 
 /** El título del PR en Conventional Commits y con máximo 72 caracteres. */
@@ -106,6 +109,27 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     guardarCorrida({ ...c, estado: 'esperando_aprobacion', error: motivo, motivoEspera: undefined }, { decisiones: [d] }, 'corrida.detenida');
     publicador.publicar({ tipo: 'decision.nueva', decision: d });
     hito(paso.areaId, `La corrida ${num(c)} se detuvo y espera tu decisión: ${corto(motivo, 160)}`, 'IMPORTANTE');
+  }
+
+  /**
+   * Una regla de la fábrica traba la corrida: la tarjeta pide a Johan que autorice la excepción para
+   * ese paso (los archivos que necesita cambiar), solo en esta corrida.
+   */
+  function pedirAutorizacion(c: Corrida, paso: PasoCarril, motivo: string, archivos: string[]) {
+    const d: Decision = {
+      id: `d-${nuevoId()}`, tipo: 'reintentos_agotados', areaOrigenId: paso.areaId, corridaId: c.id, prioridad: 'alta', estado: 'pendiente', creada: reloj.ahora(),
+      titulo: `La corrida ${num(c)} necesita tu autorización: ${nombre(agenteDelPaso(paso, c))} ${accionDePaso(paso.id)}`,
+      contexto: corto(`${nombre(CALIDAD)} (Calidad): ${motivo} Archivos: ${archivos.join(', ')}.`, 400),
+      opciones: [
+        { id: 'autorizar', texto: 'Autorizar', accion: 'autorizar_excepcion' },
+        { id: 'reintentar', texto: 'Reintentar', accion: 'aprobar_paso' },
+        { id: 'cancelar', texto: 'Cancelar corrida', accion: 'cancelar_corrida' },
+      ],
+    };
+    const autorizaciones = [...(c.autorizaciones ?? []), { pasoId: paso.id, archivos, motivo: corto(motivo, 600), aprobada: false }];
+    guardarCorrida({ ...c, estado: 'esperando_aprobacion', error: `${nombre(CALIDAD)} (Calidad) pide tu autorización: ${motivo}`, motivoEspera: undefined, autorizaciones }, { decisiones: [d] }, 'corrida.detenida');
+    publicador.publicar({ tipo: 'decision.nueva', decision: d });
+    hito(paso.areaId, `La corrida ${num(c)} necesita tu autorización para seguir: ${corto(motivo, 160)}`, 'IMPORTANTE');
   }
 
   /**
@@ -319,10 +343,14 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const texto = deps.instruccionesPasos?.[o.instrucciones];
       if (!texto) throw new Error(`Faltan las instrucciones del paso (data/prompts/pasos/${o.instrucciones}.txt).`);
       const conComandos = o.permitidas.includes(HERRAMIENTA_EJECUTAR);
+      const autorizados = patronesActivos(this.c, this.paso.id);
+      const extra = autorizados.length
+        ? { ...o.extra, autorizacion_de_johan: `Johan autorizó que este paso cambie, además de lo habitual: ${autorizados.join(', ')}. Úsalo solo para lo que hace falta.` }
+        : o.extra;
       const llamada: LlamadaIA = {
         uso: o.uso, personajeId: this.agente, modelo: modelos.usos[o.uso],
         sistema: sistemaDePaso({ base: deps.promptTrabajo, nombre: per.nombre, cargo: per.cargo, trabajo: perfilDeTrabajo(per.perfil), instrucciones: texto }),
-        mensaje: mensajeDePaso({ peticion: this.p, corrida: this.c, paso: this.paso, nombres, extra: o.extra, carpetaAdjuntos: this.carpetaAdjuntos }),
+        mensaje: mensajeDePaso({ peticion: this.p, corrida: this.c, paso: this.paso, nombres, extra, carpetaAdjuntos: this.carpetaAdjuntos }),
         herramientas: { permitidas: o.permitidas, carpeta: this.carpeta, maxTurnos: this.paso.maxTurnos ?? 40, ...(conComandos ? { ejecutar: this.ejecutar } : {}), ...(o.mcp ? { mcp: o.mcp } : {}) },
       };
       this.modelo = llamada.modelo.modelo;
@@ -405,6 +433,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const lista = [
         ...destinosDiagnostico(c, ruta).map((d) => `- ${d.id}: ${nombre(agenteDelPaso(d, c))} ${accionDePaso(d.id)}`),
         ...(pruebas.length ? [`- pruebas: tú corriges las pruebas protegidas (${pruebas.join(', ')}); después sigue Desarrollo`] : []),
+        '- autorizacion: una regla de la fábrica (no el código) impide que un paso haga lo necesario; di en "paso" cuál y en "archivos" qué debe poder cambiar, y Johan lo autoriza',
         '- johan: nadie del equipo puede arreglarlo (Docker, GitHub, tokens, la red o una decisión que solo toma Johan)',
       ].join('\n');
       const diff = c.repo && copias ? await copias.diff(carpeta).catch(() => '') : '';
@@ -419,6 +448,13 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         const arreglo = await arreglarPruebas(x, pruebas, instrucciones);
         if ('error' in arreglo) problema = `encontró el error en sus pruebas, pero no pudo corregirlas: ${arreglo.error}`;
         else siguiente = volverConPruebasCorregidas(x.c, ruta, arreglo.resumen);
+      } else if (r.responsable === 'autorizacion') {
+        const archivos = patronesAutorizables(r.archivos ?? []);
+        const pasoAut = ruta.find((q) => q.id === r.paso) ?? paso;
+        if (archivos.length) {
+          pedirAutorizacion(cerrar(x.c, `Diagnóstico: ${r.resumen} Pide la autorización de Johan.`, x.tokens), pasoAut, `${r.resumen}${r.instrucciones ? ` ${r.instrucciones}` : ''}`, archivos);
+          return;
+        }
       } else if (r.responsable !== 'johan') {
         siguiente = aplicarDiagnostico(x.c, ruta, r.responsable, instrucciones);
       }
@@ -510,7 +546,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       uso, instrucciones: 'datos', permitidas, extra: { pruebas_protegidas: (x.c.archivosPrueba ?? []).join('\n') || 'Ninguna.' },
     });
     const cambiados = await x.copias.cambiados(x.carpeta, desde);
-    const pruebasTocadas = cambiados.filter((t) => x.c.archivosPrueba?.includes(t));
+    const pruebasTocadas = cambiados.filter((t) => x.c.archivosPrueba?.includes(t) && !permitidoPorExcepcion(t, patronesActivos(x.c, x.paso.id)));
     if (pruebasTocadas.length) {
       await x.copias.descartar(x.carpeta);
       return fallo(`Cambió las pruebas de Brayan (${pruebasTocadas.join(', ')}): el paso se rechaza y se deshacen sus cambios.`);
@@ -536,7 +572,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
     const desde = await x.copias.cabeza(x.carpeta);
     const b = await x.agenteResponde(esquemaImplIA, { uso, instrucciones: 'impl-codigo', permitidas, extra });
     const tocados = await x.copias.cambiados(x.carpeta, x.c.commitPrueba ?? desde);
-    const pruebasTocadas = tocados.filter((t) => x.c.archivosPrueba?.includes(t));
+    const pruebasTocadas = tocados.filter((t) => x.c.archivosPrueba?.includes(t) && !permitidoPorExcepcion(t, patronesActivos(x.c, x.paso.id)));
     if (pruebasTocadas.length) {
       await x.copias.descartar(x.carpeta);
       return fallo(`Cambió las pruebas de aceptación de Brayan (${pruebasTocadas.join(', ')}): el paso se rechaza y se deshacen sus cambios.`);
@@ -621,10 +657,18 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       // En Corrección es una sola prueba: la que reproduce el error. Se queda para que no vuelva.
       const correccion = x.c.carrilId === 'correccion';
       const base = await x.copias.cabeza(x.carpeta);
-      const a = await x.agenteResponde(esquemaImplIA, { uso: 'pruebas', instrucciones: correccion ? 'prueba-error' : 'pruebas', permitidas: ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR] });
+      // Un proyecto que empieza desde cero no tiene con qué correr pruebas: Brayan prepara lo mínimo.
+      const sinPruebas = !(await x.config()).pruebas;
+      const a = await x.agenteResponde(esquemaImplIA, {
+        uso: 'pruebas', instrucciones: correccion ? 'prueba-error' : 'pruebas', permitidas: ['Read', 'Write', 'Edit', 'Grep', 'Glob', HERRAMIENTA_EJECUTAR],
+        ...(sinPruebas ? { extra: { preparar_proyecto: PREPARAR_PROYECTO } } : {}),
+      });
       const cambiados = await x.copias.cambiados(x.carpeta, base);
+      const autorizados = patronesActivos(x.c, x.paso.id);
+      const permitido = (f: string) => esArchivoDePrueba(f) || (sinPruebas && esArchivoDePreparacion(f)) || permitidoPorExcepcion(f, autorizados);
       const pruebas = cambiados.filter(esArchivoDePrueba);
-      const otros = cambiados.filter((f) => !esArchivoDePrueba(f));
+      const preparacion = cambiados.filter((f) => !esArchivoDePrueba(f) && permitido(f));
+      const otros = cambiados.filter((f) => !permitido(f));
       if (otros.length) { await x.copias.descartar(x.carpeta); return fallo(`Cambió archivos que no son pruebas (${otros.slice(0, 5).join(', ')}): en este paso solo van ${correccion ? 'la prueba que reproduce el error' : 'las pruebas de aceptación'}.`); }
       if (!pruebas.length) return fallo(`No escribió ${correccion ? 'la prueba que reproduce el error' : 'ninguna prueba de aceptación'} (archivos *.test.* o *.spec.*).`);
       const r = await x.suite(await x.config());
@@ -633,6 +677,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         return fallo(correccion ? 'La prueba ya pasa sin la corrección: no reproduce el error.' : 'Las pruebas de aceptación ya pasan sin el cambio: no comprueban lo que pide la spec.');
       }
       const n = numeroDeCorrida(x.c.id);
+      // La preparación va en su propio commit, antes de las pruebas; Desarrollo puede cambiarla después.
+      if (preparacion.length) await x.copias.guardar(x.carpeta, `build: preparar el proyecto para las pruebas\n\n${preparacion.join(', ')}`, preparacion);
       const sha = await x.copias.guardar(x.carpeta, `${correccion ? `test: reproducir el error de la corrida ${n}` : `test: agregar las pruebas de aceptación de la corrida ${n}`}\n\n${a.resumen}`);
       if (!sha) return fallo('Las pruebas no quedaron en un commit.');
       return ok(a.resumen, { archivos: pruebas, commit: sha, cambios: { commitPrueba: sha, archivosPrueba: pruebas } });
@@ -687,7 +733,7 @@ export function crearTrabajo(a: AyudantesTrabajo) {
         extra: { pruebas_nuevas: (archivosPrueba ?? []).join('\n'), ...(await pantallasDeReferencia(x)) },
       });
       const tocados = await x.copias.cambiados(x.carpeta, commitPrueba);
-      const pruebasTocadas = tocados.filter((t) => archivosPrueba?.includes(t));
+      const pruebasTocadas = tocados.filter((t) => archivosPrueba?.includes(t) && !permitidoPorExcepcion(t, patronesActivos(x.c, x.paso.id)));
       if (pruebasTocadas.length) {
         await x.copias.descartar(x.carpeta);
         return fallo(`Cambió las pruebas que escribió primero (${pruebasTocadas.join(', ')}): el paso se rechaza y se deshacen sus cambios.`);
@@ -750,6 +796,9 @@ export function crearTrabajo(a: AyudantesTrabajo) {
           ...(x.c.diseno ? [`## Diseño\n\n${x.c.diseno.trim()}${x.c.pantallas?.length ? `\n\nPantallas de Stitch (guardadas en la fábrica, no en el repositorio): ${x.c.pantallas.map((s) => s.titulo).join(', ')}.` : ''}`] : []),
           ...(x.c.plan ? [`## Plan técnico\n\n${x.c.plan.trim()}`] : []),
           `## Pasos de la corrida\n\n${pasos.join('\n') || '—'}`,
+          ...((x.c.autorizaciones ?? []).some((z) => z.aprobada)
+            ? [`## Excepciones autorizadas por Johan\n\n${(x.c.autorizaciones ?? []).filter((z) => z.aprobada).map((z) => `- **${accionDePaso(z.pasoId)}**: ${z.archivos.map((f) => `\`${f}\``).join(', ')}. ${z.motivo}`).join('\n')}`]
+            : []),
           `---\nCorrida ${num(x.c)} de JT Factory · Petición: «${corto(x.p.texto, 200)}»`,
         ].join('\n\n');
         borrador = { titulo, cuerpo };

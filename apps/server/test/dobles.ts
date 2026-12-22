@@ -220,11 +220,12 @@ export class CopiasFalsas implements PuertoCopias {
     const nombre = Object.keys(this.diffs).find((r) => carpeta.includes(`/${r.split('/').pop()}/`));
     return nombre ? this.diffs[nombre]! : { diff: '', archivos: [], cabeza: base ?? 'c0', desde: base };
   }
-  async guardar(carpeta: string, mensaje: string) {
-    if (!this.cambios.length) return null;
+  async guardar(carpeta: string, mensaje: string, archivos?: string[]) {
+    const van = archivos ? this.cambios.filter((f) => archivos.includes(f)) : this.cambios;
+    if (!van.length) return null;
     const sha = `s${this.commits.length + 1}`;
     this.commits.push({ carpeta, mensaje, sha });
-    this.cambios = [];
+    this.cambios = this.cambios.filter((f) => !van.includes(f));
     return sha;
   }
   descartes = 0;

@@ -234,6 +234,9 @@ export const esquemaSuiteIA = z.object({
  */
 export const esquemaDiagnosticoIA = z.object({
   responsable: z.string().trim().min(1).max(80),
+  /** Con responsable "autorizacion": el paso que la regla traba y los archivos que necesita cambiar. */
+  paso: z.string().trim().max(80).optional(),
+  archivos: z.array(z.string().trim().max(200)).max(20).optional(),
   instrucciones: z.string().trim().max(4000).default(''),
   resumen: z.string().trim().min(1).max(600),
 });
