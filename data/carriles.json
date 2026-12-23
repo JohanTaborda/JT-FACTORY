@@ -269,7 +269,7 @@
         "maxTurnos": 30
       }
     ],
-    "maxTokensCorrida": 1200000
+    "maxTokensCorrida": 15000000
   },
   {
     "id": "ajuste",
