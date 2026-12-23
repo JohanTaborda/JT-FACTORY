@@ -692,7 +692,7 @@ export function crearCarriles(deps: DepsCarriles) {
         if (d.tipo === 'reintentos_agotados') {
           const c = corridaDe(d);
           if (!c || c.estado !== 'esperando_aprobacion') throw new ErrorCarriles('La corrida de esta tarjeta ya no espera una decisión.', 409);
-          guardarCorrida({ ...c, estado: 'en_cola', intentosPaso: 0, vueltas: 0, error: undefined, tokensAprobados: c.tokens }, {}, 'corrida.reintentada');
+          guardarCorrida({ ...c, estado: 'en_cola', intentosPaso: 0, vueltas: 0, diagnosticos: undefined, error: undefined, tokensAprobados: c.tokens }, {}, 'corrida.reintentada');
           hito('gerencia', `Johan pidió reintentar la corrida ${num(c)}.`);
           queueMicrotask(bombear);
           return { estado: 'resuelta' as const, resultado: 'La corrida reintenta el paso.' };

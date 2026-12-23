@@ -28,11 +28,18 @@ describe('el mensaje de un paso', () => {
     expect(m).toContain('<spec>\n## Objetivo\nMostrar el envío.\n</spec>');
     expect(m).toContain('## María Elena (hace la revisión legal)\nNo hay datos personales.');
     expect(m).toContain('- Tiffanni: Escribió la spec.');
-    expect(m).not.toContain('Falló.');
+    // El fallo no va entre lo hecho; como es un reintento del mismo paso, va como intento anterior.
+    expect(m).not.toContain('- Camila: Falló.');
+    expect(m).toContain('<intento_anterior>\nTu intento anterior en este paso falló: Falló.\n</intento_anterior>');
     expect(m).toContain('<pendiente>\nFalta el caso del carrito vacío.\n</pendiente>');
     expect(m).toContain('<diff>\nsrc/a.ts | 2 +\n</diff>');
     expect(m).not.toContain('<vacio>');
     expect(m).not.toContain('<adjuntos>');
+  });
+
+  it('el fallo de otro paso no aparece como intento anterior', () => {
+    const m = mensajeDePaso({ peticion, corrida, paso: { ...paso, id: 'aj-revision' }, nombres: {} });
+    expect(m).not.toContain('<intento_anterior>');
   });
 
   it('con adjuntos, dice dónde están en la copia', () => {

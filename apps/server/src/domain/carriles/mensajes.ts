@@ -36,6 +36,9 @@ export function mensajeDePaso({ peticion: p, corrida: c, paso, nombres, extra = 
   const hecho = (c.registro ?? []).filter((r) => r.resultado === 'ok');
   if (hecho.length) partes.push(seccion('pasos_anteriores', hecho.map((r) => `- ${nombres[r.agenteId] ?? r.agenteId}: ${r.resumen}`).join('\n')));
   if (c.pendiente) partes.push(seccion('pendiente', c.pendiente));
+  // Un reintento del mismo paso: el agente ve por qué falló el intento anterior, para no repetirlo.
+  const ultimo = c.registro?.at(-1);
+  if (ultimo?.pasoId === paso.id && ultimo.resultado === 'fallo' && ultimo.resumen) partes.push(seccion('intento_anterior', `Tu intento anterior en este paso falló: ${ultimo.resumen}`));
   for (const [etiqueta, contenido] of Object.entries(extra)) if (contenido.trim()) partes.push(seccion(etiqueta, contenido));
   return partes.join('\n\n');
 }
