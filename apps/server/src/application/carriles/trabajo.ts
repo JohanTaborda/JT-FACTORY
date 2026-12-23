@@ -12,6 +12,7 @@ import { carpetaDiseno, documentoDiseno, firmaDiseno } from '../../domain/carril
 import { aplicarDiagnostico, destinosDiagnostico, historialDiagnostico, tocaDiagnostico, volverConPruebasCorregidas } from '../../domain/carriles/diagnostico';
 import { configProyecto, type ConfigProyecto } from '../../domain/carriles/proyecto';
 import { esArchivoDePreparacion, patronesActivos, patronesAutorizables, permitidoPorExcepcion } from '../../domain/carriles/autorizacion';
+import { limitarCuerpoPr } from '../../domain/carriles/cuerpo-pr';
 import { extraerJson } from '../../domain/ia/json';
 import type { PuertoContenedor, ResultadoContenedor } from '../../ports/contenedor';
 import type { PuertoCopias } from '../../ports/copias';
@@ -814,7 +815,8 @@ export function crearTrabajo(a: AyudantesTrabajo) {
       const { titulo, cuerpo } = borrador;
       if (local) return entregarEnCarpeta(x, titulo);
       await x.copias.subir(x.carpeta, x.c.rama!);
-      const pr = await prs!.crear({ repo: x.c.repo!, rama: x.c.rama!, base: 'develop', titulo, cuerpo });
+      // También recorta un borrador guardado antes de este límite.
+      const pr = await prs!.crear({ repo: x.c.repo!, rama: x.c.rama!, base: 'develop', titulo, cuerpo: limitarCuerpoPr(cuerpo) });
       deps.sincronizar?.();
       return ok(`Abrió el PR #${pr.numero}: ${titulo}`, { cambios: { prUrl: pr.url, prNumero: pr.numero, ci: 'pendiente', prBorrador: undefined } });
     },

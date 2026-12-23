@@ -545,6 +545,22 @@ describe('pasos opcionales de Juan en un Ajuste', () => {
 });
 
 describe('el PR de Luisa', () => {
+  it('con spec, diseño y plan largos, el PR cabe en el límite de GitHub y conserva sus secciones', async () => {
+    const largo = (titulo: string) => `## ${titulo}\n${'texto largo. '.repeat(2_200)}`;
+    const s = montarNF({ guion: {
+      spec: () => JSON.stringify({ spec: largo('Objetivo'), especialista: 'camila', resumen: 'Spec larga.' }),
+      diseno: () => JSON.stringify({ diseno: largo('Pantallas'), pantallas: [], resumen: 'Diseño largo.' }),
+      plan: () => JSON.stringify({ plan: largo('Plan'), especialistas: ['camila'], resumen: 'Plan largo.' }),
+    } });
+    s.carriles.recibir(pedidoNF);
+    await s.carriles.esperar();
+    await s.despachar(tarjeta(s, 'aprobar_spec')!.id, 'aprobar');
+    await s.carriles.esperar();
+    const cuerpo = s.prs!.creados[0]!.cuerpo;
+    expect(cuerpo.length).toBeLessThan(65_536);
+    for (const t of ['## Spec', '## Diseño', '## Plan técnico', '## Pasos de la corrida']) expect(cuerpo).toContain(t);
+  });
+
   it('si GitHub no deja abrir el PR, el reintento usa lo que Luisa ya escribió sin llamarla de nuevo', async () => {
     const prs = new PrsFalsos();
     prs.fallasCrear = [new Error('No se pudo abrir el PR (GitHub respondió 502): sin detalle')];
